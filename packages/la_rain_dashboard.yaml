@@ -1,0 +1,11 @@
+# Time range picked by the buttons on the Rain dashboard (/rain-el-segundo).
+input_select:
+  rain_range:
+    name: Rain dashboard range
+    icon: mdi:calendar-range
+    options:
+      - "1 hour"
+      - "12 hours"
+      - "24 hours"
+      - "3 days"
+    initial: "24 hours"
