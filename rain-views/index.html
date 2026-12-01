@@ -1,0 +1,625 @@
+<title>El Segundo Rain</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Live rain page for LA County gauge 2531000. Served by the rain-views service (data.json beside it).
+   URL params: view=<id> shows one view; embed=1 drops the page header; theme=light|dark forces a theme. */
+:root {
+  --bg: #f6f8fa; --surface: #ffffff; --surface-2: #eef2f6; --ink: #0f1a24; --ink-2: #44515e; --muted: #6b7783;
+  --grid: #dde3ea; --rule: #cfd7e0;
+  --rain: #2a78d6; --rain-soft: rgba(42,120,214,.14); --last: #eb6834; --context: #a9b4bf;
+  --h0: #e7ecf1; --h1: #b7d3f6; --h2: #86b6ef; --h3: #3987e5; --h4: #1c5cab; --h5: #0d366b;
+  --display: "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1419; --surface: #161d24; --surface-2: #1d262f; --ink: #eef2f6; --ink-2: #b9c3cd; --muted: #8b97a3;
+  --grid: #26313b; --rule: #2f3a45;
+  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --last: #d95926; --context: #4a5662;
+  --h0: #1f2933; --h1: #184f95; --h2: #1c5cab; --h3: #2a78d6; --h4: #5598e7; --h5: #9ec5f4; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1419; --surface: #161d24; --surface-2: #1d262f; --ink: #eef2f6; --ink-2: #b9c3cd; --muted: #8b97a3;
+  --grid: #26313b; --rule: #2f3a45;
+  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --last: #d95926; --context: #4a5662;
+  --h0: #1f2933; --h1: #184f95; --h2: #1c5cab; --h3: #2a78d6; --h4: #5598e7; --h5: #9ec5f4; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1080px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { padding-block: 20px 4px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--display); font-weight: 700; font-size: clamp(28px, 4.5vw, 40px); line-height: 1.05; margin: 4px 0 6px; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 24px; line-height: 1.15; margin: 0; text-wrap: balance; }
+.status { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0; color: var(--ink-2); }
+.pill { font-family: var(--mono); font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink); }
+.pill.wet { background: var(--rain); color: #fff; }
+nav.rail { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); margin-top: 12px; }
+nav.rail .wrap { display: flex; gap: 4px; overflow-x: auto; padding-block: 8px; scrollbar-width: none; }
+nav.rail a { flex: none; font-family: var(--display); font-weight: 600; font-size: 15px; color: var(--ink-2); text-decoration: none; padding: 6px 12px; border-radius: 999px; }
+nav.rail a:hover { background: var(--surface-2); color: var(--ink); }
+nav.rail a.on { background: var(--ink); color: var(--bg); }
+a:focus-visible, button:focus-visible, th:focus-visible, .hit:focus-visible { outline: 2px solid var(--rain); outline-offset: 2px; }
+section.view { padding-block: 28px 4px; scroll-margin-top: 60px; }
+.vhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; margin-bottom: 4px; }
+.read { color: var(--ink-2); max-width: 72ch; margin: 0 0 12px; }
+.read b { color: var(--ink); font-weight: 600; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 14px 10px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.tile .k { font-size: 12.5px; color: var(--muted); }
+.tile .v { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.tile .s { font-size: 12.5px; color: var(--ink-2); }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.chart { width: 100%; position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sub { font-size: 12px; color: var(--muted); margin: 8px 0 2px; font-family: var(--mono); letter-spacing: .02em; text-transform: uppercase; }
+svg text { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+svg .lbl { fill: var(--ink); font-family: var(--body); font-size: 13px; font-weight: 600; }
+svg .lbl2 { fill: var(--ink-2); font-family: var(--body); font-size: 12.5px; }
+.gridl { stroke: var(--grid); stroke-width: 1; }
+.base { stroke: var(--rule); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.legend i.sw { height: 10px; width: 10px; border-radius: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button { font: 600 13.5px var(--display); color: var(--ink-2); background: transparent; border: 0; border-radius: 999px; padding: 5px 12px; cursor: pointer; min-height: 32px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.seg button:disabled { opacity: .35; cursor: not-allowed; }
+.seg-label { font-family: var(--mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+#tt { position: fixed; z-index: 20; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0,0,0,.14); max-width: 260px; }
+#tt .tv { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+#tt .tr { display: flex; gap: 8px; align-items: center; }
+#tt .tr i { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+#tt .tk { color: var(--ink-2); }
+.scrollx { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-family: var(--mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+th[aria-sort="descending"]::after { content: " ↓"; } th[aria-sort="ascending"]::after { content: " ↑"; }
+td.num { font-family: var(--mono); font-size: 13px; }
+tr.cur td { background: var(--rain-soft); }
+.tablebox { max-height: 320px; overflow: auto; margin-top: 12px; border-top: 1px solid var(--rule); }
+.cal-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: start; margin-bottom: 12px; }
+.cal-row .yl { font-family: var(--display); font-weight: 600; font-size: 15px; padding-top: 12px; }
+.cal-row .yl span { display: block; font-family: var(--mono); font-weight: 400; font-size: 12px; color: var(--muted); }
+.sw-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.sw-row b { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 760px) { .two { grid-template-columns: minmax(0, 1fr); } }
+.hours { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-top: 10px; }
+.hr { flex: none; width: 66px; background: var(--surface-2); border-radius: 8px; padding: 6px 4px; text-align: center; font-size: 12px; }
+.hr .h { font-family: var(--mono); color: var(--muted); }
+.hr .p { font-family: var(--mono); font-size: 15px; font-weight: 500; color: var(--ink); }
+.hr .bar { height: 4px; border-radius: 2px; background: var(--rain); margin: 4px 6px; }
+.hr .t { color: var(--ink-2); }
+.hr .x { color: var(--muted); font-size: 11px; line-height: 1.2; height: 2.4em; overflow: hidden; }
+footer { padding-block: 28px 40px; color: var(--muted); font-size: 12.5px; }
+footer p { max-width: 80ch; margin: 0 0 4px; }
+.hit { cursor: default; }
+.hit:hover, .hit.lift { filter: brightness(1.15); }
+.empty { padding: 28px 8px; text-align: center; color: var(--ink-2); }
+/* single-view embeds (HA sections, Echo Shows) */
+body.embed header.top, body.embed nav.rail, body.embed footer { display: none; }
+body.embed section.view { padding-block: 6px 4px; }
+body.single section.view:not(.show) { display: none; }
+body.embed .read { font-size: 14px; margin-bottom: 8px; }
+</style>
+
+<header class="top"><div class="wrap">
+  <div class="eyebrow">LA County ALERT gauge 2531000 · El Segundo Yard · 0.01 in per bucket tip</div>
+  <h1>El Segundo rain</h1>
+  <p class="status" id="status">Loading…</p>
+</div></header>
+<nav class="rail" aria-label="Views"><div class="wrap">
+  <a href="#storm">Now</a><a href="#rainfall">Rainfall</a><a href="#forecast">Forecast</a><a href="#storms">Storms</a>
+  <a href="#race">Season</a><a href="#calendar">Calendar</a><a href="#intensity">Intensity</a><a href="#clock">Clock</a>
+</div></nav>
+
+<main class="wrap">
+  <section class="view" id="storm">
+    <div class="vhead"><h2 id="stormTitle">This storm</h2><span class="eyebrow" id="stormWhen"></span></div>
+    <div class="tiles" id="stormTiles"></div>
+    <div class="panel">
+      <div class="controls"><span class="seg-label">Granularity</span><div class="seg" id="stormGran"></div></div>
+      <div class="sub" id="hyetoLabel">Rain per 5 min (in)</div><div class="chart" id="hyeto"></div>
+      <div class="sub">Running total (in)</div><div class="chart" id="mass"></div>
+      <div class="sub">Bucket tips (each tick = 0.01 in)</div><div class="chart" id="barcode"></div>
+    </div>
+  </section>
+
+  <section class="view" id="rainfall">
+    <div class="vhead"><h2>Rainfall explorer</h2><span class="eyebrow" id="rfSum"></span></div>
+    <p class="read">Pick a time range, how finely to group the rain, and what to show. Rate is the amount scaled to inches per hour.</p>
+    <div class="panel">
+      <div class="controls">
+        <span class="seg-label">Range</span><div class="seg" id="rfRange"></div>
+        <span class="seg-label">Granularity</span><div class="seg" id="rfGran"></div>
+        <span class="seg-label">Measure</span><div class="seg" id="rfMeasure"></div>
+      </div>
+      <div class="chart" id="rfChart"></div>
+    </div>
+  </section>
+
+  <section class="view" id="forecast">
+    <div class="vhead"><h2>Forecast</h2><span class="eyebrow" id="fcWhen"></span></div>
+    <div class="tiles" id="fcTiles"></div>
+    <div class="panel">
+      <div class="controls"><span class="seg-label">Range</span><div class="seg" id="fcRange"></div></div>
+      <div class="sub">Chance of rain (%)</div><div class="chart" id="fcPop"></div>
+      <div class="sub">Forecast rain (in, per NWS period)</div><div class="chart" id="fcQpf"></div>
+      <div class="hours" id="fcHours" aria-label="Hourly forecast"></div>
+    </div>
+  </section>
+
+  <section class="view" id="storms">
+    <div class="vhead"><h2>Storm log</h2><span class="eyebrow" id="stormsCount"></span></div>
+    <p class="read">Each stem is one storm (tips separated by 6+ dry hours, 0.05 in or more), at its start and as tall as its total. Tap a stem for details; the table sorts by any column.</p>
+    <div class="panel">
+      <div class="chart" id="timeline"></div>
+      <div class="legend"><span><i class="sw" style="background:var(--rain)"></i>this season</span><span><i class="sw" style="background:var(--context)"></i>earlier</span></div>
+      <div class="tablebox scrollx"><table id="stormTable" aria-label="Storms"><thead><tr>
+        <th data-k="start" tabindex="0">Start</th><th data-k="total" tabindex="0">Total in</th><th data-k="hours" tabindex="0">Hours</th>
+        <th data-k="p15" tabindex="0">Peak 15m in</th><th data-k="rate" tabindex="0">Peak in/h</th><th data-k="p1h" tabindex="0">Peak 1h in</th>
+      </tr></thead><tbody></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="view" id="race">
+    <div class="vhead"><h2>Season race</h2><span class="eyebrow">water year starts Oct 1</span></div>
+    <p class="read" id="raceRead"></p>
+    <div class="panel"><div class="chart" id="raceChart"></div>
+      <div class="legend" id="raceLegend"></div></div>
+  </section>
+
+  <section class="view" id="calendar">
+    <div class="vhead"><h2>Rain calendar</h2><span class="eyebrow">one square per day</span></div>
+    <p class="read">Every day in the log, one water year per row, shaded by that day's rain.</p>
+    <div class="panel"><div id="cal"></div><div class="sw-row" id="calKey"></div></div>
+  </section>
+
+  <section class="view" id="intensity">
+    <div class="vhead"><h2>Storm intensity</h2><span class="eyebrow">depth–duration</span></div>
+    <p class="read">For each storm, the most rain that fell within any 15 minutes, 30 minutes, 1 hour and so on up to 24 hours. A steep start means a downpour; a curve that keeps climbing means long steady rain.</p>
+    <div class="panel"><div class="chart" id="ddChart"></div><div class="legend" id="ddLegend"></div></div>
+  </section>
+
+  <section class="view" id="clock">
+    <div class="vhead"><h2>Rain clock</h2><span class="eyebrow" id="clockSince"></span></div>
+    <p class="read" id="clockRead"></p>
+    <div class="two">
+      <div class="panel"><div class="chart" id="clockChart"></div></div>
+      <div class="panel"><div class="sub">Longest dry spells (days without a tip)</div><div class="chart" id="dryChart"></div></div>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><p id="foot"></p>
+  <p>Rain: LA County Public Works tip log (via pw.lacounty.gov and api.larain.info). Forecast: National Weather Service, Los Angeles/Oxnard office.</p></div></footer>
+<div id="tt" hidden></div>
+
+<script>
+(function () {
+"use strict";
+const Q = new URLSearchParams(location.search);
+const VIEW = Q.get("view"), EMBED = Q.get("embed") === "1";
+if (Q.get("theme") === "dark" || Q.get("theme") === "light") document.documentElement.setAttribute("data-theme", Q.get("theme"));
+if (EMBED) document.body.classList.add("embed");
+if (VIEW) { document.body.classList.add("single"); const s = document.getElementById(VIEW); if (s) s.classList.add("show"); }
+const shown = id => !VIEW || VIEW === id;
+
+const NS = "http://www.w3.org/2000/svg";
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const P = s => new Date(s);
+const f2 = x => (+x).toFixed(2);
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const fd = d => `${MON[d.getMonth()]} ${d.getDate()}`;
+const fdy = d => `${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+const ft = d => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const fh = d => d.toLocaleTimeString("en-US", { hour: "numeric" });
+const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function txt(tag, attrs, s, parent) { const e = el(tag, attrs, parent); e.textContent = s; return e; }
+function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const lin = (d0, d1, r0, r1) => v => r0 + (v - d0) / ((d1 - d0) || 1) * (r1 - r0);
+function nice(max) { for (const s of [0.01,0.02,0.05,0.1,0.2,0.25,0.5,1,2,2.5,5,10,20,25,50]) if (max / s <= 5) return s; return 100; }
+function svgFor(host, ht) { host.replaceChildren(); const w = Math.max(280, host.clientWidth || 600); const s = el("svg", { viewBox: `0 0 ${w} ${ht}`, role: "img" }, host); return [s, w]; }
+function barPath(x, y, w, ht, r) { r = Math.min(r == null ? 4 : r, w / 2, ht); return `M${x},${y + ht}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + ht}Z`; }
+function yAxis(s, L, R, w, y, top, step, fmt) {
+  for (let v = 0; v <= top + 1e-9; v += step) { el("line", { x1: L, x2: w - R, y1: y(v), y2: y(v), class: v ? "gridl" : "base" }, s); txt("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, fmt(v), s); }
+}
+function timeAxis(s, x, t0, t1, ty) {
+  const span = (t1 - t0) / HOUR;
+  if (span > 24 * 6) { // day/month labels
+    const stepDays = span > 24 * 120 ? 30 : span > 24 * 40 ? 14 : span > 24 * 14 ? 7 : 1;
+    const a = new Date(t0); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() + 1);
+    let last = -1e9;
+    for (let t = a; t <= t1; t = new Date(t.getTime() + DAY)) {
+      const isMonth = t.getDate() === 1, ok = stepDays >= 30 ? isMonth : stepDays === 1 ? true : (t.getDay() === 0);
+      if (!ok || x(t) - last < 46) continue; last = x(t);
+      txt("text", { x: x(t), y: ty, "text-anchor": "middle" }, isMonth && stepDays >= 30 ? MON[t.getMonth()] : fd(t), s);
+    }
+    return;
+  }
+  const step = span > 72 ? 12 : span > 30 ? 6 : span > 10 ? 3 : 1;
+  const a = new Date(t0); a.setMinutes(0, 0, 0); a.setHours(Math.ceil((a.getHours() + (t0 > a ? 1 : 0)) / step) * step);
+  let last = -1e9;
+  for (let t = a; t <= t1; t = new Date(t.getTime() + step * HOUR)) { if (x(t) - last < 40) continue; last = x(t);
+    txt("text", { x: x(t), y: ty, "text-anchor": "middle" }, t.getHours() === 0 ? fd(t) : fh(t), s); }
+}
+
+// tooltip: hover with a mouse, tap on touch screens
+const tt = $("#tt"); let ttTimer = 0;
+function showTip(ev, rows) {
+  tt.replaceChildren();
+  for (const r of rows) {
+    if (r.key) { const d = h("div", "tr"); const i = h("i"); i.style.background = r.key; d.append(i, h("span", "tv", r.v), h("span", "tk", r.k)); tt.appendChild(d); }
+    else tt.appendChild(h("div", r.cls || "", r.t));
+  }
+  tt.hidden = false;
+  const bx = ev.clientX, by = ev.clientY, rb = tt.getBoundingClientRect();
+  let x = bx + 14, y = by + 14;
+  if (x + rb.width > innerWidth - 8) x = bx - rb.width - 14; if (y + rb.height > innerHeight - 8) y = by - rb.height - 14;
+  tt.style.left = Math.max(8, x) + "px"; tt.style.top = Math.max(8, y) + "px";
+  clearTimeout(ttTimer); if (ev.pointerType === "touch") ttTimer = setTimeout(hideTip, 4000);
+}
+function hideTip() { tt.hidden = true; }
+function hover(node, rows) {
+  node.classList.add("hit"); node.setAttribute("tabindex", "0");
+  const show = e => showTip(e, rows());
+  node.addEventListener("pointermove", e => { if (e.pointerType !== "touch") show(e); });
+  node.addEventListener("pointerdown", show);
+  node.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") hideTip(); });
+  node.addEventListener("focus", () => { const b = node.getBoundingClientRect(); showTip({ clientX: b.x + b.width / 2, clientY: b.y }, rows()); });
+  node.addEventListener("blur", hideTip);
+}
+function crosshairLayer(s, box, at) { // box: {L, T, W, H}; at(vx) -> {x, ys:[{y,c}], rows}
+  const g = el("g", { opacity: 0 }, s); const ln = el("line", { y1: box.T, y2: box.T + box.H, stroke: css("--ink-2"), "stroke-width": 1 }, g);
+  const dots = [];
+  const hit = el("rect", { x: box.L, y: box.T, width: box.W, height: box.H, fill: "transparent" }, s);
+  const move = e => { const b = s.getBoundingClientRect(), vx = (e.clientX - b.left) * (s.viewBox.baseVal.width / b.width); const r = at(vx); if (!r) return;
+    ln.setAttribute("x1", r.x); ln.setAttribute("x2", r.x);
+    r.ys.forEach((p, i) => { if (!dots[i]) dots[i] = el("circle", { r: 4, stroke: css("--surface"), "stroke-width": 2 }, g); dots[i].setAttribute("cx", r.x); dots[i].setAttribute("cy", p.y); dots[i].setAttribute("fill", p.c); dots[i].setAttribute("opacity", 1); });
+    for (let i = r.ys.length; i < dots.length; i++) dots[i].setAttribute("opacity", 0);
+    g.setAttribute("opacity", 1); showTip(e, r.rows); };
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") { g.setAttribute("opacity", 0); hideTip(); } });
+}
+function seg(host, items, cur, onPick) { // items: [{v, label, disabled}]
+  host.replaceChildren();
+  for (const it of items) { const b = h("button", "", it.label); b.type = "button"; b.setAttribute("aria-pressed", String(it.v === cur)); b.disabled = !!it.disabled;
+    b.addEventListener("click", () => onPick(it.v)); host.appendChild(b); }
+}
+const store = { get(k, d) { try { const v = localStorage.getItem("rain." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem("rain." + k, JSON.stringify(v)); } catch (e) {} } };
+
+// ---------- data ----------
+let D = null, TIPS = [], CUM = [0], storms = [], cur = null;
+function prep() {
+  TIPS = D.tips.map(([t, i]) => [P(t).getTime(), i]); CUM = [0]; for (const [, i] of TIPS) CUM.push(CUM[CUM.length - 1] + i);
+  storms = D.storms.map(s => Object.assign({}, s, { s: P(s.start), e: P(s.end), p15: s.dd[0], p1h: s.dd[2], rate: +(s.dd[0] * 4).toFixed(2) }));
+  cur = storms[storms.length - 1];
+}
+function cumAt(t) { let lo = 0, hi = TIPS.length; while (lo < hi) { const m = (lo + hi) >> 1; if (TIPS[m][0] <= t) lo = m + 1; else hi = m; } return CUM[lo]; }
+function binsFor(t0, t1, ms) { const out = []; let a = Math.floor(t0 / ms) * ms; if (ms >= DAY) { const d = new Date(t0); d.setHours(0, 0, 0, 0); a = d.getTime(); }
+  while (a < t1) { const b = ms >= DAY ? new Date(new Date(a).getFullYear(), new Date(a).getMonth(), new Date(a).getDate() + 1).getTime() : a + ms;
+    out.push([a, b, +(cumAt(b - 1) - cumAt(a - 1)).toFixed(2)]); a = b; } return out; }
+
+// ---------- header ----------
+function drawHeader() {
+  const st = $("#status"); st.replaceChildren();
+  const n = D.now, wet = n["1h"] > 0;
+  st.appendChild(h("span", "pill" + (wet ? " wet" : ""), wet ? "Raining" : D.hoursSinceTip < 24 ? `Dry for ${Math.round(D.hoursSinceTip)} h` : `Dry for ${Math.floor(D.hoursSinceTip / 24)} days`));
+  st.append(`Last hour ${f2(n["1h"])} in · 24 h ${f2(n["24h"])} in · season ${f2(n.season)} in`);
+  const lt = P(D.lastTip);
+  $("#foot").textContent = `Updated ${ft(P(D.generated))} · last bucket tip ${fd(lt)} ${ft(lt)} · tip log since ${fdy(P(D.logStart))}.`;
+}
+
+// ---------- 1. this storm ----------
+const SG = [[5, "5 min"], [15, "15 min"], [60, "Hourly"]];
+let stormGran = store.get("stormGran", 5);
+function drawStorm() {
+  const title = D.ongoing ? "This storm" : "Last storm";
+  $("#stormTitle").textContent = title;
+  const t0 = P(D.current.bins[0][0]).getTime(), t1 = Math.max(cur.e.getTime(), D.ongoing ? P(D.generated).getTime() : 0) + 5 * MIN;
+  const ago = D.ongoing ? "ongoing" : `ended ${D.hoursSinceTip < 48 ? Math.round(D.hoursSinceTip) + " h" : Math.floor(D.hoursSinceTip / 24) + " days"} ago`;
+  $("#stormWhen").textContent = `${fd(cur.s)} ${ft(cur.s)} – ${fd(cur.e)} ${ft(cur.e)} · ${ago}`;
+  const season0 = new Date(D.waterYear, 9, 1), thisSeason = storms.filter(s => s.s >= season0);
+  const rank = [...storms].sort((a, b) => b.total - a.total).indexOf(cur) + 1, srank = [...thisSeason].sort((a, b) => b.total - a.total).indexOf(cur) + 1;
+  const tiles = [["Storm total", `${f2(cur.total)} in`, `${Math.round(cur.total * 100)} tips of 0.01 in`], ["Duration", `${cur.hours} h`, "first to last tip"],
+                 ["Peak 15 min", `${f2(cur.p15)} in`, `${f2(cur.rate)} in/h`], ["Rank", srank > 0 ? `#${srank} of ${thisSeason.length}` : `#${rank}`, `this season · #${rank} of ${storms.length} in log`]];
+  const tb = $("#stormTiles"); tb.replaceChildren();
+  for (const [k, v, s] of tiles) { const d = h("div", "tile"); d.append(h("div", "k", k), h("div", "v", v), h("div", "s", s)); tb.appendChild(d); }
+  seg($("#stormGran"), SG.map(([v, label]) => ({ v, label })), stormGran, v => { stormGran = v; store.set("stormGran", v); drawStorm(); });
+  const gl = SG.find(g => g[0] === stormGran)[1];
+  $("#hyetoLabel").textContent = `Rain per ${stormGran === 60 ? "hour" : gl} (in)`;
+  const L = 40, R = 12;
+  { const host = $("#hyeto"); const [s, w] = svgFor(host, 150); const H = 150, T = 8, B = 22;
+    const bins = binsFor(t0, t1, stormGran * MIN), x = lin(t0, t1, L, w - R), max = Math.max(0.01, ...bins.map(b => b[2])), step = nice(max), top = Math.ceil(max / step) * step, y = lin(0, top, H - B, T);
+    yAxis(s, L, R, w, y, top, step, f2); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 15);
+    const bw = Math.max(1, Math.min(24, (w - L - R) / bins.length - 2));
+    bins.forEach(([a, b, v]) => { if (!v) return; const bx = x(a) + Math.max(0, ((x(b) - x(a)) - bw) / 2);
+      const p = el("path", { d: barPath(bx, y(v), bw, y(0) - y(v), Math.min(4, bw / 2)), fill: css("--rain") }, s);
+      const hit = el("rect", { x: x(a), y: T, width: Math.max(4, x(b) - x(a)), height: H - B - T, fill: "transparent" }, s);
+      hover(hit, () => [{ key: css("--rain"), v: `${f2(v)} in`, k: `${ft(new Date(a))}–${ft(new Date(b))}` }, { t: `${f2(v * 60 / stormGran)} in/h`, cls: "tk" }]);
+      hit.addEventListener("pointerenter", () => p.classList.add("lift")); hit.addEventListener("pointerleave", () => p.classList.remove("lift")); }); }
+  { const host = $("#mass"); const [s, w] = svgFor(host, 120); const H = 120, T = 8, B = 22;
+    const x = lin(t0, t1, L, w - R), base = cumAt(t0 - 1), pts = [];
+    for (let t = t0; t <= t1; t += 5 * MIN) pts.push([t, +(cumAt(t) - base).toFixed(2)]);
+    const tot = pts[pts.length - 1][1], step = nice(Math.max(0.05, tot)), top = Math.max(step, Math.ceil(tot / step) * step), y = lin(0, top, H - B, T);
+    yAxis(s, L, R, w, y, top, step, f2); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 15);
+    const d = pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    el("path", { d: d + `L${x(t1)},${y(0)}L${x(t0)},${y(0)}Z`, fill: css("--rain-soft") }, s);
+    el("path", { d, fill: "none", stroke: css("--rain"), "stroke-width": 2, "stroke-linejoin": "round" }, s);
+    const end = pts[pts.length - 1]; el("circle", { cx: x(end[0]), cy: y(end[1]), r: 4, fill: css("--rain"), stroke: css("--surface"), "stroke-width": 2 }, s);
+    txt("text", { x: x(end[0]) - 8, y: Math.max(T + 10, y(end[1]) - 4), "text-anchor": "end", class: "lbl" }, `${f2(end[1])} in`, s);
+    crosshairLayer(s, { L, T, W: w - L - R, H: H - B - T }, vx => { const tm = t0 + (vx - L) / (w - L - R) * (t1 - t0); let i = Math.round((tm - t0) / (5 * MIN)); i = Math.max(0, Math.min(pts.length - 1, i));
+      return { x: x(pts[i][0]), ys: [{ y: y(pts[i][1]), c: css("--rain") }], rows: [{ key: css("--rain"), v: `${f2(pts[i][1])} in`, k: `by ${ft(new Date(pts[i][0]))}` }] }; }); }
+  { const host = $("#barcode"); const [s, w] = svgFor(host, 34); const x = lin(t0, t1, L, w - R);
+    el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
+    D.current.tips.forEach(t => { const tx = x(P(t).getTime()); el("line", { x1: tx, x2: tx, y1: 4, y2: 30, stroke: css("--rain"), "stroke-width": 1.5, opacity: .75 }, s); });
+    txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(D.current.tips.length), s); }
+}
+
+// ---------- 2. rainfall explorer ----------
+const RANGES = [["24h", "24h", DAY], ["3d", "3d", 3 * DAY], ["7d", "7d", 7 * DAY], ["30d", "30d", 30 * DAY], ["90d", "90d", 90 * DAY], ["season", "Season", 0], ["all", "All", -1]];
+const GRANS = [[5, "5 min"], [15, "15 min"], [60, "Hourly"], [1440, "Daily"]];
+const MEASURES = [["amount", "Amount"], ["rate", "Rate"], ["cum", "Cumulative"]];
+let rf = Object.assign({ range: "7d", gran: 60, measure: "amount" }, store.get("rf", {}));
+function rfSpan() { const now = P(D.generated).getTime(), r = RANGES.find(x => x[0] === rf.range);
+  const t0 = r[2] > 0 ? now - r[2] : r[2] === 0 ? new Date(D.waterYear, 9, 1).getTime() : TIPS[0][0]; return [t0, now]; }
+function drawRainfall() {
+  const [t0, t1] = rfSpan(), nb = g => (t1 - t0) / (g * MIN);
+  if (nb(rf.gran) > 2200 || nb(rf.gran) < 3) rf.gran = GRANS.map(g => g[0]).find(g => nb(g) <= 2200 && nb(g) >= 3) || 1440;
+  seg($("#rfRange"), RANGES.map(([v, label]) => ({ v, label })), rf.range, v => { rf.range = v; store.set("rf", rf); drawRainfall(); });
+  seg($("#rfGran"), GRANS.map(([v, label]) => ({ v, label, disabled: nb(v) > 2200 || nb(v) < 3 })), rf.gran, v => { rf.gran = v; store.set("rf", rf); drawRainfall(); });
+  seg($("#rfMeasure"), MEASURES.map(([v, label]) => ({ v, label })), rf.measure, v => { rf.measure = v; store.set("rf", rf); drawRainfall(); });
+  const bins = binsFor(t0, t1, rf.gran * MIN), total = bins.reduce((a, b) => a + b[2], 0);
+  $("#rfSum").textContent = `${f2(total)} in in range`;
+  const host = $("#rfChart"); const [s, w] = svgFor(host, 240); const H = 240, T = 10, B = 24, L = 46, R = 14;
+  const x = lin(t0, t1, L, w - R);
+  const gname = GRANS.find(g => g[0] === rf.gran)[1].toLowerCase();
+  const fmtSpan = (a, b) => rf.gran >= 1440 ? fdy(new Date(a)) : `${fd(new Date(a))} ${ft(new Date(a))}–${ft(new Date(b))}`;
+  if (rf.measure === "cum") {
+    let acc = 0; const pts = [[t0, 0]]; bins.forEach(([a, b, v]) => { acc += v; pts.push([Math.min(b, t1), +acc.toFixed(2)]); });
+    const step = nice(Math.max(0.05, acc)), top = Math.max(step, Math.ceil(acc / step) * step), y = lin(0, top, H - B, T);
+    yAxis(s, L, R, w, y, top, step, f2); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 16);
+    const d = pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    el("path", { d: d + `L${x(t1)},${y(0)}L${x(t0)},${y(0)}Z`, fill: css("--rain-soft") }, s);
+    el("path", { d, fill: "none", stroke: css("--rain"), "stroke-width": 2, "stroke-linejoin": "round" }, s);
+    const end = pts[pts.length - 1]; txt("text", { x: x(end[0]) - 6, y: Math.max(T + 10, y(end[1]) - 6), "text-anchor": "end", class: "lbl" }, `${f2(end[1])} in`, s);
+    crosshairLayer(s, { L, T, W: w - L - R, H: H - B - T }, vx => { const tm = t0 + (vx - L) / (w - L - R) * (t1 - t0); let i = pts.findIndex(p => p[0] >= tm); if (i < 0) i = pts.length - 1;
+      return { x: x(pts[i][0]), ys: [{ y: y(pts[i][1]), c: css("--rain") }], rows: [{ key: css("--rain"), v: `${f2(pts[i][1])} in`, k: `by ${rf.gran >= 1440 ? fdy(new Date(pts[i][0] - 1)) : fd(new Date(pts[i][0])) + " " + ft(new Date(pts[i][0]))}` }] }; });
+    return;
+  }
+  const k = rf.measure === "rate" ? 60 / rf.gran : 1, unit = rf.measure === "rate" ? "in/h" : "in";
+  const vals = bins.map(b => b[2] * k), max = Math.max(0.01, ...vals), step = nice(max), top = Math.ceil(max / step) * step, y = lin(0, top, H - B, T);
+  yAxis(s, L, R, w, y, top, step, v => v.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 16);
+  txt("text", { x: L, y: T - 1, "text-anchor": "start" }, rf.measure === "rate" ? `in/h (${gname} avg)` : `in per ${gname === "hourly" ? "hour" : gname === "daily" ? "day" : gname}`, s);
+  const slot = (w - L - R) / bins.length, bw = Math.max(1, Math.min(24, slot - (slot > 4 ? 2 : 0)));
+  bins.forEach(([a, b, v], i) => { if (!v) return; const val = vals[i], bx = x(a) + Math.max(0, (slot - bw) / 2);
+    const p = el("path", { d: barPath(bx, y(val), bw, y(0) - y(val), Math.min(4, bw / 2)), fill: css("--rain") }, s);
+    const hit = el("rect", { x: x(a), y: T, width: Math.max(6, slot), height: H - B - T, fill: "transparent" }, s);
+    hover(hit, () => [{ key: css("--rain"), v: `${f2(val)} ${unit}`, k: fmtSpan(a, b) }, ...(rf.measure === "rate" ? [{ t: `${f2(v)} in fell`, cls: "tk" }] : [])]);
+    hit.addEventListener("pointerenter", () => p.classList.add("lift")); hit.addEventListener("pointerleave", () => p.classList.remove("lift")); });
+  if (!total) txt("text", { x: (L + w - R) / 2, y: H / 2, "text-anchor": "middle", class: "lbl2" }, "No rain in this range", s);
+}
+
+// ---------- 3. forecast ----------
+let fcRange = store.get("fcRange", 48);
+function drawForecast() {
+  const F = D.forecast;
+  if (!F || !F.hours || !F.hours.length) { $("#fcTiles").replaceChildren(); $("#fcPop").replaceChildren(h("div", "empty", "Forecast not available yet.")); $("#fcQpf").replaceChildren(); return; }
+  $("#fcWhen").textContent = `${F.office} · issued ${fd(P(F.updated))} ${ft(P(F.updated))}`;
+  const now = Date.now(), hours = F.hours.map(x => Object.assign({}, x, { t: P(x.t).getTime() })).filter(x => x.t + HOUR > now);
+  const qpf = F.qpf.map(q => ({ a: P(q.start).getTime(), b: P(q.start).getTime() + q.hours * HOUR, v: q.in })).filter(q => q.b > now);
+  const qIn = (a, b) => qpf.reduce((s, q) => { const o = Math.max(0, Math.min(b, q.b) - Math.max(a, q.a)); return s + q.v * o / (q.b - q.a); }, 0);
+  const nextRain = hours.find(x => x.pop >= 50);
+  const tiles = [["Next 24 h", `${f2(qIn(now, now + DAY))} in`, "forecast rain"], ["Next 48 h", `${f2(qIn(now, now + 2 * DAY))} in`, "forecast rain"],
+                 ["Chance now", `${hours.length ? hours[0].pop : 0}%`, hours.length ? hours[0].text : ""],
+                 ["Next likely rain", nextRain ? (nextRain.t <= now + HOUR ? "now" : `${fd(new Date(nextRain.t))} ${fh(new Date(nextRain.t))}`) : "none", nextRain ? `${nextRain.pop}% chance` : "under 50% all week"]];
+  const tb = $("#fcTiles"); tb.replaceChildren();
+  for (const [k, v, s] of tiles) { const d = h("div", "tile"); d.append(h("div", "k", k), h("div", "v", v), h("div", "s", s)); tb.appendChild(d); }
+  seg($("#fcRange"), [[24, "24 h"], [48, "48 h"], [168, "7 days"]].map(([v, label]) => ({ v, label })), fcRange, v => { fcRange = v; store.set("fcRange", v); drawForecast(); });
+  const t0 = hours.length ? hours[0].t : now, t1 = t0 + fcRange * HOUR, L = 40, R = 12;
+  const hs = hours.filter(x => x.t < t1);
+  { const host = $("#fcPop"); const [s, w] = svgFor(host, 130); const H = 130, T = 8, B = 22, x = lin(t0, t1, L, w - R), y = lin(0, 100, H - B, T);
+    yAxis(s, L, R, w, y, 100, 25, v => String(v)); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 15);
+    const d = hs.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.pop).toFixed(1)}L${x(p.t + HOUR).toFixed(1)},${y(p.pop).toFixed(1)}`).join("");
+    if (hs.length) { el("path", { d: d + `L${x(hs[hs.length - 1].t + HOUR)},${y(0)}L${x(t0)},${y(0)}Z`, fill: css("--rain-soft") }, s);
+      el("path", { d, fill: "none", stroke: css("--rain"), "stroke-width": 2, "stroke-linejoin": "round" }, s); }
+    crosshairLayer(s, { L, T, W: w - L - R, H: H - B - T }, vx => { const tm = t0 + (vx - L) / (w - L - R) * (t1 - t0); const p = hs.find(q => tm >= q.t && tm < q.t + HOUR) || hs[hs.length - 1]; if (!p) return null;
+      return { x: x(p.t + HOUR / 2), ys: [{ y: y(p.pop), c: css("--rain") }], rows: [{ key: css("--rain"), v: `${p.pop}%`, k: `${fd(new Date(p.t))} ${fh(new Date(p.t))}` }, { t: `${p.temp}° · ${p.text}`, cls: "tk" }] }; }); }
+  { const host = $("#fcQpf"); const [s, w] = svgFor(host, 120); const H = 120, T = 8, B = 22, x = lin(t0, t1, L, w - R);
+    const qs = qpf.filter(q => q.a < t1), max = Math.max(0.05, ...qs.map(q => q.v)), step = nice(max), top = Math.ceil(max / step) * step, y = lin(0, top, H - B, T);
+    yAxis(s, L, R, w, y, top, step, f2); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 15);
+    qs.forEach(q => { if (!q.v) return; const a = Math.max(q.a, t0), b = Math.min(q.b, t1), bx = x(a) + 1, bw = Math.max(2, x(b) - x(a) - 2);
+      const p = el("path", { d: barPath(bx, y(q.v), bw, y(0) - y(q.v)), fill: css("--rain") }, s);
+      const hit = el("rect", { x: x(a), y: T, width: Math.max(6, x(b) - x(a)), height: H - B - T, fill: "transparent" }, s);
+      hover(hit, () => [{ key: css("--rain"), v: `${f2(q.v)} in`, k: `${fd(new Date(q.a))} ${fh(new Date(q.a))}–${fh(new Date(q.b))}` }, { t: `about ${f2(q.v / ((q.b - q.a) / HOUR))} in/h average`, cls: "tk" }]);
+      hit.addEventListener("pointerenter", () => p.classList.add("lift")); hit.addEventListener("pointerleave", () => p.classList.remove("lift")); }); }
+  const strip = $("#fcHours"); strip.replaceChildren();
+  hs.slice(0, Math.min(hs.length, 48)).forEach(p => { const c = h("div", "hr"); const d = new Date(p.t);
+    const bar = h("div", "bar"); bar.style.opacity = String(0.15 + 0.85 * p.pop / 100);
+    c.append(h("div", "h", d.getHours() === 0 ? fd(d) : fh(d)), h("div", "p", `${p.pop}%`), bar, h("div", "t", `${p.temp}°`), h("div", "x", p.text)); strip.appendChild(c); });
+}
+
+// ---------- 4. storm log ----------
+function drawTimeline() {
+  $("#stormsCount").textContent = `${storms.length} storms since ${fdy(P(D.logStart))}`;
+  const host = $("#timeline"); const [s, w] = svgFor(host, 220); const H = 220, T = 14, B = 26, L = 40, R = 12;
+  const season0 = new Date(D.waterYear, 9, 1), t0 = P(D.logStart), t1 = P(D.generated), x = lin(t0, t1, L, w - R);
+  const top = Math.ceil(Math.max(...storms.map(s => s.total)) / 0.5) * 0.5, y = lin(0, top, H - B, T);
+  yAxis(s, L, R, w, y, top, 0.5, v => v.toFixed(1));
+  let last = -1e9; for (let m = new Date(t0.getFullYear(), t0.getMonth() + 1, 1); m <= t1; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+    if (x(m) - last < 34) continue; last = x(m); txt("text", { x: x(m), y: H - B + 16, "text-anchor": "middle" }, m.getMonth() === 0 ? String(m.getFullYear()) : MON[m.getMonth()], s); }
+  const dry = [...D.dry].sort((a, b) => b[2] - a[2])[0];
+  if (dry) { const dx0 = x(P(dry[0])), dx1 = x(P(dry[1])); el("rect", { x: dx0, y: T, width: dx1 - dx0, height: H - B - T, fill: css("--surface-2") }, s);
+    if (dx1 - dx0 > 70) txt("text", { x: (dx0 + dx1) / 2, y: T + 14, "text-anchor": "middle", class: "lbl2" }, `${Math.round(dry[2])} dry days`, s); }
+  const sx = x(season0); el("line", { x1: sx, x2: sx, y1: T, y2: H - B, stroke: css("--rule"), "stroke-dasharray": "3 3" }, s);
+  txt("text", { x: sx + 4, y: T + 30, class: "lbl2" }, "Oct 1", s);
+  storms.forEach(st => { const c = st.s >= season0 ? css("--rain") : css("--context"), cx = x(st.s);
+    el("line", { x1: cx, x2: cx, y1: y(0), y2: y(st.total), stroke: c, "stroke-width": 2 }, s);
+    const dot = el("circle", { cx, cy: y(st.total), r: 4.5, fill: c, stroke: css("--surface"), "stroke-width": 2 }, s);
+    const hit = el("rect", { x: cx - 8, y: y(st.total) - 10, width: 16, height: y(0) - y(st.total) + 10, fill: "transparent" }, s);
+    hover(hit, () => [{ key: c, v: `${f2(st.total)} in`, k: fdy(st.s) }, { t: `${st.hours} h · peak ${f2(st.rate)} in/h`, cls: "tk" }]);
+    hit.addEventListener("pointerenter", () => dot.setAttribute("r", 6)); hit.addEventListener("pointerleave", () => dot.setAttribute("r", 4.5)); });
+  const big = [...storms].sort((a, b) => b.total - a.total)[0];
+  const bx = x(big.s), right = bx > w - 170; txt("text", { x: right ? bx - 8 : bx + 8, y: y(big.total) + 4, class: "lbl", "text-anchor": right ? "end" : "start" }, `${f2(big.total)} in, ${fd(big.s)}`, s);
+}
+let sortK = "start", sortDir = -1;
+function drawTable() {
+  const tb = $("#stormTable tbody"); tb.replaceChildren();
+  const val = (st, k) => k === "start" ? st.s.getTime() : st[k];
+  [...storms].sort((a, b) => (val(a, sortK) - val(b, sortK)) * sortDir).forEach(st => {
+    const tr = document.createElement("tr"); if (st === cur) tr.className = "cur";
+    [`${fdy(st.s)} ${ft(st.s)}`, f2(st.total), st.hours.toFixed(1), f2(st.p15), f2(st.rate), f2(st.p1h)].forEach((c, i) => tr.appendChild(h("td", i ? "num" : "", c)));
+    tb.appendChild(tr); });
+  document.querySelectorAll("#stormTable th").forEach(th => th.setAttribute("aria-sort", th.dataset.k === sortK ? (sortDir < 0 ? "descending" : "ascending") : "none"));
+}
+document.querySelectorAll("#stormTable th").forEach(th => { const go = () => { if (sortK === th.dataset.k) sortDir *= -1; else { sortK = th.dataset.k; sortDir = -1; } drawTable(); };
+  th.addEventListener("click", go); th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }); });
+
+// ---------- 5. season race ----------
+function drawRace() {
+  const yNow = D.waterYear, a = D.race[String(yNow - 1)] || [], b = D.race[String(yNow)] || [], n = b.length - 1;
+  const nm = y => `${y}–${String(y + 1).slice(2)}`;
+  const r = $("#raceRead"); r.replaceChildren();
+  if (n >= 0) r.append("Rain since Oct 1, this season against last. By ", h("b", "", fd(new Date(yNow, 9, 1 + n))),
+    ` this season has ${f2(b[n])} in; last season had ${f2(a[Math.min(n, a.length - 1)] || 0)} in by the same date${a.length ? ` and finished at ${f2(a[a.length - 1])} in` : ""}.`);
+  const lg = $("#raceLegend"); lg.replaceChildren();
+  for (const [c, t] of [[css("--rain"), `${nm(yNow)} (this season)`], [css("--last"), nm(yNow - 1)]]) { const sp = h("span"); const i = h("i"); i.style.background = c; sp.append(i, t); lg.appendChild(sp); }
+  const host = $("#raceChart"); const [s, w] = svgFor(host, 250); const H = 250, T = 12, B = 26, L = 40, R = 56;
+  const x = lin(0, 365, L, w - R), mx = Math.max(1, ...a, ...b), step = mx > 10 ? 2 : 1, top = Math.ceil(mx / step) * step, y = lin(0, top, H - B, T);
+  yAxis(s, L, R, w, y, top, step, v => String(v));
+  for (let m = 0; m < 12; m++) { const d = Math.round((new Date(2025, 9 + m, 1) - new Date(2025, 9, 1)) / DAY); if (w < 560 && m % 2) continue;
+    txt("text", { x: x(d), y: H - B + 16, "text-anchor": "start" }, MON[(9 + m) % 12], s); }
+  const path = arr => arr.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  if (a.length) { el("path", { d: path(a), fill: "none", stroke: css("--last"), "stroke-width": 2 }, s); txt("text", { x: x(a.length - 1) + 6, y: y(a[a.length - 1]) + 4, class: "lbl" }, f2(a[a.length - 1]), s); }
+  if (b.length) { el("path", { d: path(b), fill: "none", stroke: css("--rain"), "stroke-width": 2 }, s);
+    el("circle", { cx: x(n), cy: y(b[n]), r: 4, fill: css("--rain"), stroke: css("--surface"), "stroke-width": 2 }, s); txt("text", { x: x(n) + 8, y: y(b[n]) + 4, class: "lbl" }, f2(b[n]), s); }
+  crosshairLayer(s, { L, T, W: w - L - R, H: H - B - T }, vx => { const i = Math.max(0, Math.min(364, Math.round((vx - L) / (w - L - R) * 365))); const day = new Date(yNow - 1, 9, 1 + i);
+    const ys = [], rows = [{ t: `${fd(day)} (day ${i + 1})`, cls: "tk" }];
+    if (i <= n) { ys.push({ y: y(b[i]), c: css("--rain") }); rows.push({ key: css("--rain"), v: `${f2(b[i])} in`, k: nm(yNow) }); }
+    if (i < a.length) { ys.push({ y: y(a[i]), c: css("--last") }); rows.push({ key: css("--last"), v: `${f2(a[i])} in`, k: nm(yNow - 1) }); }
+    return { x: x(i), ys, rows }; });
+}
+
+// ---------- 6. calendar ----------
+const BINS = [[0, "none"], [0.01, "0.01+"], [0.1, "0.10+"], [0.25, "0.25+"], [0.5, "0.50+"], [1, "1.00+"]];
+const binOf = v => { if (!(v > 0)) return 0; let k = 1; BINS.forEach(([t], i) => { if (i && v >= t) k = i; }); return k; };
+function drawCal() {
+  const host = $("#cal"); host.replaceChildren(); const byDay = new Map(D.days);
+  const first = P(D.days[0][0] + "T12:00"), years = [];
+  for (let y = first.getMonth() >= 9 ? first.getFullYear() : first.getFullYear() - 1; y <= D.waterYear; y++) years.push([`${y}–${String(y + 1).slice(2)}`, new Date(y, 9, 1), new Date(y + 1, 8, 30)]);
+  const cs = 12, gap = 2;
+  for (const [name, a, b] of years.reverse()) {
+    let tot = 0, n = 0; for (const [k, v] of D.days) { const d = P(k + "T12:00"); if (d >= a && d <= b) { tot += v; n++; } }
+    if (n < 60 && years.length > 1) continue;   // skip a water year the log barely touches
+    const row = h("div", "cal-row"), yl = h("div", "yl", name);
+    yl.appendChild(h("span", "", `${f2(tot)} in`)); row.appendChild(yl);
+    const box = h("div", "scrollx"); row.appendChild(box); host.appendChild(row);
+    const start = new Date(a); start.setDate(a.getDate() - a.getDay()); const weeks = Math.ceil((b - start) / DAY / 7) + 1;
+    const W = 4 + weeks * (cs + gap), Hh = 16 + 7 * (cs + gap);
+    const s = el("svg", { viewBox: `0 0 ${W} ${Hh}`, width: W, height: Hh, role: "img" }, box); s.style.width = W + "px";
+    for (let d = new Date(start), i = 0; d <= b; d.setDate(d.getDate() + 1), i++) {
+      const cx = 2 + Math.floor(i / 7) * (cs + gap), cy = 14 + d.getDay() * (cs + gap);
+      if (d.getDate() === 1) txt("text", { x: cx, y: 10 }, MON[d.getMonth()], s);
+      if (d < a) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, has = byDay.has(key), v = byDay.get(key) || 0;
+      const r = el("rect", { x: cx, y: cy, width: cs, height: cs, rx: 2, fill: has ? css(`--h${binOf(v)}`) : "transparent", stroke: has ? "none" : css("--grid") }, s);
+      if (has) { const day = new Date(d); hover(r, () => [{ key: css("--rain"), v: `${f2(v)} in`, k: fdy(day) }]); }
+    }
+  }
+  const key = $("#calKey"); key.replaceChildren(); key.append("less");
+  BINS.forEach(([, lab], i) => { const b = h("b"); b.style.background = css(`--h${i}`); b.title = lab; key.appendChild(b); });
+  key.append("more (none · 0.01 · 0.10 · 0.25 · 0.50 · 1.00+ in)");
+}
+
+// ---------- 7. depth-duration ----------
+function drawDD() {
+  const host = $("#ddChart"); const [s, w] = svgFor(host, 270); const H = 270, T = 12, B = 28, L = 40, R = 100;
+  const durs = D.durations, lx = lin(Math.log(durs[0]), Math.log(durs[durs.length - 1]), L, w - R);
+  const top = Math.ceil(Math.max(...storms.map(st => st.dd[st.dd.length - 1])) / 0.5) * 0.5, y = lin(0, top, H - B, T);
+  yAxis(s, L, R, w, y, top, 0.5, v => v.toFixed(1));
+  const dl = { 15: "15m", 30: "30m", 60: "1h", 120: "2h", 180: "3h", 360: "6h", 720: "12h", 1440: "24h" };
+  durs.forEach(m => { if (w < 520 && (m === 30 || m === 180)) return; txt("text", { x: lx(Math.log(m)), y: H - B + 16, "text-anchor": "middle" }, dl[m], s); });
+  const big = [...storms].sort((a, b) => b.total - a.total)[0];
+  const wd = st => st === cur ? 2.5 : st === big ? 2 : 1.25, col = st => st === cur ? css("--rain") : st === big ? css("--last") : css("--context");
+  const paths = new Map(), line = st => el("path", { d: st.dd.map((v, i) => `${i ? "L" : "M"}${lx(Math.log(durs[i])).toFixed(1)},${y(v).toFixed(1)}`).join(""), fill: "none", stroke: col(st), "stroke-width": wd(st), "stroke-linejoin": "round" }, s);
+  storms.forEach(st => { if (st !== cur && st !== big) paths.set(st, line(st)); }); paths.set(big, line(big)); if (cur !== big) paths.set(cur, line(cur));
+  const labs = [[cur, D.ongoing ? "this storm" : "last storm"]]; if (big !== cur) labs.unshift([big, `${fd(big.s)}, ${big.s.getFullYear()}`]);
+  for (const [st, lab] of labs) { const v = st.dd[st.dd.length - 1]; el("circle", { cx: lx(Math.log(1440)), cy: y(v), r: 4, fill: col(st), stroke: css("--surface"), "stroke-width": 2 }, s);
+    txt("text", { x: lx(Math.log(1440)) + 8, y: y(v) + 4, class: "lbl" }, lab, s); }
+  const hit = el("rect", { x: L, y: T, width: w - L - R, height: H - B - T, fill: "transparent" }, s); let hot = null;
+  const reset = st => { const p = paths.get(st); p.setAttribute("stroke-width", wd(st)); p.setAttribute("stroke", col(st)); };
+  const move = e => { const bb = s.getBoundingClientRect(), vx = (e.clientX - bb.left) * (w / bb.width), vy = (e.clientY - bb.top) * (H / bb.height);
+    const i = durs.reduce((bi, m, k) => Math.abs(lx(Math.log(m)) - vx) < Math.abs(lx(Math.log(durs[bi])) - vx) ? k : bi, 0);
+    let best = null, bd = 1e9; storms.forEach(st => { const d = Math.abs(y(st.dd[i]) - vy); if (d < bd) { bd = d; best = st; } });
+    if (hot && hot !== best) reset(hot); hot = best; const p = paths.get(best); p.setAttribute("stroke-width", 3); if (best !== cur && best !== big) p.setAttribute("stroke", css("--ink-2"));
+    p.parentNode.appendChild(p); s.appendChild(hit);
+    showTip(e, [{ key: col(best) === css("--context") ? css("--ink-2") : col(best), v: `${f2(best.dd[i])} in`, k: `max ${dl[durs[i]]}` }, { t: `${fdy(best.s)} · storm total ${f2(best.total)} in`, cls: "tk" }]); };
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") { if (hot) reset(hot); hot = null; hideTip(); } });
+  const lg = $("#ddLegend"); lg.replaceChildren();
+  const items = [[css("--rain"), `${D.ongoing ? "This" : "Last"} storm (${f2(cur.total)} in)`]]; if (big !== cur) items.push([css("--last"), `Wettest storm in the log (${f2(big.total)} in)`]); items.push([css("--context"), "Other storms"]);
+  for (const [c, t] of items) { const sp = h("span"); const i = h("i"); i.style.background = c; sp.append(i, t); lg.appendChild(sp); }
+}
+
+// ---------- 8. rain clock + dry spells ----------
+function drawClock() {
+  const hod = D.hod, tot = hod.reduce((a, b) => a + b, 0), peak = hod.indexOf(Math.max(...hod));
+  const morning = hod.slice(6, 12).reduce((a, b) => a + b, 0), aft = hod.slice(12, 18).reduce((a, b) => a + b, 0);
+  const hl = hr => fh(new Date(2026, 0, 1, hr));
+  $("#clockSince").textContent = `all rain since ${fdy(P(D.logStart))}`;
+  const r = $("#clockRead"); r.replaceChildren();
+  r.append("Total rain that fell in each clock hour. The wettest hour here is ", h("b", "", `${hl(peak)}–${hl((peak + 1) % 24)}`),
+    ` (${f2(hod[peak])} in of ${f2(tot)} in). Mornings (6 AM–noon) got ${f2(morning)} in, afternoons ${f2(aft)} in.`);
+  const host = $("#clockChart"); host.replaceChildren(); const sz = Math.min(340, Math.max(240, host.clientWidth || 300));
+  const s = el("svg", { viewBox: `0 0 ${sz} ${sz}`, role: "img" }, host); s.style.maxWidth = sz + "px"; s.style.margin = "0 auto";
+  const c = sz / 2, r0 = sz * 0.17, r1 = sz * 0.42, mx = Math.max(0.01, ...hod), rr = v => r0 + (r1 - r0) * Math.sqrt(v / mx);
+  for (const v of [0.5, 1.0]) if (v <= mx) { el("circle", { cx: c, cy: c, r: rr(v), fill: "none", class: "gridl" }, s); txt("text", { x: c + 3, y: c - rr(v) - 2 }, `${f2(v)} in`, s); }
+  el("circle", { cx: c, cy: c, r: r0, fill: "none", class: "base" }, s);
+  hod.forEach((v, hr) => { const a0 = hr / 24 * 2 * Math.PI - Math.PI / 2 + 0.03, a1 = (hr + 1) / 24 * 2 * Math.PI - Math.PI / 2 - 0.03, ro = rr(v);
+    const p = `M${c + r0 * Math.cos(a0)},${c + r0 * Math.sin(a0)}L${c + ro * Math.cos(a0)},${c + ro * Math.sin(a0)}A${ro},${ro} 0 0 1 ${c + ro * Math.cos(a1)},${c + ro * Math.sin(a1)}L${c + r0 * Math.cos(a1)},${c + r0 * Math.sin(a1)}A${r0},${r0} 0 0 0 ${c + r0 * Math.cos(a0)},${c + r0 * Math.sin(a0)}Z`;
+    hover(el("path", { d: p, fill: hr === peak ? css("--h4") : css("--h3") }, s), () => [{ key: css("--rain"), v: `${f2(v)} in`, k: `${hl(hr)}–${hl((hr + 1) % 24)}` }]); });
+  for (const [hr, lab] of [[0, "midnight"], [6, "6 AM"], [12, "noon"], [18, "6 PM"]]) { const a = hr / 24 * 2 * Math.PI - Math.PI / 2;
+    txt("text", { x: c + (r1 + 14) * Math.cos(a), y: c + (r1 + 14) * Math.sin(a) + 4, "text-anchor": "middle", class: "lbl2" }, lab, s); }
+  txt("text", { x: c, y: c - 2, "text-anchor": "middle", class: "lbl" }, `${f2(tot)} in`, s); txt("text", { x: c, y: c + 14, "text-anchor": "middle" }, "all hours", s);
+  const dh = $("#dryChart"), top = [...D.dry].sort((a, b) => b[2] - a[2]).slice(0, 8);
+  if (!top.length) { dh.replaceChildren(h("div", "empty", "No dry spells yet.")); return; }
+  const [ds, w] = svgFor(dh, 20 + top.length * 30); const L = 128, R = 52, x = lin(0, Math.ceil(top[0][2] / 30) * 30, L, w - R);
+  top.forEach(([a, b, g], i) => { const yy = 6 + i * 30, A = P(a), Bd = P(b);
+    txt("text", { x: L - 8, y: yy + 13, "text-anchor": "end", class: "lbl2" }, `${fd(A)} – ${fd(Bd)}`, ds);
+    el("path", { d: `M${L},${yy + 3}H${x(g) - 4}Q${x(g)},${yy + 3} ${x(g)},${yy + 7}V${yy + 13}Q${x(g)},${yy + 17} ${x(g) - 4},${yy + 17}H${L}Z`, fill: css("--context") }, ds);
+    txt("text", { x: x(g) + 6, y: yy + 14 }, `${Math.round(g)} d`, ds);
+    hover(el("rect", { x: 0, y: yy, width: w, height: 22, fill: "transparent" }, ds), () => [{ key: css("--context"), v: `${g} days`, k: "without a tip" }, { t: `${fdy(A)} → ${fdy(Bd)}`, cls: "tk" }]); });
+  el("line", { x1: L, x2: L, y1: 4, y2: 6 + top.length * 30, class: "base" }, ds);
+}
+
+// ---------- render loop ----------
+const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, calendar: drawCal, intensity: drawDD, clock: drawClock };
+function render() { if (!D) return; drawHeader(); for (const id in DRAW) if (shown(id)) { try { DRAW[id](); } catch (e) { console.error(id, e); } } }
+async function load() {
+  try { const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); D = await r.json(); prep(); render(); }
+  catch (e) { if (!D) $("#status").textContent = "Rain data isn't available right now (" + e.message + "). Retrying in a minute."; setTimeout(load, 60000); return; }
+  setTimeout(load, 180000);
+}
+const links = [...document.querySelectorAll("nav.rail a")];
+// highlight the tab of the last section whose top has passed the upper third of the window
+function markNav() { let on = "storm"; document.querySelectorAll("section.view").forEach(s => { if (s.getBoundingClientRect().top < innerHeight * 0.33) on = s.id; });
+  links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + on)); }
+addEventListener("scroll", markNav, { passive: true }); markNav();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+document.addEventListener("pointerdown", e => { if (!e.target.closest || !e.target.closest(".hit, svg")) hideTip(); });
+load();
+})();
+</script>

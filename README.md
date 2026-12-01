@@ -35,6 +35,20 @@ All 11 rain sensors are set to 2 decimals through the entity registry (display p
 Ranges: 1h / 12h / 24h / 3d / 7d / 30d / 90d. Cumulative is from chart start (statistics `sum`) or the season total.
 The rate bars are 5-min or hourly averages up to 7 days, and the daily peak 15m rate for 30 and 90 days.
 
+## Rain views service (`rain-views/`)
+A small Python service on the 8gigapi (`rain-views.service`, user `matt`, stdlib only) keeps the gauge's tip log
+and the NWS forecast fresh and publishes one page with eight views: this storm, rainfall explorer (range,
+granularity 5 min to daily, amount/rate/cumulative), forecast (chance of rain, NWS rain amounts, hourly strip),
+storm log, season race, calendar, storm intensity and rain clock.
+- Sources: county 500-day tip log (daily), LA Rain 48h tip feed (every 3 min), NWS LOX 149,40 (every 30 min).
+- Output: `www/rain/index.html` + `data.json`, served by HA at `/local/rain/`, and the same folder on port 8770
+  with no-cache headers for the Echo Shows (HA's `/local` sends `X-Frame-Options: SAMEORIGIN` and caches 31 days).
+- URL options: `view=<storm|rainfall|forecast|storms|race|calendar|intensity|clock>`, `embed=1`, `theme=dark|light`.
+- The Rain dashboard shows each view as its own section (iframe). After editing `index.html`, bump
+  `PAGE_VERSION` in `tools/rain_dashboard_build.py` and re-save the dashboard.
+- Install or update: `scp -r rain-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/rain-views/install.sh'`.
+- `mockups/rain-views.html` is the static mockup the page grew from.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).

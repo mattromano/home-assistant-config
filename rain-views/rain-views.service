@@ -1,0 +1,16 @@
+[Unit]
+Description=Rain views for LA County gauge 2531000 (tip log + NWS forecast -> HA www/rain, and :8770)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/rain-views
+ExecStart=/usr/bin/python3 /home/matt/rain-views/rain_views.py
+Environment=RAIN_OUT_DIR=/mnt/usb1/homeassistant/config/www/rain
+Environment=RAIN_PORT=8770
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

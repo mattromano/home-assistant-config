@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Rain views service for LA County ALERT gauge 2531000 (El Segundo Yard).
+
+Keeps a local copy of the gauge's bucket-tip log (each tip = 0.01 in) and the NWS forecast,
+and writes data.json + index.html into OUT_DIR (Home Assistant's www/rain, served at /local/rain/).
+It also serves OUT_DIR on PORT with no-cache headers for the Echo Shows, which can't frame
+Home Assistant's own pages.
+
+Refresh schedule:
+  - county 500-day tip log (pw.lacounty.gov): once a day, and at start if the store is stale
+  - LA Rain 48h tip feed (api.larain.info, live county fetch with a 2-min cache): every 3 min
+  - NWS gridpoint forecast + hourly forecast (api.weather.gov LOX 149,40): every 30 min
+Stdlib only (Python 3.9+).
+"""
+import bisect, datetime as dt, http.server, json, os, re, shutil, socketserver, sys, threading, time, traceback
+import urllib.request
+from collections import defaultdict
+from zoneinfo import ZoneInfo
+
+GAUGE = "2531000"
+OUT_DIR = os.environ.get("RAIN_OUT_DIR", "/mnt/usb1/homeassistant/config/www/rain")
+STATE_DIR = os.environ.get("RAIN_STATE_DIR", os.path.expanduser("~/.local/state/rain-views"))
+PORT = int(os.environ.get("RAIN_PORT", "8770"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+TZ = ZoneInfo("America/Los_Angeles")
+UA = "rain-views/1.0 (home dashboard)"
+COUNTY = f"https://pw.lacounty.gov/wrd/rainfall/Home/ViewDuration?id={GAUGE}&duration=500"
+LARAIN = f"https://api.larain.info/api/gauge?id={GAUGE}&d=2"
+NWS_GRID = "https://api.weather.gov/gridpoints/LOX/149,40"
+NWS_HOURLY = "https://api.weather.gov/gridpoints/LOX/149,40/forecast/hourly"
+STORM_GAP = dt.timedelta(hours=6)
+DUR = [15, 30, 60, 120, 180, 360, 720, 1440]
+
+def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+def fetch(url, timeout=90, accept="*/*"):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, path)
+
+# ---------------- tip store: {"YYYY-MM-DDTHH:MM:SS": inc} in Pacific local time ----------------
+class Store:
+    def __init__(self):
+        self.path = os.path.join(STATE_DIR, "tips.json")
+        self.tips, self.full_at, self.short_at = {}, 0, 0
+        try:
+            j = json.load(open(self.path))
+            self.tips, self.full_at = j["tips"], j.get("full_at", 0)
+        except Exception:
+            pass
+
+    def save(self):
+        os.makedirs(STATE_DIR, exist_ok=True)
+        write_atomic(self.path, json.dumps({"tips": self.tips, "full_at": self.full_at}))
+
+    def replace_range(self, rows, since):
+        """rows: [(iso, inc)] covering everything from `since` (iso) onward."""
+        for k in [k for k in self.tips if k >= since]: del self.tips[k]
+        for t, i in rows:
+            if i > 0: self.tips[t] = round(self.tips.get(t, 0) + i, 2)
+
+    def refresh_full(self):
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fetch(COUNTY, timeout=180)))
+        rows = [(dt.datetime.strptime(f"{a} {b}", "%m/%d/%Y %I:%M:%S %p").isoformat(), float(i))
+                for a, b, i, _ in re.findall(r"(\d{1,2}/\d{1,2}/\d{4}) (\d{1,2}:\d{2}:\d{2} [AP]M) ([-\d.]+) ([-\d.]+)", text)]
+        if len(rows) < 100: raise RuntimeError(f"county page returned {len(rows)} rows")
+        rows.sort()
+        keep_old = {k: v for k, v in self.tips.items() if k < rows[0][0]}   # anything older than the 500-day page
+        self.tips = keep_old
+        self.replace_range(rows, rows[0][0])
+        self.full_at = time.time(); self.save()
+        log(f"county: {len(rows)} rows, store {len(self.tips)} tips")
+
+    def refresh_short(self):
+        j = json.loads(fetch(LARAIN, timeout=45, accept="application/json"))
+        rows = [(r["t"], float(r["inc"])) for r in j.get("rows", [])]
+        if not rows: raise RuntimeError("LA Rain tip feed empty")
+        rows.sort()
+        self.replace_range(rows, rows[0][0])
+        self.short_at = time.time(); self.save()
+
+# ---------------- NWS forecast ----------------
+def iso_dur_hours(s):
+    m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?", s)
+    return int(m.group(1) or 0) * 24 + int(m.group(2) or 0)
+
+def fetch_forecast():
+    grid = json.loads(fetch(NWS_GRID, timeout=45, accept="application/geo+json"))["properties"]
+    hourly = json.loads(fetch(NWS_HOURLY, timeout=45, accept="application/geo+json"))["properties"]["periods"]
+    qpf = []
+    for v in grid["quantitativePrecipitation"]["values"]:
+        start, d = v["validTime"].split("/")
+        s = dt.datetime.fromisoformat(start).astimezone(TZ)
+        qpf.append({"start": s.replace(tzinfo=None).isoformat(timespec="minutes"), "hours": iso_dur_hours(d),
+                    "in": round((v["value"] or 0) / 25.4, 2)})
+    hours = []
+    for p in hourly[:168]:
+        s = dt.datetime.fromisoformat(p["startTime"]).astimezone(TZ)
+        hours.append({"t": s.replace(tzinfo=None).isoformat(timespec="minutes"), "pop": (p.get("probabilityOfPrecipitation") or {}).get("value") or 0,
+                      "temp": p.get("temperature"), "text": p.get("shortForecast", ""), "wind": p.get("windSpeed", ""), "day": p.get("isDaytime", True)})
+    upd = dt.datetime.fromisoformat(grid["updateTime"]).astimezone(TZ).replace(tzinfo=None).isoformat(timespec="minutes")
+    return {"updated": upd, "office": "NWS Los Angeles/Oxnard (LOX)", "qpf": qpf, "hours": hours}
+
+# ---------------- derived views ----------------
+def r2(x): return round(x + 1e-9, 2)
+
+def build(store, forecast, status):
+    now = dt.datetime.now(TZ).replace(tzinfo=None)
+    tips = sorted((dt.datetime.fromisoformat(k), v) for k, v in store.tips.items())
+    if not tips: raise RuntimeError("no tips in store")
+    T = [t for t, _ in tips]; C = [0.0]
+    for _, i in tips: C.append(C[-1] + i)
+    cum = lambda t: C[bisect.bisect_right(T, t)]
+    win = lambda t, m: r2(cum(t) - cum(t - dt.timedelta(minutes=m)))
+    def maxwin(a, b, m):
+        best = 0
+        for t in T[bisect.bisect_left(T, a): bisect.bisect_right(T, b)]: best = max(best, cum(t) - cum(t - dt.timedelta(minutes=m)))
+        return r2(best)
+    wy = lambda t: t.year if t.month >= 10 else t.year - 1
+    season_start = dt.datetime(wy(now), 10, 1)
+    # storms
+    groups, cur = [], [tips[0]]
+    for p, q in zip(tips, tips[1:]):
+        if q[0] - p[0] > STORM_GAP: groups.append(cur); cur = []
+        cur.append(q)
+    groups.append(cur)
+    storms = []
+    for g in groups:
+        tot = r2(sum(i for _, i in g))
+        if tot < 0.05: continue
+        a, b = g[0][0], g[-1][0]
+        storms.append({"start": a.isoformat(), "end": b.isoformat(), "total": tot, "hours": round((b - a).total_seconds() / 3600, 1),
+                       "dd": [maxwin(a, b, m) for m in DUR]})
+    # latest storm at 5-min resolution (ongoing if the last tip is within STORM_GAP)
+    last = storms[-1]; a = dt.datetime.fromisoformat(last["start"]); b = dt.datetime.fromisoformat(last["end"])
+    ongoing = now - T[-1] <= STORM_GAP
+    b_plot = max(b, now) if ongoing else b
+    x = a.replace(minute=a.minute // 5 * 5, second=0); bins = []
+    eps = dt.timedelta(microseconds=1)
+    while x <= b_plot:
+        bins.append([x.isoformat(), r2(cum(x + dt.timedelta(minutes=5) - eps) - cum(x - eps))]); x += dt.timedelta(minutes=5)
+    storm_tips = [t.isoformat() for t, i in tips if a <= t <= b for _ in range(int(round(i / 0.01)))]
+    # daily totals
+    daily = defaultdict(float)
+    for t, i in tips: daily[t.date()] += i
+    first = max(tips[0][0].date(), dt.date(now.year - 2, 10, 1)); days = []
+    d = first
+    while d <= now.date(): days.append([d.isoformat(), r2(daily.get(d, 0))]); d += dt.timedelta(days=1)
+    # season race: this water year and the previous one, cumulative by day
+    race = {}
+    for y in (wy(now) - 1, wy(now)):
+        s0 = dt.datetime(y, 10, 1); pts = []
+        for k in range(366):
+            e = s0 + dt.timedelta(days=k + 1)
+            if e - dt.timedelta(days=1) > now or e > dt.datetime(y + 1, 10, 1): break
+            pts.append(r2(cum(min(e, now)) - cum(s0)))
+        race[str(y)] = pts
+    hod = [0.0] * 24
+    for t, i in tips: hod[t.hour] += i
+    dry = [[p[0].isoformat(), q[0].isoformat(), round((q[0] - p[0]).total_seconds() / 86400, 1)]
+           for p, q in zip(tips, tips[1:]) if q[0] - p[0] >= dt.timedelta(days=1)]
+    since_last = (now - T[-1]).total_seconds() / 3600
+    out = {"generated": now.isoformat(timespec="minutes"), "logStart": tips[0][0].isoformat(), "lastTip": T[-1].isoformat(),
+           "hoursSinceTip": round(since_last, 1), "ongoing": ongoing, "storms": storms, "durations": DUR, "days": days,
+           "race": race, "waterYear": wy(now), "hod": [r2(v) for v in hod], "dry": dry,
+           "current": {"bins": bins, "tips": storm_tips},
+           "now": {"15m": win(now, 15), "30m": win(now, 30), "1h": win(now, 60), "3h": win(now, 180), "24h": win(now, 1440),
+                   "season": r2(cum(now) - cum(season_start))},
+           "forecast": forecast, "status": status,
+           # every tip, so the page can regroup rain at any granularity (5 min to daily)
+           "tips": [[t.isoformat(), i] for t, i in tips]}
+    return out
+
+# ---------------- web server ----------------
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=OUT_DIR, **k)
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        super().end_headers()
+    def log_message(self, *a): pass
+
+def serve():
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    with socketserver.ThreadingTCPServer(("", PORT), Handler) as s:
+        log(f"serving {OUT_DIR} on :{PORT}"); s.serve_forever()
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for f in ("index.html",):
+        shutil.copyfile(os.path.join(HERE, f), os.path.join(OUT_DIR, f))
+    threading.Thread(target=serve, daemon=True).start()
+    store, forecast, nws_at = Store(), None, 0
+    status = {}
+    while True:
+        t0 = time.time()
+        stamp = dt.datetime.now(TZ).strftime("%Y-%m-%dT%H:%M")
+        if t0 - store.full_at > 86400:
+            try: store.refresh_full(); status["county"] = {"ok": stamp}
+            except Exception as e: status["county"] = {"error": str(e)[:200], "at": stamp}; log("county failed:", e)
+        try: store.refresh_short(); status["larain"] = {"ok": stamp}
+        except Exception as e: status["larain"] = {"error": str(e)[:200], "at": stamp}; log("LA Rain failed:", e)
+        if t0 - nws_at > 1800:
+            try: forecast = fetch_forecast(); nws_at = t0; status["nws"] = {"ok": stamp}
+            except Exception as e: status["nws"] = {"error": str(e)[:200], "at": stamp}; log("NWS failed:", e)
+        try:
+            write_atomic(os.path.join(OUT_DIR, "data.json"), json.dumps(build(store, forecast, status), separators=(",", ":")))
+        except Exception:
+            log("build failed:", traceback.format_exc())
+        if "--once" in sys.argv: return
+        time.sleep(max(30, 180 - (time.time() - t0)))
+
+if __name__ == "__main__":
+    main()

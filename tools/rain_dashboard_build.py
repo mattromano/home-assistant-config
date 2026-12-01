@@ -58,8 +58,16 @@ now = {"type": "grid", "cards": [
 hist = {"type": "grid", "column_span": 2,
         "cards": [{"type": "heading", "heading": "History", "icon": "mdi:chart-line"},
                   row(RANGE, RANGES), row(MODE, MODES)] + [range_cards(*r) for r in RANGES]}
+# Views from the rain-views service (rain-views/), one full-width section each. The page lives in
+# www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever index.html changes.
+PAGE_VERSION = 3
+PAGE_VIEWS = [("storm", 9), ("rainfall", 6), ("forecast", 9), ("storms", 10), ("race", 6),
+              ("calendar", 7), ("intensity", 7), ("clock", 7)]          # (view id, grid rows of ~64px)
+page_sections = [{"type": "grid", "column_span": 3, "cards": [
+    {"type": "iframe", "url": f"/local/rain/index.html?v={PAGE_VERSION}&view={v}&embed=1",
+     "grid_options": {"columns": "full", "rows": rows}}]} for v, rows in PAGE_VIEWS]
 cfg = {"title": "Rain", "views": [{"title": "El Segundo rain", "path": "el-segundo", "type": "sections",
-                                   "max_columns": 3, "sections": [now, hist]}]}
+                                   "max_columns": 3, "sections": [now, hist] + page_sections}]}
 json.dump(cfg, open(sys.argv[1] + "/dashboards/rain-el-segundo.json", "w", newline="\n"), indent=2)
 print(json.dumps([{"type": "lovelace/config/save", "url_path": "rain-el-segundo", "config": cfg},
                   {"type": "lovelace/config", "url_path": "rain-el-segundo"}]))
