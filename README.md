@@ -7,8 +7,9 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
 ## What's here
 - `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `blueprints/`
 - `packages/`: loaded by `homeassistant: packages: !include_dir_named packages`
-  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour to 90 days), and
-    `input_select.rain_cumulative_mode` (From chart start / Season total), set by the buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
+  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour to 90 days), ,
+    `input_select.rain_cumulative_mode` (From chart start / Season total) and `input_select.rain_grain`
+    (Auto / 5 min / Hourly / Daily), set by the buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
   - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
     the [LA Rain](https://github.com/pachterlab/larain) API. The 15m-24h windows add up the 0.01" bucket tips
     from the county's 48h tip log (`/api/gauge?id=2531000&d=2`, polled every 2 min). That's fresher and

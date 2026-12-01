@@ -20,3 +20,14 @@ input_select:
       - "From chart start"
       - "Season total"
     initial: "From chart start"
+  # Grain of the History charts (Auto = each range's default). HA statistics have 5-minute rows
+  # only for the last ~10 days, and only since 2026-12-01 12:00 (the backfill is hourly).
+  rain_grain:
+    name: Rain chart grain
+    icon: mdi:chart-bar
+    options:
+      - "Auto"
+      - "5 min"
+      - "Hourly"
+      - "Daily"
+    initial: "Auto"
