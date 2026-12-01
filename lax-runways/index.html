@@ -9,16 +9,16 @@
 :root {
   --bg: #f5f7f9; --surface: #ffffff; --surface-2: #edf1f4; --ink: #0e1822; --ink-2: #455260; --muted: #6c7884;
   --rule: #d4dbe2; --grid: #e3e8ed;
-  --up: #c96a00; --up-soft: rgba(201,106,0,.13); --down: #1b7f8c; --down-soft: rgba(27,127,140,.13); --accent: #2a78d6;
+  --up: #c96a00; --up-soft: rgba(201,106,0,.13); --down: #1b7f8c; --down-soft: rgba(27,127,140,.13); --ga: #c2410c; --ga-soft: rgba(194,65,12,.14); --accent: #2a78d6;
   --display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif; --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0e1318; --surface: #151c23; --surface-2: #1c252e; --ink: #eef2f5; --ink-2: #b6c0ca; --muted: #85919c;
-  --rule: #2b3640; --grid: #222c35; --up: #f0a028; --up-soft: rgba(240,160,40,.16); --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --accent: #3987e5; color-scheme: dark } }
+  --rule: #2b3640; --grid: #222c35; --up: #f0a028; --up-soft: rgba(240,160,40,.16); --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --ga: #ff7a59; --ga-soft: rgba(255,122,89,.17); --accent: #3987e5; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0e1318; --surface: #151c23; --surface-2: #1c252e; --ink: #eef2f5; --ink-2: #b6c0ca; --muted: #85919c;
-  --rule: #2b3640; --grid: #222c35; --up: #f0a028; --up-soft: rgba(240,160,40,.16); --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --accent: #3987e5; color-scheme: dark }
+  --rule: #2b3640; --grid: #222c35; --up: #f0a028; --up-soft: rgba(240,160,40,.16); --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --ga: #ff7a59; --ga-soft: rgba(255,122,89,.17); --accent: #3987e5; color-scheme: dark }
 :root[data-skin="ha"] { --bg: #fafafa; --surface: #ffffff; --surface-2: #f2f2f2; --rule: #e0e0e0; --grid: #ececec; }
 @media (prefers-color-scheme: dark) { :root[data-skin="ha"]:not([data-theme="light"]) { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; } }
 :root[data-skin="ha"][data-theme="dark"] { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; }
@@ -34,13 +34,14 @@ h2 { font-family: var(--display); font-weight: 600; font-size: 20px; margin: 0 0
 .rw { font-family: var(--mono); font-weight: 500; font-size: 12.5px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); white-space: nowrap; }
 .rw.up { background: var(--up-soft); border-color: transparent; color: var(--ink); }
 .rw.down { background: var(--down-soft); border-color: transparent; color: var(--ink); }
+.rw.ga { background: var(--ga-soft); border-color: transparent; color: var(--ink); }
 .card { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; min-width: 0; }
 :root[data-skin="ha"] .card { border-color: transparent; }
 
 /* live card */
 .live { padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; position: relative; overflow: hidden; }
 .live::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--kind, var(--rule)); }
-.live.takeoff { --kind: var(--up); } .live.landing { --kind: var(--down); }
+.live.takeoff { --kind: var(--up); } .live.landing { --kind: var(--down); } .live.goaround { --kind: var(--ga); }
 .live .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
 .logo { height: 44px; width: 110px; object-fit: contain; object-position: left center; background: #fff; border-radius: 8px; padding: 4px 8px; }
 .logo-text { height: 44px; min-width: 64px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-2); font: 700 17px var(--display); padding: 0 12px; }
@@ -101,7 +102,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 <div class="wrap">
   <header>
-    <div class="eyebrow">LAX south complex · runways 25L / 25R and 7L / 7R · ADS-B via adsb.lol</div>
+    <div class="eyebrow">LAX south complex · takeoffs from 25L / 25R · landings on 7L / 7R · go-arounds · ADS-B via adsb.lol</div>
     <h1>What's on the south runways</h1>
     <div class="flow" id="flow"></div>
   </header>
@@ -136,16 +137,20 @@ function logo(m, cls, txtCls) {
   img.onerror = () => img.replaceWith(fallback()); return img;
 }
 let lastLiveKey = "";
+const VERB = { takeoff: "Taking off", landing: "Landing", goaround: "Go-around" };
+const PAST = { takeoff: "took off from", landing: "landed on", goaround: "went around on" };
+const rwCls = k => k === "takeoff" ? "up" : k === "goaround" ? "ga" : "down";
 
 function liveCard(m, main) {
   const c = h("article", `card live ${m.kind}${main ? " fresh" : ""}`);
   const col = h("div", "col");
   const top = h("div", "top"); top.append(logo(m, "logo", "logo-text"));
-  const id = h("div"); id.append(h("div", "fl", flightLabel(m)), h("div", "al", (m.airline || {}).name || ((m.aircraft || {}).registered_owner || "Private / unlisted operator")));
+  const id = h("div"); id.append(h("div", "fl", flightLabel(m)), h("div", "al", (m.airline || {}).name || ((m.aircraft || {}).registered_owner || ("airline" in m ? "Private / unlisted operator" : "Looking up airline…"))));
   top.appendChild(id); col.appendChild(top);
-  const st = h("div", "status"); st.append(h("span", "verb", m.kind === "takeoff" ? "Taking off" : "Landing"), h("span", `rw ${m.kind === "takeoff" ? "up" : "down"}`, `Runway ${m.runway}`));
+  const st = h("div", "status"); st.append(h("span", "verb", VERB[m.kind]), h("span", `rw ${rwCls(m.kind)}`, `Runway ${m.runway}`));
   const l = m.last || {};
-  st.append(h("span", "al", m.kind === "takeoff" ? (m.runway.startsWith("25") ? "heading west over the ocean" : "heading east over the city") : (m.runway.startsWith("7") ? "arriving from over the ocean" : "arriving from the east")));
+  st.append(h("span", "al", m.kind === "takeoff" ? "heading west over the ocean" : m.kind === "landing" ? "arriving from over the ocean"
+    : `aborted its landing${(m.goAround || {}).alt != null ? ` at ${Number(m.goAround.alt).toLocaleString()} ft` : ""} and is climbing away`));
   col.appendChild(st);
   const city = cityOf(m), r = h("div", "route");
   if (city) { r.append(m.kind === "takeoff" ? "to " : "from ", h("span", "city", city)); if (m.miles) r.append(h("span", "note", ` · ${m.miles.toLocaleString()} mi`)); }
@@ -153,7 +158,7 @@ function liveCard(m, main) {
   col.appendChild(r);
   const facts = h("div", "facts");
   for (const [k, v] of [["Altitude", l.alt == null ? "–" : l.alt === 0 ? "on runway" : `${Number(l.alt).toLocaleString()} ft`], ["Speed", mph(l.gs)],
-                        [m.kind === "takeoff" ? "Climbing" : "Descending", l.rate == null ? "–" : `${Math.abs(l.rate).toLocaleString()} ft/min`], ["Track", l.track == null ? "–" : `${Math.round(l.track)}°`]]) {
+                        [(l.rate || 0) >= 0 ? "Climbing" : "Descending", l.rate == null ? "–" : `${Math.abs(l.rate).toLocaleString()} ft/min`], ["Track", l.track == null ? "–" : `${Math.round(l.track)}°`]]) {
     const f = h("div", "fact"); f.append(h("div", "k", k), h("div", "v", v)); facts.appendChild(f); }
   col.appendChild(facts);
   const ty = h("div", "type"); ty.append(h("b", "", m.typeName || m.type || "Unknown type"));
@@ -161,13 +166,14 @@ function liveCard(m, main) {
   if ((m.aircraft || {}).registered_owner && (m.aircraft.registered_owner !== (m.airline || {}).name)) ty.append(` · owned by ${m.aircraft.registered_owner}`);
   col.appendChild(ty);
   const chips = h("div", "chips"), chip = (t, hot) => chips.appendChild(h("span", "chip" + (hot ? " hot" : ""), t));
+  if (m.kind === "goaround") chip("Go-around", true);
   if (m.heavy) chip("Heavy", true);
   if (m.emergency && m.emergency !== "none") chip(`Emergency: ${m.emergency}`, true);
   if (m.military) chip("Military", true);
-  if (!m.airline) chip("Private / charter");
+  if ("airline" in m && !m.airline) chip("Private / charter");
   const oth = (m.route || {}).other; if (oth && oth.country_iso_name && oth.country_iso_name !== "US") chip(`International · ${oth.country_name}`, true);
   if (m.miles > 2500) chip("Long haul");
-  chip(m.seenBefore ? `Seen ${m.seenBefore} time${m.seenBefore > 1 ? "s" : ""} before` : "First time seen here", !m.seenBefore);
+  if ("airline" in m) chip(m.seenBefore ? `Seen ${m.seenBefore} time${m.seenBefore > 1 ? "s" : ""} before` : "First time seen here", !m.seenBefore);
   col.appendChild(chips);
   if (m.callsign) { const more = h("div", "more"); const a = h("a", "", "Track on FlightAware"); a.href = `https://flightaware.com/live/flight/${encodeURIComponent(m.callsign)}`; a.target = "_blank"; a.rel = "noopener"; more.appendChild(a); col.appendChild(more); }
   c.appendChild(col);
@@ -180,18 +186,18 @@ function render(S) {
   // flow banner from today's movements
   const fl = $("#flow"); fl.replaceChildren();
   const by = S.today.byRunway || {};
-  fl.append(S.flow === "east" ? "East / over-ocean flow: landings on" : "West flow (normal): takeoffs from",
-            h("span", `rw ${S.flow === "east" ? "down" : "up"}`, S.flow === "east" ? "7L · 7R" : "25L · 25R"),
-            ` · ${S.today.total} movement${S.today.total === 1 ? "" : "s"} today`);
+  const n = (pre, k) => Object.entries(by).filter(([key]) => key.startsWith(pre) && key.endsWith(k)).reduce((a, [, v]) => a + v, 0);
+  fl.append("Takeoffs from", h("span", "rw up", "25L · 25R"), `${n("25", "takeoff")} today ·`, "Landings on", h("span", "rw down", "7L · 7R"),
+            `${n("7", "landing")} today${S.today.goArounds ? ` · ${S.today.goArounds} go-around${S.today.goArounds > 1 ? "s" : ""}` : ""}`);
   // live
   const live = $("#live"); const key = S.live.map(m => m.hex + m.kind).join(",");
   live.replaceChildren();
   if (S.live.length) {
     const box = h("div", "also"); S.live.forEach((m, i) => box.appendChild(liveCard(m, i === 0 && key !== lastLiveKey))); live.appendChild(box);
   } else {
-    const c = h("div", "card idle"); c.appendChild(h("div", "big", "Nothing on 25L/25R or 7L/7R right now"));
+    const c = h("div", "card idle"); c.appendChild(h("div", "big", "No takeoffs from 25L/25R or landings on 7L/7R right now"));
     const r = S.recent[0];
-    if (r) c.appendChild(h("div", "al", `Last: ${flightLabel(r)} ${r.kind === "takeoff" ? "took off from" : "landed on"} ${r.runway} ${ago(P(r.start))} · ${r.typeName || r.type || ""}`));
+    if (r) c.appendChild(h("div", "al", `Last: ${flightLabel(r)} ${PAST[r.kind]} ${r.runway} ${ago(P(r.start))} · ${r.typeName || r.type || ""}`));
     live.appendChild(c);
   }
   lastLiveKey = key;
@@ -199,7 +205,7 @@ function render(S) {
   const rec = $("#recent"); rec.replaceChildren();
   if (!S.recent.length) rec.appendChild(h("div", "empty", "No movements logged yet."));
   S.recent.slice(0, 25).forEach(m => {
-    const row = h("div", "row"); row.append(h("span", "t", ft(P(m.start))), h("span", `rw ${m.kind === "takeoff" ? "up" : "down"}`, m.runway), logo(m, "", "lt"));
+    const row = h("div", "row"); row.append(h("span", "t", ft(P(m.start))), h("span", `rw ${rwCls(m.kind)}`, m.kind === "goaround" ? `GA ${m.runway}` : m.runway), logo(m, "", "lt"));
     const w = h("div", "w"); w.append(h("b", "", flightLabel(m)));
     const city = cityOf(m); w.append(h("span", "", `${city ? (m.kind === "takeoff" ? "to " : "from ") + city + " · " : ""}${m.typeName || m.type || ""}${m.heavy ? " · heavy" : ""}`));
     row.appendChild(w); rec.appendChild(row); });
@@ -207,7 +213,8 @@ function render(S) {
   const tot = $("#totals"); tot.replaceChildren();
   const sum = pre => Object.entries(by).filter(([k]) => k.startsWith(pre)).reduce((a, [, v]) => a + v, 0);
   for (const [k, v] of [["Takeoffs", Object.entries(by).filter(([k]) => k.endsWith("takeoff")).reduce((a, [, v]) => a + v, 0)],
-                        ["Landings", Object.entries(by).filter(([k]) => k.endsWith("landing")).reduce((a, [, v]) => a + v, 0)], ["Heavies", S.today.heavies]]) {
+                        ["Landings", Object.entries(by).filter(([k]) => k.endsWith("landing")).reduce((a, [, v]) => a + v, 0)],
+                        [S.today.goArounds ? "Go-arounds" : "Heavies", S.today.goArounds || S.today.heavies]]) {
     const f = h("div", "fact"); f.append(h("div", "k", k), h("div", "v", String(v))); tot.appendChild(f); }
   const al = $("#airlines"); al.replaceChildren(); const mx = Math.max(1, ...S.today.byAirline.map(a => a[1]));
   if (!S.today.byAirline.length) al.appendChild(h("div", "empty", "No movements today yet."));

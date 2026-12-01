@@ -181,6 +181,15 @@ def classify(a):
     return None
 
 # ---------------- tracker ----------------
+def shown(m):
+    """Shown and logged: takeoffs from 25L/25R, landings on 7L/7R, and go-arounds on any south runway.
+    Landings on 25 and takeoffs from 7 are still followed internally (to catch go-arounds) but not shown."""
+    k, r = m["kind"], m["runway"]
+    return k == "goaround" or (k == "takeoff" and r.startswith("25")) or (k == "landing" and r.startswith("7"))
+
+def fresh_hint(a):
+    return {"alt": 0 if a.get("alt_baro") == "ground" else a.get("alt_baro"), "gs": a.get("gs"),
+            "rate": a.get("baro_rate", a.get("geom_rate")), "track": a.get("track"), "lat": a.get("lat"), "lon": a.get("lon")}
 class Tracker:
     def __init__(self):
         os.makedirs(STATE_DIR, exist_ok=True)
@@ -217,7 +226,7 @@ class Tracker:
         if not route: m["routeNote"] = "route not published"
         if route:
             o, d = route.get("origin") or {}, route.get("destination") or {}
-            if m["kind"] == "takeoff":
+            if m["kind"] == "takeoff":   # go-arounds are arrivals, so they use the origin like landings
                 if o.get("iata_code") == "LAX": m["route"] = {"other": d}
                 elif d.get("iata_code") == "LAX": m["routeNote"] = "next stop not published"
                 else: m["routeNote"] = "route not published"
@@ -231,22 +240,45 @@ class Tracker:
             m["flightIata"] = route.get("iata")
         m["seenBefore"] = self.seen.get(m["hex"], 0)
 
+    def go_around(self, m, snap):
+        """An approach that climbs away before touching down."""
+        if m["kind"] != "landing" or m.get("touched") or not isinstance(snap["alt"], (int, float)): return
+        rate = snap["rate"] or 0
+        if rate > 500 and snap["alt"] >= m.get("minAlt", snap["alt"]) + 150 and snap["alt"] < 5000:
+            m["kind"] = "goaround"; m["goAround"] = {"alt": m.get("minAlt"), "at": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds")}
+            log(f"go-around {m.get('callsign')} runway {m['runway']} from {m.get('minAlt')} ft")
+            self.start_enrich(m)
+
+    def start_enrich(self, m):
+        if shown(m) and not m.get("enriching"):
+            m["enriching"] = True
+            threading.Thread(target=self.enrich_async, args=(m,), daemon=True).start()
+
     def step(self, ac):
         now = time.time()
         for a in ac:
             hit = classify(a)
-            if not hit: continue
-            hx = a["hex"]; rwy, kind, beyond = hit
+            hx = a.get("hex")
+            m = self.active.get(hx)
+            if not hit:
+                # keep following an approach that stopped looking like a landing: it may be going around
+                if m and m["kind"] == "landing" and a.get("lat") is not None:
+                    snap = dict(fresh_hint(a), at=now)
+                    if abs(snap["lat"] - 33.937) < 0.12 and abs(snap["lon"] + 118.40) < 0.14 and snap["alt"] is not None:
+                        m["last"] = snap; self.go_around(m, snap)
+                continue
+            rwy, kind, beyond = hit
             alt = 0 if a.get("alt_baro") == "ground" else a.get("alt_baro")
             snap = {"alt": alt, "gs": a.get("gs"), "rate": a.get("baro_rate", a.get("geom_rate")), "track": a.get("track"),
                     "lat": a.get("lat"), "lon": a.get("lon"), "at": now}
-            m = self.active.get(hx)
+            if m and m["kind"] == "landing" and kind == "takeoff" and not m.get("touched") and rwy[:2] == m["runway"][:2]:
+                kind = "landing"; m["last"] = snap; self.go_around(m, dict(snap, rate=max(snap["rate"] or 0, 501)))   # climbing away over the runway
+            if m and m["kind"] == "goaround": kind = "goaround"                                                         # keep following it
             if m is None or m["kind"] != kind:
                 m = {"hex": hx, "callsign": (a.get("flight") or "").strip(), "reg": a.get("r"), "type": a.get("t"),
                      "category": a.get("category"), "squawk": a.get("squawk"), "emergency": a.get("emergency"),
-                     "military": bool((a.get("dbFlags") or 0) & 1), "runway": rwy, "kind": kind,
+                     "military": bool((a.get("dbFlags") or 0) & 1), "runway": rwy, "kind": kind, "typeName": TYPES.get(a.get("t")),
                      "start": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"), "first": snap}
-                threading.Thread(target=self.enrich_async, args=(m,), daemon=True).start()
                 self.active[hx] = m
             votes = m.setdefault("votes", {}); votes[rwy] = votes.get(rwy, 0) + 1 / (1 + beyond / 400)
             if beyond < 1500: m["near"] = True
@@ -255,11 +287,17 @@ class Tracker:
                 m["runway"] = {"25 takeoff": "25R", "25 landing": "25L"}.get(rwy[:2] + " " + kind, max(votes, key=votes.get))
             m["last"] = snap
             m["maxAlt"] = max(m.get("maxAlt", 0), alt or 0); m["maxGs"] = max(m.get("maxGs", 0), a.get("gs") or 0)
+            if m["kind"] == "landing":
+                if alt == 0: m["touched"] = True
+                if isinstance(alt, (int, float)): m["minAlt"] = min(m.get("minAlt", alt), alt)
+                self.go_around(m, snap)
+            self.start_enrich(m)
         # close movements not seen in the corridor for 45 s
         for hx in [h for h, m in self.active.items() if now - m["last"]["at"] > 45]:
             m = self.active.pop(hx)
             if now - m["first"]["at"] < 6 and m["kind"] == "takeoff" and m["last"]["alt"] == 0: continue   # a blip, not a takeoff
-            m.pop("first", None); m.pop("votes", None); m.pop("near", None)
+            if not shown(m): continue                                    # 25 landings / 7 takeoffs aren't logged
+            for k in ("first", "votes", "near", "enriching", "touched", "minAlt"): m.pop(k, None)
             self.recent.insert(0, m); self.recent = self.recent[:400]
             self.seen[hx] = self.seen.get(hx, 0) + 1
             with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(m) + "\n")
@@ -270,8 +308,9 @@ class Tracker:
 
     def state(self):
         now = time.time(); today = dt.datetime.now(TZ).date().isoformat()
-        live = sorted([m for m in self.active.values() if now - m["last"]["at"] < 20], key=lambda m: -m["last"]["at"])
-        todays = [m for m in self.recent if m["start"][:10] == today]
+        live = sorted([m for m in self.active.values() if now - m["last"]["at"] < 20 and shown(m)], key=lambda m: -m["last"]["at"])
+        recent = [m for m in self.recent if shown(m)]
+        todays = [m for m in recent if m["start"][:10] == today]
         counts = {}
         for m in todays: counts[m["runway"] + " " + m["kind"]] = counts.get(m["runway"] + " " + m["kind"], 0) + 1
         airlines = {}
@@ -279,11 +318,11 @@ class Tracker:
             n = ((m.get("airline") or {}).get("name")) or "Other / private"
             airlines[n] = airlines.get(n, 0) + 1
         flow = "west" if sum(v for k, v in counts.items() if k.startswith("25")) >= sum(v for k, v in counts.items() if k.startswith("7")) else "east"
-        clean = lambda m: {k: v for k, v in m.items() if k not in ("first", "votes", "near")}
+        clean = lambda m: {k: v for k, v in m.items() if k not in ("first", "votes", "near", "enriching", "touched", "minAlt")}
         return {"generated": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
-                "live": [clean(m) for m in live], "recent": [clean(m) for m in self.recent[:60]],
+                "live": [clean(m) for m in live], "recent": [clean(m) for m in recent[:60]],
                 "today": {"total": len(todays), "byRunway": counts, "byAirline": sorted(airlines.items(), key=lambda kv: -kv[1])[:12],
-                          "heavies": sum(1 for m in todays if m.get("heavy"))},
+                          "heavies": sum(1 for m in todays if m.get("heavy")), "goArounds": sum(1 for m in todays if m["kind"] == "goaround")},
                 "flow": flow, "status": self.status}
 
 # ---------------- web ----------------

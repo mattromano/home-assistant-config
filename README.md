@@ -65,8 +65,9 @@ storm log, season race, calendar, storm intensity and rain clock.
 
 ## LAX runway tracker (`lax-runways/`)
 Service on the 8gigapi (`lax-runways.service`, port 8771, stdlib only) that polls adsb.lol every 8 s for aircraft
-around LAX and logs takeoffs and landings on the south complex: 25L/25R (west flow) and 7L/7R (east / over-ocean
-flow). Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
+around LAX and shows/logs **takeoffs from 25L/25R**, **landings on 7L/7R** (east / over-ocean flow) and
+**go-arounds** on either (an approach that climbs away before touching down). Landings on 25 and takeoffs from 7 are
+followed internally only to catch go-arounds. Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
 centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L).
 - Enrichment (cached): adsbdb.com for airline, aircraft (type, registration, owner, photo) and route. Free route data
   is often a stale leg, so a route is shown only when it includes LAX; otherwise "route not published".
