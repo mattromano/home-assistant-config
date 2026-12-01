@@ -43,8 +43,10 @@ storm log, season race, calendar, storm intensity and rain clock.
 - Sources: county 500-day tip log (daily), LA Rain 48h tip feed (every 3 min), NWS LOX 149,40 (every 30 min).
 - Output: `www/rain/index.html` + `data.json`, served by HA at `/local/rain/`, and the same folder on port 8770
   with no-cache headers for the Echo Shows (HA's `/local` sends `X-Frame-Options: SAMEORIGIN` and caches 31 days).
-- URL options: `view=<storm|rainfall|forecast|storms|race|calendar|intensity|clock>`, `embed=1`, `theme=dark|light`.
-- The Rain dashboard shows each view as its own section (iframe). After editing `index.html`, bump
+- URL options: `view=<storm|rainfall|forecast|storms|race|calendar|intensity|clock>`, `embed=1`, `theme=dark|light`,
+  `skin=ha` (HA's own background and card colors).
+- The Rain dashboard's **Report** tab (`/rain-el-segundo/report`) shows the full page in one full-height frame;
+  the main tab links to it with an "Open rain report" button. After editing `index.html`, bump
   `PAGE_VERSION` in `tools/rain_dashboard_build.py` and re-save the dashboard.
 - Install or update: `scp -r rain-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/rain-views/install.sh'`.
 - `mockups/rain-views.html` is the static mockup the page grew from.

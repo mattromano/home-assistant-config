@@ -89,6 +89,20 @@
                   "name": "Rain"
                 }
               ]
+            },
+            {
+              "type": "button",
+              "name": "Open rain report",
+              "icon": "mdi:chart-box-outline",
+              "show_state": false,
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/rain-el-segundo/report"
+              },
+              "grid_options": {
+                "columns": "full",
+                "rows": 1
+              }
             }
           ]
         },
@@ -1227,118 +1241,18 @@
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "title": "Report",
+      "path": "report",
+      "type": "panel",
+      "icon": "mdi:chart-box-outline",
+      "cards": [
         {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=storm&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 9
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=rainfall&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 6
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=forecast&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 9
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=storms&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 10
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=race&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 6
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=calendar&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 7
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=intensity&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 7
-              }
-            }
-          ]
-        },
-        {
-          "type": "grid",
-          "column_span": 3,
-          "cards": [
-            {
-              "type": "iframe",
-              "url": "/local/rain/index.html?v=3&view=clock&embed=1",
-              "grid_options": {
-                "columns": "full",
-                "rows": 7
-              }
-            }
-          ]
+          "type": "iframe",
+          "url": "/local/rain/index.html?v=4&skin=ha"
         }
       ]
     }

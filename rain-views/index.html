@@ -27,6 +27,12 @@
   --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --last: #d95926; --context: #4a5662;
   --h0: #1f2933; --h1: #184f95; --h2: #1c5cab; --h3: #2a78d6; --h4: #5598e7; --h5: #9ec5f4; color-scheme: dark }
 
+/* skin=ha: Home Assistant's default neutrals, so the page sits flush inside the dashboard's Report tab */
+:root[data-skin="ha"] { --bg: #fafafa; --surface: #ffffff; --surface-2: #f2f2f2; --rule: #e0e0e0; --grid: #ececec; }
+@media (prefers-color-scheme: dark) { :root[data-skin="ha"]:not([data-theme="light"]) { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; --context: #4d4d4d; } }
+:root[data-skin="ha"][data-theme="dark"] { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; --context: #4d4d4d; }
+:root[data-skin="ha"] .panel, :root[data-skin="ha"] .tile { border-color: transparent; border-radius: 12px; }
+
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
@@ -209,6 +215,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
 const Q = new URLSearchParams(location.search);
 const VIEW = Q.get("view"), EMBED = Q.get("embed") === "1";
 if (Q.get("theme") === "dark" || Q.get("theme") === "light") document.documentElement.setAttribute("data-theme", Q.get("theme"));
+if (Q.get("skin") === "ha") document.documentElement.setAttribute("data-skin", "ha");
 if (EMBED) document.body.classList.add("embed");
 if (VIEW) { document.body.classList.add("single"); const s = document.getElementById(VIEW); if (s) s.classList.add("show"); }
 const shown = id => !VIEW || VIEW === id;
