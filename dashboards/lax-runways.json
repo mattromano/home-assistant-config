@@ -1,0 +1,17 @@
+{
+  "title": "LAX",
+  "views": [
+    {
+      "title": "South runways",
+      "path": "south",
+      "type": "panel",
+      "icon": "mdi:airplane-takeoff",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/lax/index.html?v=1&skin=ha"
+        }
+      ]
+    }
+  ]
+}

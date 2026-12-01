@@ -63,6 +63,18 @@ storm log, season race, calendar, storm intensity and rain clock.
   backfills this water year's storms (2 h either side). Unscanned time is shown as "not checked".
   Needs `python3-h5py` (installed by `install.sh`).
 
+## LAX runway tracker (`lax-runways/`)
+Service on the 8gigapi (`lax-runways.service`, port 8771, stdlib only) that polls adsb.lol every 8 s for aircraft
+around LAX and logs takeoffs and landings on the south complex: 25L/25R (west flow) and 7L/7R (east / over-ocean
+flow). Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
+centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L).
+- Enrichment (cached): adsbdb.com for airline, aircraft (type, registration, owner, photo) and route. Free route data
+  is often a stale leg, so a route is shown only when it includes LAX; otherwise "route not published".
+- Logos: pics.avs.io by IATA code. Photos: airport-data.com links from adsbdb.
+- Output: `www/lax/index.html` + `state.json` (HA's **LAX** sidebar dashboard, `/lax-runways`), and port 8771 for the
+  Echo Shows' live card. Movement log and lookup cache live on the USB drive in `/mnt/usb1/lax-runways`.
+- Install or update: `tar cf - lax-runways | ssh matt@192.168.4.98 'tar xf - && sh ~/lax-runways/install.sh'`.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).

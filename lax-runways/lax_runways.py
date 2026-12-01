@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""LAX south-complex runway tracker (25L/25R and 7L/7R).
+
+Polls adsb.lol for aircraft around LAX, works out which planes are taking off from or landing on the
+south runways, enriches them once (airline, route, aircraft) from adsbdb, and publishes:
+  - state.json + index.html into OUT_DIR (Home Assistant www/lax, served at /local/lax/)
+  - the same folder on PORT with no-cache headers (Echo Shows, phones)
+Movements are logged to STATE_DIR/movements.jsonl (one line per takeoff or landing).
+
+Runway geometry: OurAirports thresholds for KLAX.
+  7L/25R  7L (33.935556, -118.422089)  25R (33.939881, -118.379794)  12,894 ft
+  7R/25L  7R (33.933659, -118.419074)  25L (33.937371, -118.382700)  11,095 ft
+Stdlib only (Python 3.9+).
+"""
+import datetime as dt, http.server, json, math, os, shutil, socketserver, sys, threading, time, traceback, urllib.error, urllib.request
+from zoneinfo import ZoneInfo
+
+OUT_DIR = os.environ.get("LAX_OUT_DIR", "/mnt/usb1/homeassistant/config/www/lax")
+STATE_DIR = os.environ.get("LAX_STATE_DIR", "/mnt/usb1/lax-runways")
+PORT = int(os.environ.get("LAX_PORT", "8771"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+TZ = ZoneInfo("America/Los_Angeles")
+UA = "lax-runway-tracker/0.1"
+POLL_S = 8            # adsb.lol rate-limits short bursts (429, retry-after 2 s)
+FEED = "https://api.adsb.lol/v2/lat/33.937/lon/-118.40/dist/9"      # 9 nm around the south complex
+ADSBDB = "https://api.adsbdb.com/v0"
+
+LAT0, LON0 = 33.9370, -118.4010
+def xy(lat, lon):  # metres east/north of LAT0/LON0
+    return ((lon - LON0) * 111320 * math.cos(math.radians(LAT0)), (lat - LAT0) * 110540)
+
+class Runway:
+    def __init__(self, west_name, west, east_name, east):
+        self.w_name, self.e_name = west_name, east_name     # 7L (west end) / 25R (east end)
+        self.w, self.e = xy(*west), xy(*east)
+        dx, dy = self.w[0] - self.e[0], self.w[1] - self.e[1]
+        self.len = math.hypot(dx, dy); self.ux, self.uy = dx / self.len, dy / self.len   # unit vector east end -> west end
+    def frame(self, x, y):
+        """s: metres along the runway from the east (25) threshold toward the west (7) end; d: perpendicular offset."""
+        rx, ry = x - self.e[0], y - self.e[1]
+        return rx * self.ux + ry * self.uy, rx * -self.uy + ry * self.ux
+
+RWYS = [Runway("7L", (33.935556, -118.422089), "25R", (33.939881, -118.379794)),
+        Runway("7R", (33.933659, -118.419074), "25L", (33.937371, -118.382700))]
+HDG_WEST, HDG_EAST = 263, 83
+FT = 0.3048
+
+TYPES = {  # friendly names for common LAX types (ICAO type designator)
+    "A319": "Airbus A319", "A320": "Airbus A320", "A20N": "Airbus A320neo", "A321": "Airbus A321", "A21N": "Airbus A321neo",
+    "A332": "Airbus A330-200", "A333": "Airbus A330-300", "A339": "Airbus A330-900neo", "A359": "Airbus A350-900",
+    "A35K": "Airbus A350-1000", "A388": "Airbus A380", "BCS1": "Airbus A220-100", "BCS3": "Airbus A220-300",
+    "B737": "Boeing 737-700", "B738": "Boeing 737-800", "B739": "Boeing 737-900", "B38M": "Boeing 737 MAX 8",
+    "B39M": "Boeing 737 MAX 9", "B752": "Boeing 757-200", "B753": "Boeing 757-300", "B762": "Boeing 767-200",
+    "B763": "Boeing 767-300", "B764": "Boeing 767-400", "B772": "Boeing 777-200", "B77L": "Boeing 777-200LR",
+    "B77W": "Boeing 777-300ER", "B788": "Boeing 787-8", "B789": "Boeing 787-9", "B78X": "Boeing 787-10",
+    "B744": "Boeing 747-400", "B748": "Boeing 747-8", "B74F": "Boeing 747 freighter", "MD11": "McDonnell Douglas MD-11",
+    "E75L": "Embraer 175", "E175": "Embraer 175", "E190": "Embraer 190", "E195": "Embraer 195", "CRJ7": "Bombardier CRJ700",
+    "CRJ9": "Bombardier CRJ900", "A306": "Airbus A300-600", "B77F": "Boeing 777 freighter", "C17": "Boeing C-17 Globemaster",
+    "GLF6": "Gulfstream G650", "GLEX": "Bombardier Global Express", "C68A": "Cessna Citation Latitude",
+    # business jets common at LAX
+    "GLF4": "Gulfstream G450 / IV", "GLF5": "Gulfstream G550 / V", "GL5T": "Bombardier Global 5000/5500",
+    "GL7T": "Bombardier Global 7500", "GA6C": "Gulfstream G600", "GA5C": "Gulfstream G500", "G280": "Gulfstream G280",
+    "CL30": "Bombardier Challenger 300", "CL35": "Bombardier Challenger 350", "CL60": "Bombardier Challenger 600-series",
+    "C56X": "Cessna Citation Excel/XLS", "C680": "Cessna Citation Sovereign", "C700": "Cessna Citation Longitude",
+    "C750": "Cessna Citation X", "E55P": "Embraer Phenom 300", "E545": "Embraer Legacy 450 / Praetor 500",
+    "E550": "Embraer Legacy 500 / Praetor 600", "FA7X": "Dassault Falcon 7X", "FA8X": "Dassault Falcon 8X",
+    "F2TH": "Dassault Falcon 2000", "F900": "Dassault Falcon 900", "H25B": "Hawker 800", "LJ45": "Learjet 45",
+    "LJ60": "Learjet 60", "PC12": "Pilatus PC-12", "PC24": "Pilatus PC-24", "HDJT": "HondaJet",
+}
+HEAVY = {"A332", "A333", "A339", "A359", "A35K", "A388", "B762", "B763", "B764", "B772", "B77L", "B77W", "B788", "B789",
+         "B78X", "B744", "B748", "B74F", "MD11", "A306", "B77F", "C17"}
+
+def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+def get_json(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: f.write(text)
+    os.replace(tmp, path)
+
+def gc_miles(a, b, c, d):
+    p = math.pi / 180
+    h = math.sin((c - a) * p / 2) ** 2 + math.cos(a * p) * math.cos(c * p) * math.sin((d - b) * p / 2) ** 2
+    return 3958.8 * 2 * math.asin(math.sqrt(h))
+
+def ang(a, b): return abs((a - b + 180) % 360 - 180)
+
+# ---------------- enrichment (adsbdb), cached on disk ----------------
+class Cache:
+    def __init__(self):
+        self.path = os.path.join(STATE_DIR, "cache.json")
+        try: self.d = json.load(open(self.path))
+        except Exception: self.d = {"route": {}, "aircraft": {}, "airline": {}}
+        self.lock = threading.Lock(); self.dirty = False
+    def get(self, kind, key, fetch, ttl):
+        with self.lock:
+            hit = self.d[kind].get(key)
+            if hit and time.time() - hit["at"] < ttl: return hit["v"]
+        try: v = fetch()
+        except Exception as e: log(f"adsbdb {kind} {key}: {e}"); v = hit["v"] if hit else None
+        with self.lock: self.d[kind][key] = {"at": time.time(), "v": v}; self.dirty = True
+        return v
+    def save(self):
+        with self.lock:
+            if self.dirty: write_atomic(self.path, json.dumps(self.d)); self.dirty = False
+
+def lookup_route(cache, callsign):
+    def f():
+        try: r = get_json(f"{ADSBDB}/callsign/{callsign}")["response"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404: return None
+            raise
+        if not isinstance(r, dict): return None
+        fr = r["flightroute"]; ap = lambda a: a and {k: a.get(k) for k in ("iata_code", "icao_code", "name", "municipality", "country_name", "country_iso_name", "latitude", "longitude")}
+        al = fr.get("airline") or {}
+        return {"iata": fr.get("callsign_iata"), "airline": {k: al.get(k) for k in ("name", "icao", "iata", "country", "callsign")},
+                "origin": ap(fr.get("origin")), "destination": ap(fr.get("destination"))}
+    return cache.get("route", callsign, f, 6 * 3600)
+
+def lookup_aircraft(cache, hexid):
+    def f():
+        try: r = get_json(f"{ADSBDB}/aircraft/{hexid}")["response"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404: return None
+            raise
+        if not isinstance(r, dict): return None
+        a = r["aircraft"]
+        return {k: a.get(k) for k in ("type", "icao_type", "manufacturer", "registration", "registered_owner",
+                                       "registered_owner_country_name", "url_photo", "url_photo_thumbnail")}
+    return cache.get("aircraft", hexid, f, 30 * 86400)
+
+def lookup_airline(cache, icao):
+    def f():
+        try: r = get_json(f"{ADSBDB}/airline/{icao}")["response"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404: return None
+            raise
+        r = r[0] if isinstance(r, list) and r else r
+        return {k: r.get(k) for k in ("name", "icao", "iata", "country", "callsign")} if isinstance(r, dict) else None
+    return cache.get("airline", icao, f, 30 * 86400)
+
+# ---------------- classification ----------------
+def classify(a):
+    """Return (runway name, kind, metres beyond the runway ends) for a plane using a south runway now, else None.
+    kind: 'takeoff' or 'landing'. Runway names are the ones used for that direction (25L/25R west, 7L/7R east)."""
+    lat, lon = a.get("lat"), a.get("lon")
+    if lat is None or lon is None or a.get("seen_pos", 0) > 15: return None
+    ground = a.get("alt_baro") == "ground"
+    alt = 0 if ground else a.get("alt_baro")
+    if not isinstance(alt, (int, float)) or alt > 3500: return None
+    trk = a.get("track", a.get("true_heading"))
+    gs = a.get("gs") or 0
+    if trk is None or gs < 40: return None                       # parked or taxiing slowly
+    rate = a.get("baro_rate", a.get("geom_rate")) or 0
+    x, y = xy(lat, lon)
+    best = None
+    for rw in RWYS:
+        s, d = rw.frame(x, y)
+        # corridor: tight on the runway, widening along the extended centerline (up to ~6 nm out)
+        beyond = max(0.0, -s, s - rw.len)
+        if beyond > 11000 or abs(d) > 120 + 0.08 * beyond: continue
+        if best is None or abs(d) < best[2]: best = (rw, s, abs(d), beyond)
+    if not best: return None
+    rw, s, _, beyond = best
+    west = ang(trk, HDG_WEST) <= 25; east = ang(trk, HDG_EAST) <= 25
+    if not (west or east): return None
+    if west:   # flying/rolling west: 25L/25R
+        if s < 0 and (rate < -200 or (alt < 2500 and gs < 200 and not ground and rate <= 0)):
+            return rw.e_name, "landing", beyond                  # west-flow arrival, east of the runway
+        if s >= -300 and (ground and gs > 60 or rate > 200 or (s > rw.len and alt > 0)):
+            return rw.e_name, "takeoff", beyond
+        return None
+    if s > rw.len and (rate < -200 or (alt < 2500 and gs < 200 and not ground and rate <= 0)):
+        return rw.w_name, "landing", beyond                      # east-flow / over-ocean arrival, west of the runway
+    if s <= rw.len + 300 and (ground and gs > 60 or rate > 200 or (s < 0 and alt > 0)):
+        return rw.w_name, "takeoff", beyond
+    return None
+
+# ---------------- tracker ----------------
+class Tracker:
+    def __init__(self):
+        os.makedirs(STATE_DIR, exist_ok=True)
+        self.cache = Cache()
+        self.active = {}            # hex -> movement dict
+        self.recent = []            # finished movements, newest first (today + some)
+        self.seen = {}              # hex -> times seen in the log
+        self.status = {}
+        self.log_path = os.path.join(STATE_DIR, "movements.jsonl")
+        try:
+            for line in open(self.log_path, encoding="utf-8"):
+                m = json.loads(line); self.seen[m["hex"]] = self.seen.get(m["hex"], 0) + 1; self.recent.insert(0, m)
+            self.recent = self.recent[:400]
+        except FileNotFoundError:
+            pass
+
+    def enrich(self, m):
+        cs = m.get("callsign") or ""
+        route = lookup_route(self.cache, cs) if cs else None
+        ac = lookup_aircraft(self.cache, m["hex"])
+        airline = (route or {}).get("airline") if route else None
+        if not airline and len(cs) > 3 and cs[:3].isalpha() and cs[3:4].isdigit():
+            guess = lookup_airline(self.cache, cs[:3])
+            owner = ((ac or {}).get("registered_owner") or "").lower()
+            # a prefix-only match is often a charter/bizjet code reused by a defunct airline: trust it only if the owner agrees
+            if guess and guess.get("name") and guess["name"].split()[0].lower() in owner: airline = guess
+        m["airline"] = airline
+        m["aircraft"] = ac
+        icao_type = m.get("type") or (ac or {}).get("icao_type")
+        m["typeName"] = TYPES.get(icao_type) or ((ac or {}).get("manufacturer", "") + " " + (ac or {}).get("type", "")).strip() or icao_type
+        m["heavy"] = icao_type in HEAVY or m.get("category") in ("A5", "A4")
+        # route sanity: LAX must be on the leg we're watching
+        m["route"] = None; m["routeNote"] = None
+        if not route: m["routeNote"] = "route not published"
+        if route:
+            o, d = route.get("origin") or {}, route.get("destination") or {}
+            if m["kind"] == "takeoff":
+                if o.get("iata_code") == "LAX": m["route"] = {"other": d}
+                elif d.get("iata_code") == "LAX": m["routeNote"] = "next stop not published"
+                else: m["routeNote"] = "route not published"
+            else:
+                if d.get("iata_code") == "LAX": m["route"] = {"other": o}
+                elif o.get("iata_code") == "LAX": m["routeNote"] = "previous stop not published"
+                else: m["routeNote"] = "route not published"
+            oth = (m["route"] or {}).get("other") or {}
+            if oth.get("latitude") is not None:
+                m["miles"] = round(gc_miles(33.9425, -118.4081, oth["latitude"], oth["longitude"]))
+            m["flightIata"] = route.get("iata")
+        m["seenBefore"] = self.seen.get(m["hex"], 0)
+
+    def step(self, ac):
+        now = time.time()
+        for a in ac:
+            hit = classify(a)
+            if not hit: continue
+            hx = a["hex"]; rwy, kind, beyond = hit
+            alt = 0 if a.get("alt_baro") == "ground" else a.get("alt_baro")
+            snap = {"alt": alt, "gs": a.get("gs"), "rate": a.get("baro_rate", a.get("geom_rate")), "track": a.get("track"),
+                    "lat": a.get("lat"), "lon": a.get("lon"), "at": now}
+            m = self.active.get(hx)
+            if m is None or m["kind"] != kind:
+                m = {"hex": hx, "callsign": (a.get("flight") or "").strip(), "reg": a.get("r"), "type": a.get("t"),
+                     "category": a.get("category"), "squawk": a.get("squawk"), "emergency": a.get("emergency"),
+                     "military": bool((a.get("dbFlags") or 0) & 1), "runway": rwy, "kind": kind,
+                     "start": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"), "first": snap}
+                threading.Thread(target=self.enrich_async, args=(m,), daemon=True).start()
+                self.active[hx] = m
+            votes = m.setdefault("votes", {}); votes[rwy] = votes.get(rwy, 0) + 1 / (1 + beyond / 400)
+            if beyond < 1500: m["near"] = True
+            if m.get("near"): m["runway"] = max(votes, key=votes.get)
+            else:   # only far-out samples so far: the corridors overlap, so use how LAX runs west flow
+                m["runway"] = {"25 takeoff": "25R", "25 landing": "25L"}.get(rwy[:2] + " " + kind, max(votes, key=votes.get))
+            m["last"] = snap
+            m["maxAlt"] = max(m.get("maxAlt", 0), alt or 0); m["maxGs"] = max(m.get("maxGs", 0), a.get("gs") or 0)
+        # close movements not seen in the corridor for 45 s
+        for hx in [h for h, m in self.active.items() if now - m["last"]["at"] > 45]:
+            m = self.active.pop(hx)
+            if now - m["first"]["at"] < 6 and m["kind"] == "takeoff" and m["last"]["alt"] == 0: continue   # a blip, not a takeoff
+            m.pop("first", None); m.pop("votes", None); m.pop("near", None)
+            self.recent.insert(0, m); self.recent = self.recent[:400]
+            self.seen[hx] = self.seen.get(hx, 0) + 1
+            with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(m) + "\n")
+
+    def enrich_async(self, m):
+        try: self.enrich(m)
+        except Exception: log("enrich failed:", traceback.format_exc(limit=2))
+
+    def state(self):
+        now = time.time(); today = dt.datetime.now(TZ).date().isoformat()
+        live = sorted([m for m in self.active.values() if now - m["last"]["at"] < 20], key=lambda m: -m["last"]["at"])
+        todays = [m for m in self.recent if m["start"][:10] == today]
+        counts = {}
+        for m in todays: counts[m["runway"] + " " + m["kind"]] = counts.get(m["runway"] + " " + m["kind"], 0) + 1
+        airlines = {}
+        for m in todays:
+            n = ((m.get("airline") or {}).get("name")) or "Other / private"
+            airlines[n] = airlines.get(n, 0) + 1
+        flow = "west" if sum(v for k, v in counts.items() if k.startswith("25")) >= sum(v for k, v in counts.items() if k.startswith("7")) else "east"
+        clean = lambda m: {k: v for k, v in m.items() if k not in ("first", "votes", "near")}
+        return {"generated": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
+                "live": [clean(m) for m in live], "recent": [clean(m) for m in self.recent[:60]],
+                "today": {"total": len(todays), "byRunway": counts, "byAirline": sorted(airlines.items(), key=lambda kv: -kv[1])[:12],
+                          "heavies": sum(1 for m in todays if m.get("heavy"))},
+                "flow": flow, "status": self.status}
+
+# ---------------- web ----------------
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=OUT_DIR, **k)
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache"); self.send_header("Access-Control-Allow-Origin", "*"); super().end_headers()
+    def log_message(self, *a): pass
+
+def serve():
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    with socketserver.ThreadingTCPServer(("", PORT), Handler) as s:
+        log(f"serving {OUT_DIR} on :{PORT}"); s.serve_forever()
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    shutil.copyfile(os.path.join(HERE, "index.html"), os.path.join(OUT_DIR, "index.html"))
+    threading.Thread(target=serve, daemon=True).start()
+    t = Tracker(); last_save = 0
+    while True:
+        t0 = time.time()
+        try:
+            ac = get_json(FEED).get("ac", [])
+            t.step(ac); t.status["feed"] = {"ok": time.strftime("%H:%M:%S"), "aircraft": len(ac)}
+        except urllib.error.HTTPError as e:
+            t.status["feed"] = {"error": f"HTTP {e.code}", "at": time.strftime("%H:%M:%S")}
+            if e.code == 429: time.sleep(float(e.headers.get("retry-after") or 5) + 2)
+        except Exception as e:
+            t.status["feed"] = {"error": str(e)[:160], "at": time.strftime("%H:%M:%S")}
+        try:
+            write_atomic(os.path.join(OUT_DIR, "state.json"), json.dumps(t.state(), separators=(",", ":")))
+        except Exception:
+            log("state failed:", traceback.format_exc(limit=2))
+        if time.time() - last_save > 60: t.cache.save(); last_save = time.time()
+        if "--once" in sys.argv: return
+        time.sleep(max(1, POLL_S - (time.time() - t0)))
+
+if __name__ == "__main__":
+    main()

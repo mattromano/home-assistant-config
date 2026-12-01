@@ -1,0 +1,17 @@
+[Unit]
+Description=LAX south runway tracker (25L/25R, 7L/7R) -> HA www/lax and :8771
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/lax-runways
+ExecStart=/usr/bin/python3 /home/matt/lax-runways/lax_runways.py
+Environment=LAX_OUT_DIR=/mnt/usb1/homeassistant/config/www/lax
+Environment=LAX_STATE_DIR=/mnt/usb1/lax-runways
+Environment=LAX_PORT=8771
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
