@@ -268,6 +268,7 @@ class Tracker:
         self.active = {}            # hex -> movement dict
         self.recent = []            # finished movements, newest first (today + some)
         self.seen = {}              # hex -> times seen in the log
+        self.prev_gs = {}           # hex -> (ground speed, time) from the previous poll, to tell takeoff rolls from rollouts
         self.status = {}
         self.log_path = os.path.join(STATE_DIR, "movements.jsonl")
         try:
@@ -367,9 +368,16 @@ class Tracker:
             alt = 0 if a.get("alt_baro") == "ground" else a.get("alt_baro")
             snap = {"alt": alt, "gs": a.get("gs"), "rate": a.get("baro_rate", a.get("geom_rate")), "track": a.get("track"),
                     "lat": a.get("lat"), "lon": a.get("lon"), "at": now}
-            if m and m["kind"] == "landing" and kind == "takeoff" and not m.get("touched") and rwy[:2] == m["runway"][:2]:
-                kind = "landing"; m["last"] = snap; self.go_around(m, dict(snap, rate=max(snap["rate"] or 0, 501)))   # climbing away over the runway
+            prev_gs, self.prev_gs[hx] = self.prev_gs.get(hx), (a.get("gs") or 0, now)
+            if m and m["kind"] == "landing" and kind == "takeoff" and rwy[:2] == m["runway"][:2]:
+                if m.get("touched") or alt == 0:
+                    kind = "landing"                                     # rolling out after touchdown, not a takeoff roll
+                else:
+                    kind = "landing"; m["last"] = snap; self.go_around(m, dict(snap, rate=max(snap["rate"] or 0, 501)))   # climbing away over the runway
             if m and m["kind"] == "goaround": kind = "goaround"                                                         # keep following it
+            if kind == "takeoff" and alt == 0 and (m is None or m["kind"] != "takeoff"):
+                # a ground roll only starts a takeoff if the plane is speeding up (a landing rollout slows down)
+                if not prev_gs or now - prev_gs[1] > 30 or (a.get("gs") or 0) < prev_gs[0] + 3: continue
             if m is None or m["kind"] != kind:
                 m = {"hex": hx, "callsign": (a.get("flight") or "").strip(), "reg": a.get("r"), "type": a.get("t"),
                      "category": a.get("category"), "squawk": a.get("squawk"), "emergency": a.get("emergency"),
@@ -388,10 +396,11 @@ class Tracker:
                 if isinstance(alt, (int, float)): m["minAlt"] = min(m.get("minAlt", alt), alt)
                 self.go_around(m, snap)
             self.start_enrich(m)
+        if len(self.prev_gs) > 500: self.prev_gs = {h: v for h, v in self.prev_gs.items() if now - v[1] < 120}
         # close movements not seen in the corridor for 45 s
         for hx in [h for h, m in self.active.items() if now - m["last"]["at"] > 45]:
             m = self.active.pop(hx)
-            if now - m["first"]["at"] < 6 and m["kind"] == "takeoff" and m["last"]["alt"] == 0: continue   # a blip, not a takeoff
+            if m["kind"] == "takeoff" and not m.get("maxAlt"): continue   # never left the ground: a rollout or a blip, not a takeoff
             if not shown(m): continue                                    # 25 landings / 7 takeoffs aren't logged
             for k in ("first", "votes", "near", "enriching", "touched", "minAlt"): m.pop(k, None)
             if ROUTES and m["kind"] == "takeoff": ROUTES.follow(m)
