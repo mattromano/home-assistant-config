@@ -32,14 +32,15 @@ def row(sel, opts):
     return {"type": "horizontal-stack", **FULL,
             "cards": [b for opt, label, *_ in opts for b in (button(sel, opt, label, True), button(sel, opt, label, False))]}
 
-def grain_row():
-    # Each grain button only shows for ranges that offer it; Auto (each range's default) always shows.
-    cards = []
-    for g in ["Auto"] + list(GRAINS):
-        ranges = [r[0] for r in RANGES if g == "Auto" or g in r[5]]
-        extra = [{"condition": "state", "entity": RANGE, "state": ranges}]
-        cards += [button(GRAIN, g, g, True, extra), button(GRAIN, g, g, False, extra)]
-    return {"type": "horizontal-stack", **FULL, "cards": cards}
+def grain_rows():
+    # One grain row per range (shown only for that range), holding Auto plus the grains that range offers.
+    # Only single-value conditions, so it works on every HA version.
+    rows = []
+    for opt, _, _, _, _, grains in RANGES:
+        cards = [b for g in ["Auto"] + grains for b in (button(GRAIN, g, g, True), button(GRAIN, g, g, False))]
+        rows.append({"type": "conditional", **FULL, "conditions": [{"condition": "state", "entity": RANGE, "state": opt}],
+                     "card": {"type": "horizontal-stack", "cards": cards}})
+    return rows
 
 def charts(title, period, days):
     cards = []
@@ -58,12 +59,13 @@ def charts(title, period, days):
     return {"type": "vertical-stack", "cards": cards}
 
 def range_cards(opt, label, title, period, days, grains):
-    # Auto (or a grain this range doesn't offer) uses the range's default period.
-    variants = [(["Auto"] + [g for g in GRAINS if g not in grains], period)] + [([g], GRAINS[g]) for g in grains]
-    return [{"type": "conditional", **FULL,
-             "conditions": [{"condition": "state", "entity": RANGE, "state": opt},
-                            {"condition": "state", "entity": GRAIN, "state": states if len(states) > 1 else states[0]}],
-             "card": charts(title, per, days)} for states, per in variants]
+    # Auto (or a grain this range doesn't offer) uses the range's default period: "not any of this range's grains".
+    on_range = {"condition": "state", "entity": RANGE, "state": opt}
+    auto = [on_range] + [{"condition": "state", "entity": GRAIN, "state_not": g} for g in grains]
+    cards = [{"type": "conditional", **FULL, "conditions": auto, "card": charts(title, period, days)}]
+    cards += [{"type": "conditional", **FULL, "conditions": [on_range, {"condition": "state", "entity": GRAIN, "state": g}],
+               "card": charts(title, GRAINS[g], days)} for g in grains]
+    return cards
 
 now = {"type": "grid", "cards": [
     {"type": "heading", "heading": "El Segundo Yard (LA County 2531000)", "icon": "mdi:weather-pouring"},
@@ -81,7 +83,7 @@ now = {"type": "grid", "cards": [
      "entities": [{"entity": E("season"), "name": "Rain"}]}]}
 hist = {"type": "grid", "column_span": 2,
         "cards": [{"type": "heading", "heading": "History", "icon": "mdi:chart-line"},
-                  row(RANGE, RANGES), row(MODE, MODES), grain_row()] + [c for r in RANGES for c in range_cards(*r)]}
+                  row(RANGE, RANGES), row(MODE, MODES)] + grain_rows() + [c for r in RANGES for c in range_cards(*r)]}
 # Full rain report from the rain-views service (rain-views/), on its own full-height "Report" tab.
 # The page lives in www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever
 # index.html changes. skin=ha matches HA's own background and card colors.
