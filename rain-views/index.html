@@ -276,11 +276,13 @@ function timeAxis(s, x, t0, t1, ty) {
     }
     return;
   }
-  const step = span > 72 ? 12 : span > 30 ? 6 : span > 10 ? 3 : 1;
-  const a = new Date(t0); a.setMinutes(0, 0, 0); a.setHours(Math.ceil((a.getHours() + (t0 > a ? 1 : 0)) / step) * step);
+  // tick step in minutes: 10/15/30 min for short spans, then 1/3/6/12 h
+  const stepMin = span > 72 ? 720 : span > 30 ? 360 : span > 10 ? 180 : span > 4 ? 60 : span > 2 ? 30 : span > 1.2 ? 15 : 10;
+  const a = new Date(Math.ceil(t0 / (stepMin * MIN)) * stepMin * MIN);
+  if (stepMin >= 60) { a.setMinutes(0, 0, 0); if (a < t0) a.setHours(a.getHours() + 1); a.setHours(Math.ceil(a.getHours() / (stepMin / 60)) * (stepMin / 60)); }
   let last = -1e9;
-  for (let t = a; t <= t1; t = new Date(t.getTime() + step * HOUR)) { if (x(t) - last < 40) continue; last = x(t);
-    txt("text", { x: x(t), y: ty, "text-anchor": "middle" }, t.getHours() === 0 ? fd(t) : fh(t), s); }
+  for (let t = a; t <= t1; t = new Date(t.getTime() + stepMin * MIN)) { if (x(t) - last < 40) continue; last = x(t);
+    txt("text", { x: x(t), y: ty, "text-anchor": "middle" }, t.getHours() === 0 && t.getMinutes() === 0 ? fd(t) : t.getMinutes() ? ft(t) : fh(t), s); }
 }
 
 // tooltip: hover with a mouse, tap on touch screens
@@ -421,7 +423,7 @@ function hatchDefs(s) { const d = el("defs", {}, s), p = el("pattern", { id: "ha
   el("rect", { width: 6, height: 6, fill: "transparent" }, p); el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: css("--context"), "stroke-width": 2, "stroke-opacity": 0.55 }, p); }
 
 // ---------- 2. rainfall explorer ----------
-const RANGES = [["24h", "24h", DAY], ["3d", "3d", 3 * DAY], ["7d", "7d", 7 * DAY], ["30d", "30d", 30 * DAY], ["90d", "90d", 90 * DAY], ["season", "Season", 0], ["all", "All", -1]];
+const RANGES = [["1h", "1h", HOUR], ["6h", "6h", 6 * HOUR], ["12h", "12h", 12 * HOUR], ["24h", "24h", DAY], ["3d", "3d", 3 * DAY], ["7d", "7d", 7 * DAY], ["30d", "30d", 30 * DAY], ["90d", "90d", 90 * DAY], ["season", "Season", 0], ["all", "All", -1]];
 const GRANS = [[1, "1 min"], [2, "2 min"], [5, "5 min"], [15, "15 min"], [60, "Hourly"], [1440, "Daily"]];
 const MEASURES = [["amount", "Amount"], ["rate", "Rate"], ["cum", "Cumulative"]];
 let rf = Object.assign({ range: "7d", gran: 60, measure: "amount" }, store.get("rf", {}));
