@@ -18,6 +18,7 @@ BUCKET = "https://noaa-goes18.s3.amazonaws.com"
 UA = "rain-views/1.0 (home dashboard)"
 UTC = dt.timezone.utc
 PAD = dt.timedelta(hours=2)
+WORKERS = 6             # files fetched and parsed at once (~170 KB each)
 
 def log(*a): print(time.strftime("%H:%M:%S"), "lightning:", *a, flush=True)
 
@@ -99,21 +100,27 @@ class Lightning:
         i = bisect.bisect_right([a for a, _ in self.scanned], ts) - 1
         return i >= 0 and self.scanned[i][0] <= ts < self.scanned[i][1]     # windows are [start, end)
 
+    def _fetch(self, item):
+        t0, k = item
+        return t0, parse(get(f"{BUCKET}/{k}"), t0)
+
     def scan(self, a, b, budget):
-        """Scan files starting in [a, b) (UTC datetimes) that aren't covered yet. Returns files read."""
+        """Scan files starting in [a, b) (UTC datetimes) that aren't covered yet, WORKERS at a time.
+        A file is marked scanned only after it was read and parsed. Returns files read."""
+        from concurrent.futures import ThreadPoolExecutor
         n = 0; h = a.replace(minute=0, second=0, microsecond=0)
-        while h < b and n < budget:
-            keys = [(file_start(k), k) for k in list_hour(h)]
-            for t0, k in sorted(keys):
-                if not (a <= t0 < b) or self.covered(t0.timestamp()): continue
-                found = parse(get(f"{BUCKET}/{k}"), t0)
-                with self.lock:
-                    self.flashes += [[round(t.timestamp(), 1), round(la, 4), round(lo, 4), e] for t, la, lo, e in found]
-                    self.scanned = merge(self.scanned + [[t0.timestamp(), t0.timestamp() + 20]])
-                n += 1
-                if n % 30 == 0: self.save()
-                if n >= budget: break
-            h += dt.timedelta(hours=1)
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            while h < b and n < budget:
+                todo = [(t0, k) for t0, k in sorted((file_start(k), k) for k in list_hour(h))
+                        if a <= t0 < b and not self.covered(t0.timestamp())][: budget - n]
+                for t0, found in pool.map(self._fetch, todo):     # raises on a failed file: the rest stay unscanned
+                    with self.lock:
+                        self.flashes += [[round(t.timestamp(), 1), round(la, 4), round(lo, 4), e] for t, la, lo, e in found]
+                        self.scanned = merge(self.scanned + [[t0.timestamp(), t0.timestamp() + 20]])
+                    n += 1
+                    if n % 60 == 0:
+                        with self.lock: self.save()
+                h += dt.timedelta(hours=1)
         if n:
             with self.lock: self.flashes.sort(); self.save()
         return n
@@ -129,7 +136,7 @@ class Lightning:
                 if self.stormy:   # live: keep up with the newest files (they appear ~20-60 s after the flash)
                     self.scan(now - dt.timedelta(minutes=30), now, 120)
                 for a, b in list(self.windows):   # backfill storm windows, newest first, in small bites
-                    if self.scan(a - PAD, min(b + PAD, now), 90): break
+                    if self.scan(a - PAD, min(b + PAD, now), 360): break
                 self.error = None
             except Exception as e:
                 self.error = str(e)[:200]; log("failed:", traceback.format_exc(limit=2))
