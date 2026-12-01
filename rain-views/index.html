@@ -362,7 +362,7 @@ function drawHeader() {
 }
 
 // ---------- 1. this storm ----------
-const SG = [[5, "5 min"], [15, "15 min"], [60, "Hourly"]];
+const SG = [[1, "1 min"], [2, "2 min"], [5, "5 min"], [15, "15 min"], [60, "Hourly"]];
 let stormGran = store.get("stormGran", 5);
 function drawStorm() {
   const title = D.ongoing ? "This storm" : "Last storm";
@@ -422,7 +422,7 @@ function hatchDefs(s) { const d = el("defs", {}, s), p = el("pattern", { id: "ha
 
 // ---------- 2. rainfall explorer ----------
 const RANGES = [["24h", "24h", DAY], ["3d", "3d", 3 * DAY], ["7d", "7d", 7 * DAY], ["30d", "30d", 30 * DAY], ["90d", "90d", 90 * DAY], ["season", "Season", 0], ["all", "All", -1]];
-const GRANS = [[5, "5 min"], [15, "15 min"], [60, "Hourly"], [1440, "Daily"]];
+const GRANS = [[1, "1 min"], [2, "2 min"], [5, "5 min"], [15, "15 min"], [60, "Hourly"], [1440, "Daily"]];
 const MEASURES = [["amount", "Amount"], ["rate", "Rate"], ["cum", "Cumulative"]];
 let rf = Object.assign({ range: "7d", gran: 60, measure: "amount" }, store.get("rf", {}));
 function rfSpan() { const now = P(D.generated).getTime(), r = RANGES.find(x => x[0] === rf.range);
