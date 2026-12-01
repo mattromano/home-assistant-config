@@ -16,6 +16,13 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
   To restore it, paste the JSON into the dashboard's raw configuration editor.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
+## Rain history backfill
+On 2026-12-01 HA's statistics for all 11 rain sensors were backfilled 7 days (2026-11-24 12:00 to
+2026-12-01 12:00 PST) from the county's own tip log, using `tools/rain_backfill_build.py`. These are hourly
+long-term statistics (mean/min/max, and state/sum for Season), not 5-minute state history. The Rain dashboard's
+statistics-graph cards show them. The two rate sensors are set to 2 decimals through the entity registry
+(display precision), not in the YAML.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).

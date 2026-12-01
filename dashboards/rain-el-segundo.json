@@ -62,8 +62,8 @@
         },
         {
           "type": "history-graph",
-          "title": "Rain, 1h and 24h totals",
-          "hours_to_show": 48,
+          "title": "Rain, 1h and 24h totals (7 days)",
+          "hours_to_show": 168,
           "entities": [
             {
               "entity": "sensor.rain_el_segundo_1h",
@@ -74,6 +74,58 @@
               "name": "24h"
             }
           ]
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Rain per day",
+          "entities": [
+            {
+              "entity": "sensor.rain_el_segundo_season",
+              "name": "Rain"
+            }
+          ],
+          "stat_types": [
+            "change"
+          ],
+          "period": "day",
+          "chart_type": "bar",
+          "days_to_show": 7
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Rain per hour",
+          "entities": [
+            {
+              "entity": "sensor.rain_el_segundo_season",
+              "name": "Rain"
+            }
+          ],
+          "stat_types": [
+            "change"
+          ],
+          "period": "hour",
+          "chart_type": "bar",
+          "days_to_show": 7
+        },
+        {
+          "type": "statistics-graph",
+          "title": "Peak rate (hourly max)",
+          "entities": [
+            {
+              "entity": "sensor.rain_el_segundo_rate_15m",
+              "name": "15m rate"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_rate_30m",
+              "name": "30m rate"
+            }
+          ],
+          "stat_types": [
+            "max"
+          ],
+          "period": "hour",
+          "chart_type": "line",
+          "days_to_show": 7
         }
       ]
     }
