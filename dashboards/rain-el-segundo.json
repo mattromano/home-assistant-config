@@ -82,6 +82,7 @@
               "stat_types": [
                 "change"
               ],
+              "hide_legend": true,
               "entities": [
                 {
                   "entity": "sensor.rain_el_segundo_season",
@@ -119,7 +120,7 @@
                     "type": "button",
                     "name": "1h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-marked",
                     "tap_action": {
                       "action": "perform-action",
@@ -146,7 +147,7 @@
                     "type": "button",
                     "name": "1h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-blank",
                     "tap_action": {
                       "action": "perform-action",
@@ -173,7 +174,7 @@
                     "type": "button",
                     "name": "12h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-marked",
                     "tap_action": {
                       "action": "perform-action",
@@ -200,7 +201,7 @@
                     "type": "button",
                     "name": "12h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-blank",
                     "tap_action": {
                       "action": "perform-action",
@@ -227,7 +228,7 @@
                     "type": "button",
                     "name": "24h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-marked",
                     "tap_action": {
                       "action": "perform-action",
@@ -254,7 +255,7 @@
                     "type": "button",
                     "name": "24h",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-blank",
                     "tap_action": {
                       "action": "perform-action",
@@ -281,7 +282,7 @@
                     "type": "button",
                     "name": "3 days",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-marked",
                     "tap_action": {
                       "action": "perform-action",
@@ -308,7 +309,7 @@
                     "type": "button",
                     "name": "3 days",
                     "show_state": false,
-                    "icon_height": "28px",
+                    "icon_height": "24px",
                     "icon": "mdi:radiobox-blank",
                     "tap_action": {
                       "action": "perform-action",
@@ -318,6 +319,122 @@
                       },
                       "data": {
                         "option": "3 days"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "horizontal-stack",
+              "grid_options": {
+                "columns": "full"
+              },
+              "cards": [
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_cumulative_mode",
+                      "state": "From chart start"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "From chart start",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-marked",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_cumulative_mode"
+                      },
+                      "data": {
+                        "option": "From chart start"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_cumulative_mode",
+                      "state_not": "From chart start"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "From chart start",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-blank",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_cumulative_mode"
+                      },
+                      "data": {
+                        "option": "From chart start"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_cumulative_mode",
+                      "state": "Season total"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "Season total",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-marked",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_cumulative_mode"
+                      },
+                      "data": {
+                        "option": "Season total"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_cumulative_mode",
+                      "state_not": "Season total"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "Season total",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-blank",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_cumulative_mode"
+                      },
+                      "data": {
+                        "option": "Season total"
                       }
                     }
                   }
@@ -340,47 +457,73 @@
                 "type": "vertical-stack",
                 "cards": [
                   {
-                    "type": "history-graph",
-                    "title": "Cumulative rain, last 1h (season total)",
-                    "hours_to_show": 1,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Season total"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "5minute",
+                      "days_to_show": 0.001,
+                      "title": "Cumulative rain, last 1h",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
-                    "type": "history-graph",
-                    "title": "Rain totals, last 1h",
-                    "hours_to_show": 1,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_15m",
-                        "name": "15m"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_30m",
-                        "name": "30m"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_1h",
-                        "name": "1h"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "5minute",
+                      "days_to_show": 0.001,
+                      "title": "Cumulative rain, last 1h (season total)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
-                    "type": "history-graph",
-                    "title": "Rain rate, last 1h",
-                    "hours_to_show": 1,
+                    "type": "statistics-graph",
+                    "chart_type": "bar",
+                    "period": "5minute",
+                    "days_to_show": 0.001,
+                    "title": "15m rain rate, last 1h (5-min avg)",
+                    "stat_types": [
+                      "mean"
+                    ],
+                    "hide_legend": true,
                     "entities": [
                       {
                         "entity": "sensor.rain_el_segundo_rate_15m",
                         "name": "15m rate"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_rate_30m",
-                        "name": "30m rate"
                       }
                     ]
                   }
@@ -403,47 +546,73 @@
                 "type": "vertical-stack",
                 "cards": [
                   {
-                    "type": "history-graph",
-                    "title": "Cumulative rain, last 12h (season total)",
-                    "hours_to_show": 12,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Season total"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 0.45834,
+                      "title": "Cumulative rain, last 12h",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
-                    "type": "history-graph",
-                    "title": "Rain totals, last 12h",
-                    "hours_to_show": 12,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_1h",
-                        "name": "1h"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_3h",
-                        "name": "3h"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_12h",
-                        "name": "12h"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 0.45834,
+                      "title": "Cumulative rain, last 12h (season total)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
-                    "type": "history-graph",
-                    "title": "Rain rate, last 12h",
-                    "hours_to_show": 12,
+                    "type": "statistics-graph",
+                    "chart_type": "bar",
+                    "period": "hour",
+                    "days_to_show": 0.45834,
+                    "title": "15m rain rate, last 12h (hourly avg)",
+                    "stat_types": [
+                      "mean"
+                    ],
+                    "hide_legend": true,
                     "entities": [
                       {
                         "entity": "sensor.rain_el_segundo_rate_15m",
                         "name": "15m rate"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_rate_30m",
-                        "name": "30m rate"
                       }
                     ]
                   }
@@ -466,63 +635,73 @@
                 "type": "vertical-stack",
                 "cards": [
                   {
-                    "type": "history-graph",
-                    "title": "Cumulative rain, last 24h (season total)",
-                    "hours_to_show": 24,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Season total"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 0.958334,
+                      "title": "Cumulative rain, last 24h",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 0.958334,
+                      "title": "Cumulative rain, last 24h (season total)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
                     "type": "statistics-graph",
-                    "title": "Rain per hour, last 24h",
                     "chart_type": "bar",
                     "period": "hour",
-                    "days_to_show": 1,
+                    "days_to_show": 0.958334,
+                    "title": "15m rain rate, last 24h (hourly avg)",
                     "stat_types": [
-                      "change"
+                      "mean"
                     ],
-                    "entities": [
-                      {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Rain"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "history-graph",
-                    "title": "Rain totals, last 24h",
-                    "hours_to_show": 24,
-                    "entities": [
-                      {
-                        "entity": "sensor.rain_el_segundo_1h",
-                        "name": "1h"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_6h",
-                        "name": "6h"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_24h",
-                        "name": "24h"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "history-graph",
-                    "title": "Rain rate, last 24h",
-                    "hours_to_show": 24,
+                    "hide_legend": true,
                     "entities": [
                       {
                         "entity": "sensor.rain_el_segundo_rate_15m",
                         "name": "15m rate"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_rate_30m",
-                        "name": "30m rate"
                       }
                     ]
                   }
@@ -545,59 +724,73 @@
                 "type": "vertical-stack",
                 "cards": [
                   {
-                    "type": "history-graph",
-                    "title": "Cumulative rain, last 3 days (season total)",
-                    "hours_to_show": 72,
-                    "entities": [
+                    "type": "conditional",
+                    "conditions": [
                       {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Season total"
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
                       }
-                    ]
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 2.958334,
+                      "title": "Cumulative rain, last 3 days",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 2.958334,
+                      "title": "Cumulative rain, last 3 days (season total)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
                   },
                   {
                     "type": "statistics-graph",
-                    "title": "Rain per hour, last 3 days",
                     "chart_type": "bar",
                     "period": "hour",
-                    "days_to_show": 3,
+                    "days_to_show": 2.958334,
+                    "title": "15m rain rate, last 3 days (hourly avg)",
                     "stat_types": [
-                      "change"
+                      "mean"
                     ],
-                    "entities": [
-                      {
-                        "entity": "sensor.rain_el_segundo_season",
-                        "name": "Rain"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "history-graph",
-                    "title": "Rain totals, last 3 days",
-                    "hours_to_show": 72,
-                    "entities": [
-                      {
-                        "entity": "sensor.rain_el_segundo_1h",
-                        "name": "1h"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_24h",
-                        "name": "24h"
-                      }
-                    ]
-                  },
-                  {
-                    "type": "history-graph",
-                    "title": "Rain rate, last 3 days",
-                    "hours_to_show": 72,
+                    "hide_legend": true,
                     "entities": [
                       {
                         "entity": "sensor.rain_el_segundo_rate_15m",
                         "name": "15m rate"
-                      },
-                      {
-                        "entity": "sensor.rain_el_segundo_rate_30m",
-                        "name": "30m rate"
                       }
                     ]
                   }

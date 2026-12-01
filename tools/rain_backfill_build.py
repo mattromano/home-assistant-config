@@ -6,6 +6,10 @@
 # command recorder/import_statistics (metadata: source "recorder", unit_class distance or speed;
 # mean_type 1 for windows and rates; has_sum + mean_type 0 for season). Import only hours that end
 # before HA's own first statistic for the sensor, and set `end` below to match.
+# Season (has_sum): HA keeps its own running `sum`, starting at 0 at the sensor's first reading
+# (season 3.08 on 2026-12-01 12:02). Imported sums must use the same baseline (sum = state - 3.08),
+# or the first hour HA compiles itself shows a large negative change. Also import a few flat
+# hours before the backfill starts, so the first day's "change" has a row to compare against.
 # Usage: python -I rain_backfill_build.py <dir>
 import re, sys, json, datetime as dt
 from zoneinfo import ZoneInfo
@@ -41,7 +45,7 @@ while h < end:
         v = [round(win(t, src) * mult, 2) for t in samples]
         series[k].append({"start": h.astimezone(UTC).isoformat(), "mean": round(sum(v)/len(v), 4), "min": min(v), "max": max(v)})
     st = season(h + dt.timedelta(hours=1))
-    series["season"].append({"start": h.astimezone(UTC).isoformat(), "state": st, "sum": round(st - s0, 2), "last_reset": None})
+    series["season"].append({"start": h.astimezone(UTC).isoformat(), "state": st, "sum": round(st - 3.08, 2), "last_reset": None})
     h += dt.timedelta(hours=1)
 json.dump(series, open(f"{SP}/series.json", "w"))
 # dry-run view: per-day max 24h, daily rain from season deltas

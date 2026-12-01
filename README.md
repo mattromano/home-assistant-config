@@ -7,15 +7,15 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
 ## What's here
 - `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `blueprints/`
 - `packages/`: loaded by `homeassistant: packages: !include_dir_named packages`
-  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour / 12 hours / 24 hours / 3 days), set by the
-    range buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
+  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour / 12 hours / 24 hours / 3 days), and
+    `input_select.rain_cumulative_mode` (From chart start / Season total), set by the buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
   - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
     the [LA Rain](https://github.com/pachterlab/larain) API. Gives 15m/30m/1h/2h/3h/6h/12h/24h/season totals
     and 15m/30m in/h rates. The 2h sensor sums bucket tips from the last 2 hours, so it relies on HA's
     time zone being America/Los_Angeles.
 - `dashboards/rain-el-segundo.json`: a copy of the **Rain** sidebar dashboard (`/rain-el-segundo`, sections view). It has the
-  current totals and rates, a 7-day rain-per-day chart, and range buttons (1h / 12h / 24h / 3 days). The buttons switch
-  between cumulative (season total), window-total, rate and rain-per-hour graphs. The live copy is in `.storage`.
+  current totals and rates, a 7-day rain-per-day chart, range buttons (1h / 12h / 24h / 3 days), and a cumulative
+  mode toggle (from chart start / season total). Each range shows a cumulative line and 15m-rate bars. The live copy is in `.storage`.
   To restore it, paste the JSON into the dashboard's raw configuration editor.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 

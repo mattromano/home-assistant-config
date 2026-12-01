@@ -9,3 +9,11 @@ input_select:
       - "24 hours"
       - "3 days"
     initial: "24 hours"
+  # Cumulative chart: rain since the left edge of the chart, or the season total.
+  rain_cumulative_mode:
+    name: Rain cumulative mode
+    icon: mdi:chart-areaspline
+    options:
+      - "From chart start"
+      - "Season total"
+    initial: "From chart start"
