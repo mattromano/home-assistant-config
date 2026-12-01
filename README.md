@@ -1,0 +1,24 @@
+# Home Assistant config
+
+Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`), which runs
+`ghcr.io/home-assistant/home-assistant:stable` in Docker with `/config` mounted from
+`/mnt/usb1/homeassistant/config`. SSH in as `matt`. The files there are owned by root, so edit them with `sudo`.
+
+## What's here
+- `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `blueprints/`
+- `packages/`: loaded by `homeassistant: packages: !include_dir_named packages`
+  - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
+    the [LA Rain](https://github.com/pachterlab/larain) API. Gives 15m/30m/1h/2h/3h/6h/12h/24h/season totals
+    and 15m/30m in/h rates. The 2h sensor sums bucket tips from the last 2 hours, so it relies on HA's
+    time zone being America/Los_Angeles.
+- `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
+
+## Not committed
+`secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
+`custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).
+
+## Workflow
+1. Edit on the Pi (or here and `scp` it over). Then run the config check:
+   `docker exec homeassistant python -m homeassistant --script check_config -c /config`
+2. Restart: `docker restart homeassistant`
+3. Pull the live files into this repo with `.\sync-from-ha.ps1`, review `git diff`, and commit.

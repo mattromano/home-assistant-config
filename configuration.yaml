@@ -1,0 +1,86 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+homeassistant:
+  packages: !include_dir_named packages
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+# Room sensors: the kitchen-sensor service on each Pi (repo: pi/kitchen-sensor), polled every minute.
+rest:
+  - resource: http://192.168.4.34:8765/reading
+    scan_interval: 60
+    sensor:
+      - name: Office temperature
+        unique_id: kitchen_sensor_office_temperature
+        value_template: "{{ value_json.temp_f }}"
+        availability: "{{ value_json.ok }}"
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+      - name: Office pressure
+        unique_id: kitchen_sensor_office_pressure
+        value_template: "{{ value_json.pressure_hpa }}"
+        availability: "{{ value_json.ok }}"
+        unit_of_measurement: hPa
+        device_class: atmospheric_pressure
+        state_class: measurement
+  - resource: http://127.0.0.1:8765/reading
+    scan_interval: 60
+    sensor:
+      - name: Bedroom temperature
+        unique_id: kitchen_sensor_bedroom_temperature
+        value_template: "{{ value_json.temp_f }}"
+        availability: "{{ value_json.ok }}"
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state_class: measurement
+      - name: Bedroom humidity
+        unique_id: kitchen_sensor_bedroom_humidity
+        value_template: "{{ value_json.humidity }}"
+        availability: "{{ value_json.ok }}"
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+
+# Echo Cam (app/echo-cam) on the Show 5. On = armed (camera can be viewed), off = every camera request refused.
+switch:
+  - platform: rest
+    name: Echo Show 5 camera armed
+    unique_id: echo_show_5_camera_armed
+    resource: http://192.168.4.24:8090/arm
+    state_resource: http://192.168.4.24:8090/status
+    method: post
+    body_on: "true"
+    body_off: "false"
+    is_on_template: "{{ value_json.armed }}"
+    username: cam
+    password: !secret echo_show_5_cam_password
+    scan_interval: 30
+
+# The 2-second onn. poll would otherwise log an entry every 2 s
+recorder:
+  exclude:
+    entities:
+      - automation.onn_fast_adb_polling
+logbook:
+  exclude:
+    entities:
+      - automation.onn_fast_adb_polling
+
+# Govee TV strip: the old Home Assistant on .37 sits next to the TV and relays
+# colors to the strip over Bluetooth (its automation "Govee TV strip - from new Home Assistant").
+rest_command:
+  govee_strip:
+    url: http://192.168.4.37:8123/api/webhook/govee-strip-0d64bb1158c9fe5d35b594fc
+    method: POST
+    content_type: application/json
+    payload: '{"args": "{{ args }}"}'
+    timeout: 10

@@ -1,0 +1,19 @@
+# Secrets and runtime state: never commit
+secrets.yaml
+.storage/
+.cloud/
+.cache/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.log.*
+*.log.fault
+.ha_run.lock
+*.bak
+*.bak*
+tts/
+f1_replay_cache/
+# Third-party downloads (reinstall from their sources)
+custom_components/
+www/

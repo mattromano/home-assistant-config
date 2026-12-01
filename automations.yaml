@@ -1,0 +1,246 @@
+- id: movie_mode_living_room
+  alias: Movie mode - living room
+  description: >-
+    When the onn. starts playing, dims the living room Hue lights to 1% if
+    they're on and brighter than that. Nothing happens on pause or stop. Uses
+    the ADB entity, which sees Netflix play/pause (Google Cast does not).
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: media_player.android_tv_192_168_4_22
+      to: playing
+  conditions:
+    - condition: state
+      entity_id: light.living_room_living_room
+      state: "on"
+    # brightness is 0-255; integer percent above 1 means it's not dimmed yet
+    - condition: template
+      value_template: "{{ (state_attr('light.living_room_living_room', 'brightness') | int(0)) * 100 // 255 > 1 }}"
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.living_room_living_room
+      data:
+        brightness_pct: 1
+        transition: 1
+
+- id: new_device_on_network
+  alias: New device joined the network
+  description: >-
+    The eero integration tracks every client, so a device it has never seen
+    shows up as a new device_tracker entity. Alert when that happens.
+  mode: queued
+  triggers:
+    - trigger: event
+      event_type: entity_registry_updated
+      event_data:
+        action: create
+  conditions:
+    - condition: template
+      value_template: >-
+        {{ trigger.event.data.entity_id.startswith('device_tracker.')
+           and trigger.event.data.entity_id in integration_entities('eero') }}
+  actions:
+    - delay: "00:00:05"
+    - action: script.notify_matt
+      data:
+        title: New device on HomeNetwork
+        message: >-
+          {% set e = trigger.event.data.entity_id %}
+          {{ state_attr(e, 'friendly_name') or e }} just joined the network
+          {%- if state_attr(e, 'ip') %} at {{ state_attr(e, 'ip') }}{% endif %}
+          {%- if state_attr(e, 'mac') %} (MAC {{ state_attr(e, 'mac') }}){% endif %}.
+          If you don't recognize it, check the eero app.
+
+- id: network_internet_status
+  alias: Network - internet down / restored
+  mode: single
+  triggers:
+    - id: down
+      trigger: state
+      entity_id: sensor.home_network_status
+      from: connected
+      for: "00:02:00"
+    - id: up
+      trigger: state
+      entity_id: sensor.home_network_status
+      to: connected
+      for: "00:01:00"
+  conditions:
+    # Ignore Home Assistant's own restarts, where the sensor briefly has no value
+    - condition: template
+      value_template: "{{ trigger.from_state.state not in ['unknown', 'unavailable'] and trigger.to_state.state not in ['unknown', 'unavailable'] }}"
+  actions:
+    - action: script.notify_matt
+      data:
+        title: "{{ 'Internet is down' if trigger.id == 'down' else 'Internet is back' }}"
+        message: >-
+          {% if trigger.id == 'down' %}eero reports the network as
+          "{{ trigger.to_state.state }}" for 2+ minutes.{% else %}HomeNetwork is
+          connected again (was "{{ trigger.from_state.state }}").{% endif %}
+
+- id: network_eero_node_health
+  alias: Network - eero node unhealthy
+  description: Alerts when an eero's status light leaves green for 5 minutes, and when it recovers.
+  mode: queued
+  triggers:
+    - id: bad
+      trigger: state
+      entity_id:
+        - sensor.office_office_home_network_office_status
+        - sensor.family_room_family_room_home_network_family_room_status
+      from: green
+      for: "00:05:00"
+    - id: good
+      trigger: state
+      entity_id:
+        - sensor.office_office_home_network_office_status
+        - sensor.family_room_family_room_home_network_family_room_status
+      to: green
+      for: "00:01:00"
+  conditions:
+    - condition: template
+      value_template: "{{ trigger.from_state.state not in ['unknown', 'unavailable'] and trigger.to_state.state not in ['unknown', 'unavailable'] }}"
+  actions:
+    - action: script.notify_matt
+      data:
+        title: >-
+          {% set name = 'Office eero' if 'office' in trigger.entity_id else 'Family Room eero' %}
+          {{ name ~ (' needs attention' if trigger.id == 'bad' else ' is healthy again') }}
+        message: >-
+          Status went from {{ trigger.from_state.state }} to {{ trigger.to_state.state }}.
+
+- id: onn_fast_poll
+  alias: onn. - fast ADB polling
+  description: >-
+    The ADB integration only checks the onn. every ~10 s, which made movie mode
+    lag. While the TV is on, ask it every 2 s instead (one check takes ~1.4 s).
+    Everything stays on the local network.
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: time_pattern
+      seconds: /2
+  conditions:
+    - condition: not
+      conditions:
+        - condition: state
+          entity_id: media_player.android_tv_192_168_4_22
+          state: ["off", unavailable, unknown]
+  actions:
+    - action: homeassistant.update_entity
+      target:
+        entity_id: media_player.android_tv_192_168_4_22
+
+- id: f1_flag_lights
+  alias: F1 - flag lights
+  description: >-
+    Matt light 3 (office): solid green while the session runs, track flags in
+    color (yellow, orange for VSC/safety car, red, green when it clears), white
+    flashes for the chequered flag. Timing follows the F1 live delay.
+  mode: queued
+  triggers:
+    - {trigger: state, entity_id: sensor.f1_session_status, to: "live", id: live}
+    - {trigger: state, entity_id: sensor.f1_track_status, to: ["YELLOW", "VSC", "SC", "RED"], not_from: [unavailable, unknown], id: flag}
+    - {trigger: state, entity_id: sensor.f1_track_status, from: ["YELLOW", "VSC", "SC", "RED"], to: "CLEAR", id: flag}
+    - {trigger: state, entity_id: sensor.f1_session_status, from: ["live", "suspended"], to: ["finished", "ended"], id: chequered}
+  actions:
+    - action: script.f1_office_flag
+      data:
+        flag: "{{ {'chequered': 'CHEQUERED', 'live': 'LIVE'}.get(trigger.id, trigger.to_state.state) }}"
+
+- id: f1_prerace_team_color
+  alias: F1 - pre-race team color
+  description: Matt light 3 turns Mercedes teal 10 minutes before the race.
+  mode: single
+  triggers:
+    - trigger: template
+      value_template: >-
+        {% set t = as_datetime(states('sensor.f1_next_race')) %}
+        {{ t is not none and t - timedelta(minutes=10) <= now() < t }}
+  conditions:
+    - condition: template
+      value_template: "{{ not is_state('sensor.f1_session_status', 'live') }}"
+  actions:
+    - action: script.f1_office_flag
+      data: {flag: PRERACE}
+
+- id: f1_driver_moments
+  alias: F1 - Antonelli/Verstappen moves and fastest lap
+  description: >-
+    Matt light 3 flashes green when Antonelli (12) or Verstappen (3) gains
+    places, red when they lose them (one flash per place, max 3), and purple
+    on a new overall fastest lap. Then back to the current track color.
+  mode: queued
+  max: 20
+  max_exceeded: silent
+  triggers:
+    - {trigger: state, entity_id: sensor.f1_driver_positions, attribute: drivers, id: pos}
+    - {trigger: state, entity_id: sensor.f1_driver_positions, attribute: fastest_lap, id: fast}
+  conditions:
+    - condition: state
+      entity_id: sensor.f1_session_status
+      state: live
+    - condition: template
+      value_template: "{{ trigger.from_state is not none and trigger.to_state is not none }}"
+  actions:
+    - variables:
+        moves: >-
+          {% set f = trigger.from_state.attributes.get('drivers') or [] %}
+          {% set t = trigger.to_state.attributes.get('drivers') or [] %}
+          {% set ns = namespace(out=[]) %}
+          {% if trigger.id == 'pos' %}
+          {% for n in ['12', '3'] %}
+            {% set fa = f | selectattr('racing_number', 'eq', n) | list %}
+            {% set tb = t | selectattr('racing_number', 'eq', n) | list %}
+            {% set a = (fa[0].current_position if fa else 0) | int(0) %}
+            {% set b = (tb[0].current_position if tb else 0) | int(0) %}
+            {% if a > 0 and b > 0 and a != b %}
+              {% set ns.out = ns.out + [{'flag': 'POS_UP' if b < a else 'POS_DOWN', 'places': (a - b) | abs, 'driver': n}] %}
+            {% endif %}
+          {% endfor %}
+          {% else %}
+            {% set fa = (trigger.from_state.attributes.get('fastest_lap') or {}) %}
+            {% set fb = (trigger.to_state.attributes.get('fastest_lap') or {}) %}
+            {% if fb.get('time') and fb.get('time') != fa.get('time') %}
+              {% set ns.out = [{'flag': 'FASTEST', 'places': 0, 'driver': ''}] %}
+            {% endif %}
+          {% endif %}
+          {{ ns.out }}
+    - repeat:
+        for_each: "{{ moves }}"
+        sequence:
+          - action: script.turn_on
+            target: {entity_id: script.f1_office_flag}
+            data:
+              variables:
+                flag: "{{ repeat.item.flag }}"
+                places: "{{ repeat.item.places }}"
+                driver: "{{ repeat.item.driver }}"
+
+- id: f1_tv_strip_mirror
+  alias: F1 - TV strip mirrors Matt light 3
+  description: >-
+    Whenever the F1 script changes Matt light 3's color (pre-race teal, green
+    racing, flags, driver moves, fastest lap, chequered), the TV strip takes the
+    same color. Colors only: the strip is ~2 s behind and doesn't do the flashes.
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: light.office_matt_light_3
+      attribute: rgb_color
+  conditions:
+    # The script's last color (e.g. back to green) is reported just after the
+    # script ends, so also accept changes up to 15 s after its last run.
+    - condition: template
+      value_template: >-
+        {% set last = state_attr('script.f1_office_flag', 'last_triggered') %}
+        {{ is_state('script.f1_office_flag', 'on')
+           or (last is not none and (now() - last).total_seconds() < 15) }}
+    - condition: template
+      value_template: "{{ state_attr('light.office_matt_light_3', 'rgb_color') is not none }}"
+  actions:
+    - delay: {milliseconds: 400}
+    - action: rest_command.govee_strip
+      data:
+        args: "color {{ state_attr('light.office_matt_light_3', 'rgb_color') | join(' ') }}"

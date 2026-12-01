@@ -1,0 +1,90 @@
+rest:
+  - resource: https://api.larain.info/api/gauges
+    scan_interval: 300
+    timeout: 30
+    sensor:
+      - name: "Rain El Segundo 15m"
+        unique_id: la_rain_2531000_15m
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: &avail "{{ value_json is defined and (value_json.gauges | selectattr('id','eq','2531000') | list | count) > 0 }}"
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['15m'] | float(0) }}"
+      - name: "Rain El Segundo 30m"
+        unique_id: la_rain_2531000_30m
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['30m'] | float(0) }}"
+      - name: "Rain El Segundo 1h"
+        unique_id: la_rain_2531000_1h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['1h'] | float(0) }}"
+      - name: "Rain El Segundo 3h"
+        unique_id: la_rain_2531000_3h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['3h'] | float(0) }}"
+      - name: "Rain El Segundo 6h"
+        unique_id: la_rain_2531000_6h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['6h'] | float(0) }}"
+      - name: "Rain El Segundo 12h"
+        unique_id: la_rain_2531000_12h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['12h'] | float(0) }}"
+      - name: "Rain El Segundo 24h"
+        unique_id: la_rain_2531000_24h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['24h'] | float(0) }}"
+      - name: "Rain El Segundo Season"
+        unique_id: la_rain_2531000_season
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: total
+        availability: *avail
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['season'] | float(0) }}"
+
+  - resource: https://api.larain.info/api/gauge?id=2531000&d=3
+    scan_interval: 300
+    timeout: 30
+    sensor:
+      - name: "Rain El Segundo 2h"
+        unique_id: la_rain_2531000_2h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: "{{ value_json is defined and value_json.rows is defined }}"
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'ge', cutoff) | map(attribute='inc') | sum | round(2) }}
+
+template:
+  - sensor:
+      - name: "Rain El Segundo rate 15m"
+        unique_id: la_rain_2531000_rate_15m
+        unit_of_measurement: "in/h"
+        device_class: precipitation_intensity
+        state_class: measurement
+        state: "{{ (states('sensor.rain_el_segundo_15m') | float(0) * 4) | round(2) }}"
+      - name: "Rain El Segundo rate 30m"
+        unique_id: la_rain_2531000_rate_30m
+        unit_of_measurement: "in/h"
+        device_class: precipitation_intensity
+        state_class: measurement
+        state: "{{ (states('sensor.rain_el_segundo_30m') | float(0) * 2) | round(2) }}"
