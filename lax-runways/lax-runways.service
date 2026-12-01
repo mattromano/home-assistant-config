@@ -10,8 +10,11 @@ ExecStart=/usr/bin/python3 /home/matt/lax-runways/lax_runways.py
 Environment=LAX_OUT_DIR=/mnt/usb1/homeassistant/config/www/lax
 Environment=LAX_STATE_DIR=/mnt/usb1/lax-runways
 Environment=LAX_PORT=8771
-# AIRLABS_KEY=... for LAX schedule routes (written by set-airlabs-key.ps1; optional)
+# Optional route-data credentials, written by set-lax-secret.ps1 (root-only files, never in the repo):
+#   AirLabs AIRLABS_KEY, OpenSky OPENSKY_CLIENT_ID/OPENSKY_CLIENT_SECRET, FlightAware FLIGHTAWARE_KEY
 EnvironmentFile=-/etc/lax-runways.env
+EnvironmentFile=-/etc/lax-runways-opensky.env
+EnvironmentFile=-/etc/lax-runways-flightaware.env
 Restart=always
 RestartSec=30
 

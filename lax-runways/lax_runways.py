@@ -211,6 +211,8 @@ class Boards:
         return best if gap(best) < 4 * 3600 else None
 
 BOARDS = None
+ROUTES = None            # routes.Routes: learned routes (follower + OpenSky) and the capped FlightAware fallback
+SOURCE_LABEL = {"watched": "seen landing there", "opensky": "OpenSky", "flightaware": "FlightAware"}
 
 # ---------------- classification ----------------
 def classify(a):
@@ -320,6 +322,15 @@ class Tracker:
                     m["scheduled"] = row.get("dep_time" if m["kind"] == "takeoff" else "arr_time")
                     if not m.get("flightIata"): m["flightIata"] = row.get("flight_iata")
                     if row.get("cs_flight_iata"): m["codeshare"] = row["cs_flight_iata"]
+        # learned routes (where this callsign landed before / OpenSky's list), then FlightAware as a capped last resort
+        if ROUTES and not m["route"] and cs:
+            k = ROUTES.known(m["kind"], cs)
+            if k:
+                ap, src, date = k
+                m["route"] = {"other": ap}; m["routeNote"] = None; m["routeSource"] = SOURCE_LABEL.get(src, src); m["routeUsual"] = date
+            else:
+                ap = ROUTES.flightaware(m["kind"], cs)
+                if ap: m["route"] = {"other": ap}; m["routeNote"] = None; m["routeSource"] = "FlightAware"
         oth = (m["route"] or {}).get("other") or {}
         if oth.get("latitude") is not None:
             m["miles"] = round(gc_miles(33.9425, -118.4081, oth["latitude"], oth["longitude"]))
@@ -383,6 +394,7 @@ class Tracker:
             if now - m["first"]["at"] < 6 and m["kind"] == "takeoff" and m["last"]["alt"] == 0: continue   # a blip, not a takeoff
             if not shown(m): continue                                    # 25 landings / 7 takeoffs aren't logged
             for k in ("first", "votes", "near", "enriching", "touched", "minAlt"): m.pop(k, None)
+            if ROUTES and m["kind"] == "takeoff": ROUTES.follow(m)
             self.recent.insert(0, m); self.recent = self.recent[:400]
             self.seen[hx] = self.seen.get(hx, 0) + 1
             with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(m) + "\n")
@@ -403,13 +415,24 @@ class Tracker:
             n = ((m.get("airline") or {}).get("name")) or "Other / private"
             airlines[n] = airlines.get(n, 0) + 1
         flow = "west" if sum(v for k, v in counts.items() if k.startswith("25")) >= sum(v for k, v in counts.items() if k.startswith("7")) else "east"
-        clean = lambda m: {k: v for k, v in m.items() if k not in ("first", "votes", "near", "enriching", "touched", "minAlt")}
+        def clean(m):
+            c = {k: v for k, v in m.items() if k not in ("first", "votes", "near", "enriching", "touched", "minAlt")}
+            if ROUTES and m["kind"] == "takeoff":
+                got = ROUTES.landed_for(m)
+                if got: c["landedAt"] = {"airport": got[0], "at": got[1]}
+                pos = ROUTES.position(m["hex"])
+                if pos and not got:
+                    c["now"] = dict(pos, km=round(gc_miles(33.9425, -118.4081, pos["lat"], pos["lon"]) * 1.609344),
+                                    bearing=round(math.degrees(math.atan2(math.radians(pos["lon"] + 118.4081) * math.cos(math.radians(33.94)),
+                                                                          math.radians(pos["lat"] - 33.9425))) % 360))
+            return c
         return {"generated": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
                 "live": [clean(m) for m in live], "recent": [clean(m) for m in recent[:60]],
                 "today": {"total": len(todays), "byRunway": counts, "byAirline": sorted(airlines.items(), key=lambda kv: -kv[1])[:12],
                           "heavies": sum(1 for m in todays if m.get("heavy")), "goArounds": sum(1 for m in todays if m["kind"] == "goaround")},
-                "flow": flow, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "none") +
-                                              (f" ({BOARDS.error})" if BOARDS and BOARDS.error else ""))}
+                "flow": flow, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "no AirLabs key") +
+                                              (f" ({BOARDS.error})" if BOARDS and BOARDS.error else ""),
+                                              learning=ROUTES.summary() if ROUTES else None)}
 
 # ---------------- web ----------------
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -427,7 +450,10 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     shutil.copyfile(os.path.join(HERE, "index.html"), os.path.join(OUT_DIR, "index.html"))
     threading.Thread(target=serve, daemon=True).start()
-    global BOARDS
+    global BOARDS, ROUTES
+    sys.path.insert(0, HERE); import routes
+    ROUTES = routes.Routes(STATE_DIR, AIRPORTS, TZ)
+    threading.Thread(target=ROUTES.run, daemon=True).start()
     t = Tracker(); last_save = 0; BOARDS = Boards()
     def board_loop():
         while True: BOARDS.refresh(); time.sleep(300)

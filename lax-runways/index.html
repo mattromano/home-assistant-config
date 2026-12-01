@@ -140,6 +140,9 @@ let lastLiveKey = "";
 const VERB = { takeoff: "Taking off", landing: "Landing", goaround: "Go-around" };
 const PAST = { takeoff: "took off from", landing: "landed on", goaround: "went around on" };
 const rwCls = k => k === "takeoff" ? "up" : k === "goaround" ? "ga" : "down";
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const nowText = n => `now ${n.alt === 0 ? "on the ground" : Number(n.alt).toLocaleString() + " ft"} · ${Math.round(n.km / 1.609344).toLocaleString()} mi ${COMPASS[Math.round(n.bearing / 45) % 8]}`;
+const apName = a => `${a.municipality || a.name || a.iata_code} (${a.iata_code || a.icao_code})`;
 
 function liveCard(m, main) {
   const c = h("article", `card live ${m.kind}${main ? " fresh" : ""}`);
@@ -153,7 +156,8 @@ function liveCard(m, main) {
     : `aborted its landing${(m.goAround || {}).alt != null ? ` at ${Number(m.goAround.alt).toLocaleString()} ft` : ""} and is climbing away`));
   col.appendChild(st);
   const city = cityOf(m), r = h("div", "route");
-  if (city) { r.append(m.kind === "takeoff" ? "to " : "from ", h("span", "city", city)); if (m.miles) r.append(h("span", "note", ` · ${m.miles.toLocaleString()} mi`));
+  if (city) { r.append((m.routeUsual ? "usually " : "") + (m.kind === "takeoff" ? "to " : "from "), h("span", "city", city)); if (m.miles) r.append(h("span", "note", ` · ${m.miles.toLocaleString()} mi`));
+    if (m.routeSource) r.append(h("span", "note", ` · ${m.routeSource}${m.routeUsual ? ", " + m.routeUsual.slice(5).replace("-", "/") : ""}`));
     if (m.scheduled) r.append(h("span", "note", ` · scheduled ${ft(new Date(m.scheduled.replace(" ", "T")))}`)); }
   else r.appendChild(h("span", "note", m.routeNote || "looking up route…"));
   col.appendChild(r);
@@ -209,7 +213,10 @@ function render(S) {
   S.recent.slice(0, 25).forEach(m => {
     const row = h("div", "row"); row.append(h("span", "t", ft(P(m.start))), h("span", `rw ${rwCls(m.kind)}`, m.kind === "goaround" ? `GA ${m.runway}` : m.runway), logo(m, "", "lt"));
     const w = h("div", "w"); w.append(h("b", "", flightLabel(m)));
-    const city = cityOf(m); w.append(h("span", "", `${city ? (m.kind === "takeoff" ? "to " : "from ") + city + " · " : ""}${m.typeName || m.type || ""}${m.heavy ? " · heavy" : ""}`));
+    const city = cityOf(m);
+    const where = m.landedAt ? `landed in ${apName(m.landedAt.airport)} ${ft(P(m.landedAt.at))}` : m.now ? `${city ? "to " + city + " · " : ""}${nowText(m.now)}`
+                : city ? `${m.routeUsual ? "usually " : ""}${m.kind === "takeoff" ? "to " : "from "}${city}` : "";
+    w.append(h("span", "", `${where ? where + " · " : ""}${m.typeName || m.type || ""}${m.heavy ? " · heavy" : ""}`));
     row.appendChild(w); rec.appendChild(row); });
   // today
   const tot = $("#totals"); tot.replaceChildren();
@@ -223,7 +230,7 @@ function render(S) {
   S.today.byAirline.forEach(([name, n]) => { const b = h("div", "bar"), lab = h("div", "lab"), tr = h("div", "track"), fi = h("div", "fill");
     fi.style.width = (100 * n / mx) + "%"; tr.appendChild(fi); lab.append(h("span", "", name), tr); b.append(lab, h("span", "n", String(n))); al.appendChild(b); });
   const fd = S.status.feed || {};
-  $("#foot").textContent = `Updated ${ft(P(S.generated))} · ${fd.error ? "feed problem: " + fd.error : (fd.aircraft != null ? fd.aircraft + " aircraft within 9 nm" : "")} · Routes: ${S.status.routes || "none"} · aircraft adsbdb.com · logos pics.avs.io · photos airport-data.com.`;
+  $("#foot").textContent = `Updated ${ft(P(S.generated))} · ${fd.error ? "feed problem: " + fd.error : (fd.aircraft != null ? fd.aircraft + " aircraft within 9 nm" : "")} · Routes: ${S.status.routes || "none"}${S.status.learning ? ` · learned ${S.status.learning.learned.destinations} destinations, ${S.status.learning.learned.origins} origins, following ${S.status.learning.following} · OpenSky ${S.status.learning.opensky} · FlightAware ${S.status.learning.flightaware}` : ""} · aircraft adsbdb.com · logos pics.avs.io · photos airport-data.com.`;
 }
 
 async function load() {

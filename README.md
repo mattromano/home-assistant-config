@@ -70,12 +70,17 @@ around LAX and shows/logs **takeoffs from 25L/25R**, **landings on 7L/7R** (east
 followed internally only to catch go-arounds. Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
 centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L).
 - Enrichment (cached): adsbdb.com for airline and aircraft (type, registration, owner, photo).
-- Routes: free crowd-sourced route data (adsbdb, adsb.lol / VRS) is almost always a stale leg for LAX (0 of 9 matched
-  on 2026-12-01), so with an **AirLabs** key the tracker pulls LAX's own departure board every 3 h and arrival board
-  every 6 h (`/schedules`, 50 rows per request on the free plan, capped at 30 requests a day) and matches planes by
-  flight number, including operator/codeshare numbers. `airports.json` (from OurAirports) turns codes into cities.
-  Set the key with `lax-runways\set-airlabs-key.ps1`; it lives only in `/etc/lax-runways.env` on the Pi (root, 600).
-  Without a key, a route is shown only when adsbdb's includes LAX; otherwise "route not published".
+- Routes (`routes.py`), cheapest first, since free crowd-sourced route data is almost always a stale leg for LAX
+  (0 of 9 matched on 2026-12-01):
+  1. **AirLabs** schedule boards (optional key; free plan, 30 requests a day cap) matched by flight number.
+  2. **Learned routes** by ADS-B callsign, shown as the flight's usual route: the follower keeps looking up each
+     25L/25R departure on adsb.lol (one batched request every 2 min) until it lands, and **OpenSky Network** (free
+     account) supplies yesterday's LAX departures and arrivals each night after 3 AM (the only free source of origins).
+  3. adsbdb's route, only when it includes LAX.
+  4. **FlightAware AeroAPI** as a last resort for flights nothing else knows, capped at 25 a day / 600 a month to stay
+     inside the ~$5 monthly free credit.
+  Credentials: `lax-runways\set-lax-secret.ps1 opensky|flightaware|airlabs` writes root-only files on the Pi
+  (`/etc/lax-runways*.env`); none are in this repo. `airports.json` (OurAirports) turns codes into cities.
 - Logos: pics.avs.io by IATA code. Photos: airport-data.com links from adsbdb.
 - Output: `www/lax/index.html` + `state.json` (HA's **LAX** sidebar dashboard, `/lax-runways`), and port 8771 for the
   Echo Shows' live card. Movement log and lookup cache live on the USB drive in `/mnt/usb1/lax-runways`.
