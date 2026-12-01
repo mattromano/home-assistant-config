@@ -10,7 +10,7 @@ Refresh schedule:
   - county 500-day tip log (pw.lacounty.gov): once a day, and at start if the store is stale
   - LA Rain 48h tip feed (api.larain.info, live county fetch with a 2-min cache): every 3 min
   - NWS gridpoint forecast + hourly forecast (api.weather.gov LOX 149,40): every 30 min
-Stdlib only (Python 3.9+).
+Stdlib only (Python 3.9+), except lightning.py, which needs python3-h5py for the GOES-18 files.
 """
 import bisect, datetime as dt, http.server, json, os, re, shutil, socketserver, sys, threading, time, traceback
 import urllib.request
@@ -190,11 +190,33 @@ def serve():
     with socketserver.ThreadingTCPServer(("", PORT), Handler) as s:
         log(f"serving {OUT_DIR} on :{PORT}"); s.serve_forever()
 
+def storm_windows(out):
+    """This water year's storms as (start, end) UTC datetimes, newest first, for the lightning backfill."""
+    s0 = dt.datetime(out["waterYear"], 10, 1)
+    utc = lambda s: dt.datetime.fromisoformat(s).replace(tzinfo=TZ).astimezone(dt.timezone.utc)
+    return [(utc(s["start"]), utc(s["end"])) for s in reversed(out["storms"]) if dt.datetime.fromisoformat(s["start"]) >= s0]
+
+def is_stormy(out):
+    """Live lightning scanning: rain in the last 3 h, or NWS shows 30%+ rain chance or thunder in the next 3 h."""
+    if out["hoursSinceTip"] < 3: return True
+    f = out.get("forecast") or {}
+    now = dt.datetime.now(TZ).replace(tzinfo=None)
+    for h in f.get("hours", []):
+        t = dt.datetime.fromisoformat(h["t"])
+        if now - dt.timedelta(hours=1) <= t <= now + dt.timedelta(hours=3) and (h["pop"] >= 30 or "thunder" in h["text"].lower()):
+            return True
+    return False
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    os.makedirs(STATE_DIR, exist_ok=True)
     for f in ("index.html",):
         shutil.copyfile(os.path.join(HERE, f), os.path.join(OUT_DIR, f))
     threading.Thread(target=serve, daemon=True).start()
+    sys.path.insert(0, HERE)
+    import lightning
+    bolts = lightning.Lightning(STATE_DIR)
+    if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
     store, forecast, nws_at = Store(), None, 0
     status = {}
     while True:
@@ -209,7 +231,10 @@ def main():
             try: forecast = fetch_forecast(); nws_at = t0; status["nws"] = {"ok": stamp}
             except Exception as e: status["nws"] = {"error": str(e)[:200], "at": stamp}; log("NWS failed:", e)
         try:
-            write_atomic(os.path.join(OUT_DIR, "data.json"), json.dumps(build(store, forecast, status), separators=(",", ":")))
+            out = build(store, forecast, status)
+            bolts.windows, bolts.stormy = storm_windows(out), is_stormy(out)
+            out["lightning"] = dict(bolts.summary(TZ), live=bolts.stormy)
+            write_atomic(os.path.join(OUT_DIR, "data.json"), json.dumps(out, separators=(",", ":")))
         except Exception:
             log("build failed:", traceback.format_exc())
         if "--once" in sys.argv: return

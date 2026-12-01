@@ -52,6 +52,17 @@ storm log, season race, calendar, storm intensity and rain clock.
 - Install or update: `scp -r rain-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/rain-views/install.sh'`.
 - `mockups/rain-views.html` is the static mockup the page grew from.
 
+## Lightning
+- **Blitzortung** (custom integration, `custom_components/blitzortung`, v1.9.0 from mrk-its/homeassistant-blitzortung):
+  entry "El Segundo Yard" at the gauge's coordinates, radius 25 mi, 120-minute window. Sensors
+  `sensor.el_segundo_yard_lightning_counter` / `_distance` / `_azimuth`, shown on the Rain dashboard's main tab.
+  It streams strikes over MQTT from blitzortung.ha.sed.pl, so history starts when it was installed (2026-12-01).
+- **GOES-18 GLM** (`rain-views/lightning.py`): flashes from NOAA's satellite lightning mapper, kept within 100 km of
+  the gauge and shown on the Report tab (Lightning view, storm strip, storm-log column). About 30 MB per scanned
+  hour, so it only scans live while it's raining or NWS shows 30%+ rain chance or thunder in the next 3 h, and
+  backfills this water year's storms (2 h either side). Unscanned time is shown as "not checked".
+  Needs `python3-h5py` (installed by `install.sh`).
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).

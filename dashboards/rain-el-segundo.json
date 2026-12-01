@@ -67,6 +67,21 @@
                 {
                   "entity": "sensor.rain_el_segundo_rate_30m",
                   "name": "Rate (30m)"
+                },
+                {
+                  "type": "divider"
+                },
+                {
+                  "entity": "sensor.el_segundo_yard_lightning_counter",
+                  "name": "Lightning (25 mi, 2 h)"
+                },
+                {
+                  "entity": "sensor.el_segundo_yard_lightning_distance",
+                  "name": "Nearest strike"
+                },
+                {
+                  "entity": "sensor.el_segundo_yard_lightning_azimuth",
+                  "name": "Direction"
                 }
               ]
             },
@@ -2936,7 +2951,7 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/rain/index.html?v=4&skin=ha"
+          "url": "/local/rain/index.html?v=5&skin=ha"
         }
       ]
     }

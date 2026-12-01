@@ -9,7 +9,7 @@
 :root {
   --bg: #f6f8fa; --surface: #ffffff; --surface-2: #eef2f6; --ink: #0f1a24; --ink-2: #44515e; --muted: #6b7783;
   --grid: #dde3ea; --rule: #cfd7e0;
-  --rain: #2a78d6; --rain-soft: rgba(42,120,214,.14); --last: #eb6834; --context: #a9b4bf;
+  --rain: #2a78d6; --rain-soft: rgba(42,120,214,.14); --bolt: #c98500; --last: #eb6834; --context: #a9b4bf;
   --h0: #e7ecf1; --h1: #b7d3f6; --h2: #86b6ef; --h3: #3987e5; --h4: #1c5cab; --h5: #0d366b;
   --display: "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
   --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
@@ -19,12 +19,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f1419; --surface: #161d24; --surface-2: #1d262f; --ink: #eef2f6; --ink-2: #b9c3cd; --muted: #8b97a3;
   --grid: #26313b; --rule: #2f3a45;
-  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --last: #d95926; --context: #4a5662;
+  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --bolt: #eda100; --last: #d95926; --context: #4a5662;
   --h0: #1f2933; --h1: #184f95; --h2: #1c5cab; --h3: #2a78d6; --h4: #5598e7; --h5: #9ec5f4; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f1419; --surface: #161d24; --surface-2: #1d262f; --ink: #eef2f6; --ink-2: #b9c3cd; --muted: #8b97a3;
   --grid: #26313b; --rule: #2f3a45;
-  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --last: #d95926; --context: #4a5662;
+  --rain: #3987e5; --rain-soft: rgba(57,135,229,.18); --bolt: #eda100; --last: #d95926; --context: #4a5662;
   --h0: #1f2933; --h1: #184f95; --h2: #1c5cab; --h3: #2a78d6; --h4: #5598e7; --h5: #9ec5f4; color-scheme: dark }
 
 /* skin=ha: Home Assistant's default neutrals, so the page sits flush inside the dashboard's Report tab */
@@ -110,6 +110,8 @@ footer { padding-block: 28px 40px; color: var(--muted); font-size: 12.5px; }
 footer p { max-width: 80ch; margin: 0 0 4px; }
 .hit { cursor: default; }
 .hit:hover, .hit.lift { filter: brightness(1.15); }
+.note { margin: 4px 0 2px; font-size: 13px; color: var(--ink-2); }
+.legend i.hatch, .hatch { background: repeating-linear-gradient(135deg, var(--context) 0 2px, transparent 2px 6px); }
 .empty { padding: 28px 8px; text-align: center; color: var(--ink-2); }
 /* single-view embeds (HA sections, Echo Shows) */
 body.embed header.top, body.embed nav.rail, body.embed footer { display: none; }
@@ -125,7 +127,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
 </div></header>
 <nav class="rail" aria-label="Views"><div class="wrap">
   <a href="#storm">Now</a><a href="#rainfall">Rainfall</a><a href="#forecast">Forecast</a><a href="#storms">Storms</a>
-  <a href="#race">Season</a><a href="#calendar">Calendar</a><a href="#intensity">Intensity</a><a href="#clock">Clock</a>
+  <a href="#lightning">Lightning</a><a href="#race">Season</a><a href="#calendar">Calendar</a><a href="#intensity">Intensity</a><a href="#clock">Clock</a>
 </div></nav>
 
 <main class="wrap">
@@ -137,6 +139,25 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
       <div class="sub" id="hyetoLabel">Rain per 5 min (in)</div><div class="chart" id="hyeto"></div>
       <div class="sub">Running total (in)</div><div class="chart" id="mass"></div>
       <div class="sub">Bucket tips (each tick = 0.01 in)</div><div class="chart" id="barcode"></div>
+      <div class="sub">Lightning within 25 mi (GOES-18 satellite; hatched = not checked)</div><div class="chart" id="stormBolts"></div>
+      <p class="note" id="stormBoltsNote"></p>
+    </div>
+  </section>
+
+  <section class="view" id="lightning">
+    <div class="vhead"><h2>Lightning</h2><span class="eyebrow" id="ltWhen"></span></div>
+    <p class="read">Lightning flashes seen by the GOES-18 weather satellite around the gauge (located to within about 5 mi). It's checked while storms are around, so gaps that weren't checked are shown as such, not as "no lightning".</p>
+    <div class="tiles" id="ltTiles"></div>
+    <div class="panel">
+      <div class="controls">
+        <span class="seg-label">Range</span><div class="seg" id="ltRange"></div>
+        <span class="seg-label">Radius</span><div class="seg" id="ltRadius"></div>
+      </div>
+      <div class="two">
+        <div><div class="sub">Where (gauge at center, north up)</div><div class="chart" id="ltMap"></div></div>
+        <div><div class="sub">When (flashes per 15 min)</div><div class="chart" id="ltTime"></div>
+          <div class="legend"><span><i class="sw" style="background:var(--bolt)"></i>flashes</span><span><i class="sw hatch"></i>not checked</span></div></div>
+      </div>
     </div>
   </section>
 
@@ -173,6 +194,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
       <div class="tablebox scrollx"><table id="stormTable" aria-label="Storms"><thead><tr>
         <th data-k="start" tabindex="0">Start</th><th data-k="total" tabindex="0">Total in</th><th data-k="hours" tabindex="0">Hours</th>
         <th data-k="p15" tabindex="0">Peak 15m in</th><th data-k="rate" tabindex="0">Peak in/h</th><th data-k="p1h" tabindex="0">Peak 1h in</th>
+        <th data-k="bolts" tabindex="0">Flashes ≤25 mi</th>
       </tr></thead><tbody></tbody></table></div>
     </div>
   </section>
@@ -307,10 +329,21 @@ const store = { get(k, d) { try { const v = localStorage.getItem("rain." + k); r
                 set(k, v) { try { localStorage.setItem("rain." + k, JSON.stringify(v)); } catch (e) {} } };
 
 // ---------- data ----------
-let D = null, TIPS = [], CUM = [0], storms = [], cur = null;
+let D = null, TIPS = [], CUM = [0], storms = [], cur = null, BOLTS = [], SCANNED = [];
+const KM_MI = 1.609344, R25 = 25 * KM_MI;
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const dirName = deg => COMPASS[Math.round(deg / 22.5) % 16];
+function boltsIn(a, b, maxKm) { return BOLTS.filter(f => f[0] >= a && f[0] < b && f[1] <= maxKm); }
+function checkedMs(a, b) { return SCANNED.reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0); }
+function gaps(a, b) { const out = []; let t = a; for (const [x, y] of SCANNED) { if (y <= t) continue; if (x >= b) break; if (x > t) out.push([t, Math.min(x, b)]); t = Math.max(t, y); } if (t < b) out.push([t, b]); return out; }
 function prep() {
   TIPS = D.tips.map(([t, i]) => [P(t).getTime(), i]); CUM = [0]; for (const [, i] of TIPS) CUM.push(CUM[CUM.length - 1] + i);
+  const LT = D.lightning || { flashes: [], scanned: [] };
+  BOLTS = LT.flashes.map(([t, km, deg, e]) => [P(t).getTime(), km, deg, e]).sort((a, b) => a[0] - b[0]);
+  SCANNED = LT.scanned.map(([a, b]) => [P(a).getTime(), P(b).getTime()]).sort((a, b) => a[0] - b[0]);
   storms = D.storms.map(s => Object.assign({}, s, { s: P(s.start), e: P(s.end), p15: s.dd[0], p1h: s.dd[2], rate: +(s.dd[0] * 4).toFixed(2) }));
+  storms.forEach(st => { const a = st.s.getTime(), b = st.e.getTime() + 20000;
+    st.checked = checkedMs(a, b) >= 0.98 * (b - a); st.bolts = st.checked ? boltsIn(a, b, R25).length : -1; });
   cur = storms[storms.length - 1];
 }
 function cumAt(t) { let lo = 0, hi = TIPS.length; while (lo < hi) { const m = (lo + hi) >> 1; if (TIPS[m][0] <= t) lo = m + 1; else hi = m; } return CUM[lo]; }
@@ -372,7 +405,20 @@ function drawStorm() {
     el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
     D.current.tips.forEach(t => { const tx = x(P(t).getTime()); el("line", { x1: tx, x2: tx, y1: 4, y2: 30, stroke: css("--rain"), "stroke-width": 1.5, opacity: .75 }, s); });
     txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(D.current.tips.length), s); }
+  { const host = $("#stormBolts"); const [s, w] = svgFor(host, 34); const x = lin(t0, t1, L, w - R);
+    hatchDefs(s); el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
+    gaps(t0, t1).forEach(([a, b]) => el("rect", { x: x(a), y: 4, width: Math.max(1, x(b) - x(a)), height: 26, fill: "url(#hatch)" }, s));
+    const bs = boltsIn(t0, t1, R25);
+    bs.forEach(f => { const bx = x(f[0]); el("line", { x1: bx, x2: bx, y1: 4, y2: 30, stroke: css("--bolt"), "stroke-width": 2 }, s);
+      hover(el("rect", { x: bx - 5, y: 2, width: 10, height: 30, fill: "transparent" }, s), () => [{ key: css("--bolt"), v: `${(f[1] / KM_MI).toFixed(0)} mi ${dirName(f[2])}`, k: ft(new Date(f[0])) }]); });
+    txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(bs.length), s);
+    const cov = checkedMs(t0, t1) / (t1 - t0), near = bs.slice().sort((a, b) => a[1] - b[1])[0];
+    $("#stormBoltsNote").textContent = !SCANNED.length ? "Lightning hasn't been checked for this storm yet."
+      : bs.length ? `${bs.length} flash${bs.length > 1 ? "es" : ""} within 25 mi; closest ${(near[1] / KM_MI).toFixed(0)} mi ${dirName(near[2])} at ${ft(new Date(near[0]))}.${cov < 0.98 ? ` ${Math.round(cov * 100)}% of the storm checked so far.` : ""}`
+      : cov >= 0.98 ? "No lightning within 25 mi during this storm." : `No lightning within 25 mi in the ${Math.round(cov * 100)}% of the storm checked so far.`; }
 }
+function hatchDefs(s) { const d = el("defs", {}, s), p = el("pattern", { id: "hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, d);
+  el("rect", { width: 6, height: 6, fill: "transparent" }, p); el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: css("--context"), "stroke-width": 2, "stroke-opacity": 0.55 }, p); }
 
 // ---------- 2. rainfall explorer ----------
 const RANGES = [["24h", "24h", DAY], ["3d", "3d", 3 * DAY], ["7d", "7d", 7 * DAY], ["30d", "30d", 30 * DAY], ["90d", "90d", 90 * DAY], ["season", "Season", 0], ["all", "All", -1]];
@@ -486,7 +532,7 @@ function drawTable() {
   const val = (st, k) => k === "start" ? st.s.getTime() : st[k];
   [...storms].sort((a, b) => (val(a, sortK) - val(b, sortK)) * sortDir).forEach(st => {
     const tr = document.createElement("tr"); if (st === cur) tr.className = "cur";
-    [`${fdy(st.s)} ${ft(st.s)}`, f2(st.total), st.hours.toFixed(1), f2(st.p15), f2(st.rate), f2(st.p1h)].forEach((c, i) => tr.appendChild(h("td", i ? "num" : "", c)));
+    [`${fdy(st.s)} ${ft(st.s)}`, f2(st.total), st.hours.toFixed(1), f2(st.p15), f2(st.rate), f2(st.p1h), st.bolts < 0 ? "not checked" : String(st.bolts)].forEach((c, i) => tr.appendChild(h("td", i ? "num" : "", c)));
     tb.appendChild(tr); });
   document.querySelectorAll("#stormTable th").forEach(th => th.setAttribute("aria-sort", th.dataset.k === sortK ? (sortDir < 0 ? "descending" : "ascending") : "none"));
 }
@@ -610,8 +656,56 @@ function drawClock() {
   el("line", { x1: L, x2: L, y1: 4, y2: 6 + top.length * 30, class: "base" }, ds);
 }
 
+// ---------- 9. lightning ----------
+const LT_RANGES = [["storm", "This storm"], ["24h", "24 h"], ["7d", "7 days"], ["season", "Season"]];
+const LT_RADII = [[10, "10 mi"], [25, "25 mi"], [60, "60 mi"]];
+let lt = Object.assign({ range: "storm", radius: 25 }, store.get("lt", {}));
+function ltSpan() { const now = P(D.generated).getTime() + 60000;
+  if (lt.range === "storm") return [cur.s.getTime() - 2 * HOUR, Math.min(now, cur.e.getTime() + 2 * HOUR)];
+  if (lt.range === "season") return [new Date(D.waterYear, 9, 1).getTime(), now];
+  return [now - (lt.range === "24h" ? DAY : 7 * DAY), now]; }
+function drawLightning() {
+  seg($("#ltRange"), LT_RANGES.map(([v, label]) => ({ v, label })), lt.range, v => { lt.range = v; store.set("lt", lt); drawLightning(); });
+  seg($("#ltRadius"), LT_RADII.map(([v, label]) => ({ v, label })), lt.radius, v => { lt.radius = v; store.set("lt", lt); drawLightning(); });
+  const LTD = D.lightning || {}, [t0, t1] = ltSpan(), maxKm = lt.radius * KM_MI, bs = boltsIn(t0, t1, maxKm), cov = checkedMs(t0, t1) / (t1 - t0);
+  $("#ltWhen").textContent = LTD.error ? `lightning feed problem: ${LTD.error}` : LTD.live ? "checking live while storms are around" : "checked during storms";
+  const near = bs.slice().sort((a, b) => a[1] - b[1])[0], last = bs[bs.length - 1];
+  const tiles = [["Flashes", String(bs.length), `within ${lt.radius} mi`],
+                 ["Closest", near ? `${(near[1] / KM_MI).toFixed(0)} mi` : "–", near ? `${dirName(near[2])} · ${fd(new Date(near[0]))} ${ft(new Date(near[0]))}` : "no flashes"],
+                 ["Last flash", last ? ft(new Date(last[0])) : "–", last ? fd(new Date(last[0])) : "none in range"],
+                 ["Checked", `${Math.round(cov * 100)}%`, "of this range"]];
+  const tb = $("#ltTiles"); tb.replaceChildren();
+  for (const [k, v, sub] of tiles) { const d = h("div", "tile"); d.append(h("div", "k", k), h("div", "v", v), h("div", "s", sub)); tb.appendChild(d); }
+  // where: polar map, gauge at center, north up
+  { const host = $("#ltMap"); host.replaceChildren(); const sz = Math.min(340, Math.max(240, host.clientWidth || 300));
+    const s = el("svg", { viewBox: `0 0 ${sz} ${sz}`, role: "img" }, host); s.style.maxWidth = sz + "px"; s.style.margin = "0 auto";
+    const c = sz / 2, rMax = sz * 0.42, rr = km => rMax * km / maxKm;
+    [1 / 3, 2 / 3, 1].forEach(f => { el("circle", { cx: c, cy: c, r: rMax * f, fill: "none", class: f === 1 ? "base" : "gridl" }, s);
+      txt("text", { x: c + rMax * f * 0.766 + 3, y: c - rMax * f * 0.643 - 3 }, `${Math.round(lt.radius * f)} mi`, s); });   // labels on the 50° diagonal, clear of N
+    el("line", { x1: c - rMax, x2: c + rMax, y1: c, y2: c, class: "gridl" }, s); el("line", { y1: c - rMax, y2: c + rMax, x1: c, x2: c, class: "gridl" }, s);
+    [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([n, d]) => { const a = d * Math.PI / 180;
+      txt("text", { x: c + (rMax + 12) * Math.sin(a), y: c - (rMax + 12) * Math.cos(a) + 4, "text-anchor": "middle", class: "lbl2" }, n, s); });
+    const span = Math.max(1, t1 - t0);
+    bs.forEach(f => { const a = f[2] * Math.PI / 180, x = c + rr(f[1]) * Math.sin(a), y = c - rr(f[1]) * Math.cos(a), age = (t1 - f[0]) / span;
+      const dot = el("circle", { cx: x, cy: y, r: 4.5, fill: css("--bolt"), "fill-opacity": (1 - 0.65 * age).toFixed(2), stroke: css("--surface"), "stroke-width": 1.5 }, s);
+      hover(dot, () => [{ key: css("--bolt"), v: `${(f[1] / KM_MI).toFixed(1)} mi ${dirName(f[2])}`, k: `${fd(new Date(f[0]))} ${ft(new Date(f[0]))}` }]); });
+    el("circle", { cx: c, cy: c, r: 5, fill: css("--rain"), stroke: css("--surface"), "stroke-width": 2 }, s);
+    txt("text", { x: c + 8, y: c + 14, class: "lbl2" }, "gauge", s);
+    if (!bs.length) txt("text", { x: c, y: c + rMax / 2, "text-anchor": "middle", class: "lbl2" }, cov > 0 ? "No flashes in range" : "Not checked yet", s); }
+  // when: flashes per bin, with unchecked stretches hatched
+  { const host = $("#ltTime"); const [s, w] = svgFor(host, 200); const H = 200, T = 10, B = 24, L = 34, R = 10, x = lin(t0, t1, L, w - R);
+    const binMs = (t1 - t0) <= 2 * DAY ? 15 * MIN : (t1 - t0) <= 8 * DAY ? HOUR : DAY; hatchDefs(s);
+    gaps(t0, t1).forEach(([a, b]) => el("rect", { x: x(a), y: T, width: Math.max(1, x(b) - x(a)), height: H - B - T, fill: "url(#hatch)" }, s));
+    const bins = new Map(); bs.forEach(f => { const k = Math.floor(f[0] / binMs) * binMs; bins.set(k, (bins.get(k) || 0) + 1); });
+    const mx = Math.max(1, ...bins.values()), step = mx <= 5 ? 1 : mx <= 20 ? 5 : mx <= 50 ? 10 : 50, top = Math.ceil(mx / step) * step, y = lin(0, top, H - B, T);
+    yAxis(s, L, R, w, y, top, step, v => String(v)); timeAxis(s, x, new Date(t0), new Date(t1), H - B + 15);
+    const bw = Math.max(2, Math.min(18, (w - L - R) * binMs / (t1 - t0) - 2));
+    bins.forEach((n, k) => { const bx = x(k) + 1; el("path", { d: barPath(bx, y(n), bw, y(0) - y(n)), fill: css("--bolt") }, s);
+      hover(el("rect", { x: bx - 2, y: T, width: bw + 4, height: H - B - T, fill: "transparent" }, s), () => [{ key: css("--bolt"), v: `${n} flash${n > 1 ? "es" : ""}`, k: `${fd(new Date(k))} ${ft(new Date(k))}` }]); }); }
+}
+
 // ---------- render loop ----------
-const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, calendar: drawCal, intensity: drawDD, clock: drawClock };
+const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, lightning: drawLightning, calendar: drawCal, intensity: drawDD, clock: drawClock };
 function render() { if (!D) return; drawHeader(); for (const id in DRAW) if (shown(id)) { try { DRAW[id](); } catch (e) { console.error(id, e); } } }
 async function load() {
   try { const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); D = await r.json(); prep(); render(); }

@@ -71,7 +71,11 @@ now = {"type": "grid", "cards": [
      "entities": [{"entity": E(w), "name": w.capitalize() if w == "season" else w}
                   for w in ["15m", "30m", "1h", "2h", "3h", "6h", "12h", "24h", "season"]]
                  + [{"type": "divider"}, {"entity": E("rate_15m"), "name": "Rate (15m)"},
-                    {"entity": E("rate_30m"), "name": "Rate (30m)"}]},
+                    {"entity": E("rate_30m"), "name": "Rate (30m)"},
+                    # Blitzortung (custom integration, 25 mi around the gauge): strikes in the last 120 min
+                    {"type": "divider"}, {"entity": "sensor.el_segundo_yard_lightning_counter", "name": "Lightning (25 mi, 2 h)"},
+                    {"entity": "sensor.el_segundo_yard_lightning_distance", "name": "Nearest strike"},
+                    {"entity": "sensor.el_segundo_yard_lightning_azimuth", "name": "Direction"}]},
     {"type": "statistics-graph", **FULL, "title": "Rain per day, last 7 days", "chart_type": "bar", "period": "day",
      "days_to_show": 7, "stat_types": ["change"], "hide_legend": True,
      "entities": [{"entity": E("season"), "name": "Rain"}]}]}
@@ -81,7 +85,7 @@ hist = {"type": "grid", "column_span": 2,
 # Full rain report from the rain-views service (rain-views/), on its own full-height "Report" tab.
 # The page lives in www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever
 # index.html changes. skin=ha matches HA's own background and card colors.
-PAGE_VERSION = 4
+PAGE_VERSION = 5
 REPORT = f"/local/rain/index.html?v={PAGE_VERSION}&skin=ha"
 now["cards"].append({"type": "button", "name": "Open rain report", "icon": "mdi:chart-box-outline",
                      "show_state": False, "tap_action": {"action": "navigate", "navigation_path": "/rain-el-segundo/report"},

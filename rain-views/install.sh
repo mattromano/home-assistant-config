@@ -4,6 +4,8 @@
 #   scp -r rain-views matt@192.168.4.98:~/
 #   ssh matt@192.168.4.98 'sh ~/rain-views/install.sh'
 set -e
+# GOES-18 lightning files are netCDF4/HDF5
+dpkg -s python3-h5py >/dev/null 2>&1 || sudo apt-get install -y python3-h5py
 OUT=/mnt/usb1/homeassistant/config/www/rain
 sudo mkdir -p "$OUT"
 sudo chown matt:matt "$OUT"
