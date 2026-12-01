@@ -1,6 +1,11 @@
+# LA County ALERT gauge 2531000 ("El Segundo Yard"), via the LA Rain server (github.com/pachterlab/larain).
+# Windows 15m-24h add up the individual 0.01" bucket tips from the county's 48h tip log
+# (/api/gauge?d=2, fetched live from the county with a 2-min cache). Timestamps are
+# America/Los_Angeles local time, so HA's time zone must be America/Los_Angeles.
+# Season comes from the 5-min summary (/api/gauges); the tip log has no season total.
 rest:
-  - resource: https://api.larain.info/api/gauges
-    scan_interval: 300
+  - resource: https://api.larain.info/api/gauge?id=2531000&d=2
+    scan_interval: 120
     timeout: 30
     sensor:
       - name: "Rain El Segundo 15m"
@@ -8,71 +13,85 @@ rest:
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: &avail "{{ value_json is defined and (value_json.gauges | selectattr('id','eq','2531000') | list | count) > 0 }}"
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['15m'] | float(0) }}"
+        availability: &tips_ok "{{ value_json is defined and value_json.rows is defined }}"
+        value_template: >
+          {% set cutoff = (now() - timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
       - name: "Rain El Segundo 30m"
         unique_id: la_rain_2531000_30m
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['30m'] | float(0) }}"
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
       - name: "Rain El Segundo 1h"
         unique_id: la_rain_2531000_1h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['1h'] | float(0) }}"
-      - name: "Rain El Segundo 3h"
-        unique_id: la_rain_2531000_3h
-        unit_of_measurement: "in"
-        device_class: precipitation
-        state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['3h'] | float(0) }}"
-      - name: "Rain El Segundo 6h"
-        unique_id: la_rain_2531000_6h
-        unit_of_measurement: "in"
-        device_class: precipitation
-        state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['6h'] | float(0) }}"
-      - name: "Rain El Segundo 12h"
-        unique_id: la_rain_2531000_12h
-        unit_of_measurement: "in"
-        device_class: precipitation
-        state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['12h'] | float(0) }}"
-      - name: "Rain El Segundo 24h"
-        unique_id: la_rain_2531000_24h
-        unit_of_measurement: "in"
-        device_class: precipitation
-        state_class: measurement
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['24h'] | float(0) }}"
-      - name: "Rain El Segundo Season"
-        unique_id: la_rain_2531000_season
-        unit_of_measurement: "in"
-        device_class: precipitation
-        state_class: total
-        availability: *avail
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['season'] | float(0) }}"
-
-  - resource: https://api.larain.info/api/gauge?id=2531000&d=3
-    scan_interval: 300
-    timeout: 30
-    sensor:
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
       - name: "Rain El Segundo 2h"
         unique_id: la_rain_2531000_2h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: "{{ value_json is defined and value_json.rows is defined }}"
+        availability: *tips_ok
         value_template: >
           {% set cutoff = (now() - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'ge', cutoff) | map(attribute='inc') | sum | round(2) }}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain El Segundo 3h"
+        unique_id: la_rain_2531000_3h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain El Segundo 6h"
+        unique_id: la_rain_2531000_6h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=6)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain El Segundo 12h"
+        unique_id: la_rain_2531000_12h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=12)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain El Segundo 24h"
+        unique_id: la_rain_2531000_24h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+
+  - resource: https://api.larain.info/api/gauges
+    scan_interval: 300
+    timeout: 30
+    sensor:
+      - name: "Rain El Segundo Season"
+        unique_id: la_rain_2531000_season
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: total
+        availability: "{{ value_json is defined and (value_json.gauges | selectattr('id','eq','2531000') | list | count) > 0 }}"
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['season'] | float(0) }}"
 
 template:
   - sensor:
