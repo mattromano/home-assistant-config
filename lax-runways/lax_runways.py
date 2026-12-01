@@ -12,7 +12,7 @@ Runway geometry: OurAirports thresholds for KLAX.
   7R/25L  7R (33.933659, -118.419074)  25L (33.937371, -118.382700)  11,095 ft
 Stdlib only (Python 3.9+).
 """
-import datetime as dt, http.server, json, math, os, shutil, socketserver, sys, threading, time, traceback, urllib.error, urllib.request
+import datetime as dt, http.server, json, math, os, shutil, socketserver, sys, threading, time, traceback, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 OUT_DIR = os.environ.get("LAX_OUT_DIR", "/mnt/usb1/homeassistant/config/www/lax")
@@ -24,6 +24,9 @@ UA = "lax-runway-tracker/0.1"
 POLL_S = 8            # adsb.lol rate-limits short bursts (429, retry-after 2 s)
 FEED = "https://api.adsb.lol/v2/lat/33.937/lon/-118.40/dist/9"      # 9 nm around the south complex
 ADSBDB = "https://api.adsbdb.com/v0"
+AIRLABS = "https://airlabs.co/api/v9/schedules"
+AIRLABS_KEY = os.environ.get("AIRLABS_KEY", "").strip()      # set by /etc/lax-runways.env (set-airlabs-key.ps1)
+AIRLABS_DAILY_CAP = int(os.environ.get("AIRLABS_DAILY_CAP", "30"))   # free plan is about 1,000 requests a month
 
 LAT0, LON0 = 33.9370, -118.4010
 def xy(lat, lon):  # metres east/north of LAT0/LON0
@@ -143,6 +146,72 @@ def lookup_airline(cache, icao):
         return {k: r.get(k) for k in ("name", "icao", "iata", "country", "callsign")} if isinstance(r, dict) else None
     return cache.get("airline", icao, f, 30 * 86400)
 
+# ---------------- LAX schedule boards (AirLabs) ----------------
+# Free crowd-sourced route data is mostly stale for LAX, so with a key the tracker pulls LAX's departure and
+# arrival boards (up to 10 h ahead, 50 rows per request on the free plan) and matches planes by flight number.
+AIRPORTS = {}
+try: AIRPORTS = json.load(open(os.path.join(HERE, "airports.json"), encoding="utf-8"))
+except Exception: pass
+
+class Boards:
+    PAGES = 8                                   # 8 x 50 rows per board fetch
+    def __init__(self):
+        self.path = os.path.join(STATE_DIR, "boards.json")
+        try: self.d = json.load(open(self.path))
+        except Exception: self.d = {}
+        self.d.setdefault("dep", {"at": 0, "rows": []}); self.d.setdefault("arr", {"at": 0, "rows": []})
+        self.d.setdefault("budget", {"day": "", "used": 0})
+        self.lock = threading.Lock(); self.error = None
+
+    def spend(self):
+        b = self.d["budget"]; today = dt.datetime.now(TZ).date().isoformat()
+        if b["day"] != today: b["day"], b["used"] = today, 0
+        if b["used"] >= AIRLABS_DAILY_CAP: return False
+        b["used"] += 1; return True
+
+    def fetch(self, side):
+        rows, offset = [], 0
+        for _ in range(self.PAGES):
+            if not self.spend(): self.error = "daily AirLabs budget used"; break
+            q = f"{AIRLABS}?api_key={urllib.parse.quote(AIRLABS_KEY)}&{side}_iata=LAX&_limit=50&_offset={offset}"
+            j = get_json(q, timeout=30)
+            if "error" in j: self.error = str(j["error"].get("message", j["error"]))[:160]; break
+            page = j.get("response") or []
+            rows += [{k: r.get(k) for k in ("flight_iata", "cs_flight_iata", "airline_iata", "flight_number", "dep_iata",
+                                            "arr_iata", "dep_time", "arr_time", "status")} for r in page]
+            offset += len(page)
+            if not page or not (j.get("request") or {}).get("has_more", len(page) == 50): break
+        if rows:
+            with self.lock: self.d[side] = {"at": time.time(), "rows": rows}; self.error = None
+            write_atomic(self.path, json.dumps(self.d))
+            log(f"AirLabs {side} board: {len(rows)} rows")
+
+    def refresh(self):
+        """Departures every 3 h; arrivals every 6 h (they only matter for 7L/7R landings and go-arounds)."""
+        if not AIRLABS_KEY: return
+        try:
+            if time.time() - self.d["dep"]["at"] > 3 * 3600: self.fetch("dep")
+            if time.time() - self.d["arr"]["at"] > 6 * 3600: self.fetch("arr")
+        except Exception as e:
+            self.error = str(e)[:160]; log("AirLabs failed:", e)
+        write_atomic(self.path, json.dumps(self.d))
+
+    def find(self, kind, numbers):
+        """Row for one of these IATA flight numbers (e.g. 'UA224', 'OO5600'), closest to now."""
+        side = "dep" if kind == "takeoff" else "arr"; tcol = "dep_time" if side == "dep" else "arr_time"
+        want = {n.upper() for n in numbers if n}
+        with self.lock: rows = list(self.d[side]["rows"])
+        hits = [r for r in rows if (r.get("flight_iata") or "").upper() in want or (r.get("cs_flight_iata") or "").upper() in want]
+        if not hits: return None
+        now = dt.datetime.now(TZ).replace(tzinfo=None)
+        def gap(r):
+            try: return abs((dt.datetime.fromisoformat(r[tcol]) - now).total_seconds())
+            except Exception: return 9e9
+        best = min(hits, key=gap)
+        return best if gap(best) < 4 * 3600 else None
+
+BOARDS = None
+
 # ---------------- classification ----------------
 def classify(a):
     """Return (runway name, kind, metres beyond the runway ends) for a plane using a south runway now, else None.
@@ -224,6 +293,7 @@ class Tracker:
         # route sanity: LAX must be on the leg we're watching
         m["route"] = None; m["routeNote"] = None
         if not route: m["routeNote"] = "route not published"
+        airline = m["airline"]
         if route:
             o, d = route.get("origin") or {}, route.get("destination") or {}
             if m["kind"] == "takeoff":   # go-arounds are arrivals, so they use the origin like landings
@@ -234,10 +304,25 @@ class Tracker:
                 if d.get("iata_code") == "LAX": m["route"] = {"other": o}
                 elif o.get("iata_code") == "LAX": m["routeNote"] = "previous stop not published"
                 else: m["routeNote"] = "route not published"
-            oth = (m["route"] or {}).get("other") or {}
-            if oth.get("latitude") is not None:
-                m["miles"] = round(gc_miles(33.9425, -118.4081, oth["latitude"], oth["longitude"]))
             m["flightIata"] = route.get("iata")
+        # LAX's own schedule board (AirLabs), matched by flight number: operator number from the callsign,
+        # adsbdb's IATA number, and the airline's IATA code + digits
+        if BOARDS and AIRLABS_KEY:
+            digits = "".join(ch for ch in cs[3:] if ch.isdigit()) if len(cs) > 3 and cs[:3].isalpha() else ""
+            nums = [m.get("flightIata")]
+            if airline and airline.get("iata") and digits: nums.append(airline["iata"] + digits.lstrip("0"))
+            row = BOARDS.find("takeoff" if m["kind"] == "takeoff" else "arrival", nums)
+            if row:
+                code = row.get("arr_iata") if m["kind"] == "takeoff" else row.get("dep_iata")
+                ap = AIRPORTS.get(code) or ({"iata_code": code} if code else None)
+                if ap:
+                    m["route"] = {"other": ap}; m["routeNote"] = None; m["routeSource"] = "LAX schedule (AirLabs)"
+                    m["scheduled"] = row.get("dep_time" if m["kind"] == "takeoff" else "arr_time")
+                    if not m.get("flightIata"): m["flightIata"] = row.get("flight_iata")
+                    if row.get("cs_flight_iata"): m["codeshare"] = row["cs_flight_iata"]
+        oth = (m["route"] or {}).get("other") or {}
+        if oth.get("latitude") is not None:
+            m["miles"] = round(gc_miles(33.9425, -118.4081, oth["latitude"], oth["longitude"]))
         m["seenBefore"] = self.seen.get(m["hex"], 0)
 
     def go_around(self, m, snap):
@@ -323,7 +408,8 @@ class Tracker:
                 "live": [clean(m) for m in live], "recent": [clean(m) for m in recent[:60]],
                 "today": {"total": len(todays), "byRunway": counts, "byAirline": sorted(airlines.items(), key=lambda kv: -kv[1])[:12],
                           "heavies": sum(1 for m in todays if m.get("heavy")), "goArounds": sum(1 for m in todays if m["kind"] == "goaround")},
-                "flow": flow, "status": self.status}
+                "flow": flow, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "none") +
+                                              (f" ({BOARDS.error})" if BOARDS and BOARDS.error else ""))}
 
 # ---------------- web ----------------
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -341,7 +427,11 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     shutil.copyfile(os.path.join(HERE, "index.html"), os.path.join(OUT_DIR, "index.html"))
     threading.Thread(target=serve, daemon=True).start()
-    t = Tracker(); last_save = 0
+    global BOARDS
+    t = Tracker(); last_save = 0; BOARDS = Boards()
+    def board_loop():
+        while True: BOARDS.refresh(); time.sleep(300)
+    threading.Thread(target=board_loop, daemon=True).start()
     while True:
         t0 = time.time()
         try:

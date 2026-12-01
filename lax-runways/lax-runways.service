@@ -10,6 +10,8 @@ ExecStart=/usr/bin/python3 /home/matt/lax-runways/lax_runways.py
 Environment=LAX_OUT_DIR=/mnt/usb1/homeassistant/config/www/lax
 Environment=LAX_STATE_DIR=/mnt/usb1/lax-runways
 Environment=LAX_PORT=8771
+# AIRLABS_KEY=... for LAX schedule routes (written by set-airlabs-key.ps1; optional)
+EnvironmentFile=-/etc/lax-runways.env
 Restart=always
 RestartSec=30
 

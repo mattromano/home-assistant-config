@@ -153,7 +153,8 @@ function liveCard(m, main) {
     : `aborted its landing${(m.goAround || {}).alt != null ? ` at ${Number(m.goAround.alt).toLocaleString()} ft` : ""} and is climbing away`));
   col.appendChild(st);
   const city = cityOf(m), r = h("div", "route");
-  if (city) { r.append(m.kind === "takeoff" ? "to " : "from ", h("span", "city", city)); if (m.miles) r.append(h("span", "note", ` · ${m.miles.toLocaleString()} mi`)); }
+  if (city) { r.append(m.kind === "takeoff" ? "to " : "from ", h("span", "city", city)); if (m.miles) r.append(h("span", "note", ` · ${m.miles.toLocaleString()} mi`));
+    if (m.scheduled) r.append(h("span", "note", ` · scheduled ${ft(new Date(m.scheduled.replace(" ", "T")))}`)); }
   else r.appendChild(h("span", "note", m.routeNote || "looking up route…"));
   col.appendChild(r);
   const facts = h("div", "facts");
@@ -173,6 +174,7 @@ function liveCard(m, main) {
   if ("airline" in m && !m.airline) chip("Private / charter");
   const oth = (m.route || {}).other; if (oth && oth.country_iso_name && oth.country_iso_name !== "US") chip(`International · ${oth.country_name}`, true);
   if (m.miles > 2500) chip("Long haul");
+  if (m.codeshare) chip(`Also sold as ${m.codeshare.replace(/^([A-Z0-9]{2})(\d)/, "$1 $2")}`);
   if ("airline" in m) chip(m.seenBefore ? `Seen ${m.seenBefore} time${m.seenBefore > 1 ? "s" : ""} before` : "First time seen here", !m.seenBefore);
   col.appendChild(chips);
   if (m.callsign) { const more = h("div", "more"); const a = h("a", "", "Track on FlightAware"); a.href = `https://flightaware.com/live/flight/${encodeURIComponent(m.callsign)}`; a.target = "_blank"; a.rel = "noopener"; more.appendChild(a); col.appendChild(more); }
@@ -221,7 +223,7 @@ function render(S) {
   S.today.byAirline.forEach(([name, n]) => { const b = h("div", "bar"), lab = h("div", "lab"), tr = h("div", "track"), fi = h("div", "fill");
     fi.style.width = (100 * n / mx) + "%"; tr.appendChild(fi); lab.append(h("span", "", name), tr); b.append(lab, h("span", "n", String(n))); al.appendChild(b); });
   const fd = S.status.feed || {};
-  $("#foot").textContent = `Updated ${ft(P(S.generated))} · ${fd.error ? "feed problem: " + fd.error : (fd.aircraft != null ? fd.aircraft + " aircraft within 9 nm" : "")} · Aircraft data adsbdb.com, logos pics.avs.io, photos airport-data.com.`;
+  $("#foot").textContent = `Updated ${ft(P(S.generated))} · ${fd.error ? "feed problem: " + fd.error : (fd.aircraft != null ? fd.aircraft + " aircraft within 9 nm" : "")} · Routes: ${S.status.routes || "none"} · aircraft adsbdb.com · logos pics.avs.io · photos airport-data.com.`;
 }
 
 async function load() {

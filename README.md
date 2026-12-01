@@ -69,8 +69,13 @@ around LAX and shows/logs **takeoffs from 25L/25R**, **landings on 7L/7R** (east
 **go-arounds** on either (an approach that climbs away before touching down). Landings on 25 and takeoffs from 7 are
 followed internally only to catch go-arounds. Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
 centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L).
-- Enrichment (cached): adsbdb.com for airline, aircraft (type, registration, owner, photo) and route. Free route data
-  is often a stale leg, so a route is shown only when it includes LAX; otherwise "route not published".
+- Enrichment (cached): adsbdb.com for airline and aircraft (type, registration, owner, photo).
+- Routes: free crowd-sourced route data (adsbdb, adsb.lol / VRS) is almost always a stale leg for LAX (0 of 9 matched
+  on 2026-12-01), so with an **AirLabs** key the tracker pulls LAX's own departure board every 3 h and arrival board
+  every 6 h (`/schedules`, 50 rows per request on the free plan, capped at 30 requests a day) and matches planes by
+  flight number, including operator/codeshare numbers. `airports.json` (from OurAirports) turns codes into cities.
+  Set the key with `lax-runways\set-airlabs-key.ps1`; it lives only in `/etc/lax-runways.env` on the Pi (root, 600).
+  Without a key, a route is shown only when adsbdb's includes LAX; otherwise "route not published".
 - Logos: pics.avs.io by IATA code. Photos: airport-data.com links from adsbdb.
 - Output: `www/lax/index.html` + `state.json` (HA's **LAX** sidebar dashboard, `/lax-runways`), and port 8771 for the
   Echo Shows' live card. Movement log and lookup cache live on the USB drive in `/mnt/usb1/lax-runways`.
