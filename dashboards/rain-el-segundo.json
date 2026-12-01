@@ -1,0 +1,81 @@
+{
+  "title": "Rain",
+  "views": [
+    {
+      "title": "El Segundo rain",
+      "path": "el-segundo",
+      "type": "masonry",
+      "cards": [
+        {
+          "type": "entities",
+          "title": "El Segundo Yard rain gauge (LA County 2531000)",
+          "state_color": false,
+          "entities": [
+            {
+              "entity": "sensor.rain_el_segundo_15m",
+              "name": "15m"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_30m",
+              "name": "30m"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_1h",
+              "name": "1h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_2h",
+              "name": "2h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_3h",
+              "name": "3h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_6h",
+              "name": "6h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_12h",
+              "name": "12h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_24h",
+              "name": "24h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_season",
+              "name": "Season"
+            },
+            {
+              "type": "divider"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_rate_15m",
+              "name": "Rate (15m)"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_rate_30m",
+              "name": "Rate (30m)"
+            }
+          ]
+        },
+        {
+          "type": "history-graph",
+          "title": "Rain, 1h and 24h totals",
+          "hours_to_show": 48,
+          "entities": [
+            {
+              "entity": "sensor.rain_el_segundo_1h",
+              "name": "1h"
+            },
+            {
+              "entity": "sensor.rain_el_segundo_24h",
+              "name": "24h"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

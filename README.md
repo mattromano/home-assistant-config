@@ -11,6 +11,9 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
     the [LA Rain](https://github.com/pachterlab/larain) API. Gives 15m/30m/1h/2h/3h/6h/12h/24h/season totals
     and 15m/30m in/h rates. The 2h sensor sums bucket tips from the last 2 hours, so it relies on HA's
     time zone being America/Los_Angeles.
+- `dashboards/rain-el-segundo.json`: a copy of the **Rain** sidebar dashboard (`/rain-el-segundo`). It has an entities card
+  with the 9 window totals and 2 rates, plus a 48h history graph of the 1h and 24h totals. The live copy is in `.storage`.
+  To restore it, paste the JSON into the dashboard's raw configuration editor.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
 ## Not committed
