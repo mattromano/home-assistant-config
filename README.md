@@ -7,7 +7,7 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
 ## What's here
 - `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `blueprints/`
 - `packages/`: loaded by `homeassistant: packages: !include_dir_named packages`
-  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour / 12 hours / 24 hours / 3 days), and
+  - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour to 90 days), and
     `input_select.rain_cumulative_mode` (From chart start / Season total), set by the buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
   - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
     the [LA Rain](https://github.com/pachterlab/larain) API. The 15m-24h windows add up the 0.01" bucket tips
@@ -17,17 +17,23 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
     Tip timestamps are Pacific local time, so HA's time zone must be America/Los_Angeles.
     Changes reload with `rest.reload` and `template.reload`, no restart needed.
 - `dashboards/rain-el-segundo.json`: a copy of the **Rain** sidebar dashboard (`/rain-el-segundo`, sections view). It has the
-  current totals and rates, a 7-day rain-per-day chart, range buttons (1h / 12h / 24h / 3 days), and a cumulative
+  current totals and rates, a 7-day rain-per-day chart, range buttons (1h to 90 days), and a cumulative
   mode toggle (from chart start / season total). Each range shows a cumulative line and 15m-rate bars. The live copy is in `.storage`.
   To restore it, paste the JSON into the dashboard's raw configuration editor.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
 ## Rain history backfill
-On 2026-12-01 HA's statistics for all 11 rain sensors were backfilled 7 days (2026-11-24 12:00 to
-2026-12-01 12:00 PST) from the county's own tip log, using `tools/rain_backfill_build.py`. These are hourly
-long-term statistics (mean/min/max, and state/sum for Season), not 5-minute state history. The Rain dashboard's
-statistics-graph cards show them. All 11 rain sensors are set to 2 decimals through the entity registry
-(display precision), not in the YAML.
+HA's statistics for all 11 rain sensors are backfilled from 2026-09-01 to 2026-12-01 12:00 PST (when HA's own
+recording took over), built from the county's bucket-tip log by `tools/rain_backfill_build.py`. These are hourly
+long-term statistics (mean/min/max for windows and rates; state/sum for Season), not 5-minute state history.
+Season is rain since Oct 1 (the county's water year), so it resets on Oct 1; its `sum` runs continuously
+on HA's own baseline. The county page keeps about 500 days of tips if a longer backfill is ever wanted.
+All 11 rain sensors are set to 2 decimals through the entity registry (display precision), not in the YAML.
+
+## Rain dashboard
+`tools/rain_dashboard_build.py` generates `dashboards/rain-el-segundo.json` and the websocket commands that save it.
+Ranges: 1h / 12h / 24h / 3d / 7d / 30d / 90d. Cumulative is from chart start (statistics `sum`) or the season total.
+The rate bars are 5-min or hourly averages up to 7 days, and the daily peak 15m rate for 30 and 90 days.
 
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party

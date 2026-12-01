@@ -280,7 +280,7 @@
                   ],
                   "card": {
                     "type": "button",
-                    "name": "3 days",
+                    "name": "3d",
                     "show_state": false,
                     "icon_height": "24px",
                     "icon": "mdi:radiobox-marked",
@@ -307,7 +307,7 @@
                   ],
                   "card": {
                     "type": "button",
-                    "name": "3 days",
+                    "name": "3d",
                     "show_state": false,
                     "icon_height": "24px",
                     "icon": "mdi:radiobox-blank",
@@ -319,6 +319,168 @@
                       },
                       "data": {
                         "option": "3 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state": "7 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "7d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-marked",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "7 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state_not": "7 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "7d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-blank",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "7 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state": "30 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "30d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-marked",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "30 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state_not": "30 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "30d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-blank",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "30 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state": "90 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "90d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-marked",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "90 days"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "conditional",
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_select.rain_range",
+                      "state_not": "90 days"
+                    }
+                  ],
+                  "card": {
+                    "type": "button",
+                    "name": "90d",
+                    "show_state": false,
+                    "icon_height": "24px",
+                    "icon": "mdi:radiobox-blank",
+                    "tap_action": {
+                      "action": "perform-action",
+                      "perform_action": "input_select.select_option",
+                      "target": {
+                        "entity_id": "input_select.rain_range"
+                      },
+                      "data": {
+                        "option": "90 days"
                       }
                     }
                   }
@@ -497,7 +659,7 @@
                       "chart_type": "line",
                       "period": "5minute",
                       "days_to_show": 0.001,
-                      "title": "Cumulative rain, last 1h (season total)",
+                      "title": "Cumulative rain, last 1h (season total, resets Oct 1)",
                       "stat_types": [
                         "state"
                       ],
@@ -586,7 +748,7 @@
                       "chart_type": "line",
                       "period": "hour",
                       "days_to_show": 0.45834,
-                      "title": "Cumulative rain, last 12h (season total)",
+                      "title": "Cumulative rain, last 12h (season total, resets Oct 1)",
                       "stat_types": [
                         "state"
                       ],
@@ -675,7 +837,7 @@
                       "chart_type": "line",
                       "period": "hour",
                       "days_to_show": 0.958334,
-                      "title": "Cumulative rain, last 24h (season total)",
+                      "title": "Cumulative rain, last 24h (season total, resets Oct 1)",
                       "stat_types": [
                         "state"
                       ],
@@ -764,7 +926,7 @@
                       "chart_type": "line",
                       "period": "hour",
                       "days_to_show": 2.958334,
-                      "title": "Cumulative rain, last 3 days (season total)",
+                      "title": "Cumulative rain, last 3 days (season total, resets Oct 1)",
                       "stat_types": [
                         "state"
                       ],
@@ -785,6 +947,273 @@
                     "title": "15m rain rate, last 3 days (hourly avg)",
                     "stat_types": [
                       "mean"
+                    ],
+                    "hide_legend": true,
+                    "entities": [
+                      {
+                        "entity": "sensor.rain_el_segundo_rate_15m",
+                        "name": "15m rate"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "conditional",
+              "grid_options": {
+                "columns": "full"
+              },
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity": "input_select.rain_range",
+                  "state": "7 days"
+                }
+              ],
+              "card": {
+                "type": "vertical-stack",
+                "cards": [
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 6.958334,
+                      "title": "Cumulative rain, last 7 days",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "hour",
+                      "days_to_show": 6.958334,
+                      "title": "Cumulative rain, last 7 days (season total, resets Oct 1)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "statistics-graph",
+                    "chart_type": "bar",
+                    "period": "hour",
+                    "days_to_show": 6.958334,
+                    "title": "15m rain rate, last 7 days (hourly avg)",
+                    "stat_types": [
+                      "mean"
+                    ],
+                    "hide_legend": true,
+                    "entities": [
+                      {
+                        "entity": "sensor.rain_el_segundo_rate_15m",
+                        "name": "15m rate"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "conditional",
+              "grid_options": {
+                "columns": "full"
+              },
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity": "input_select.rain_range",
+                  "state": "30 days"
+                }
+              ],
+              "card": {
+                "type": "vertical-stack",
+                "cards": [
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "day",
+                      "days_to_show": 29.958334,
+                      "title": "Cumulative rain, last 30 days",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "day",
+                      "days_to_show": 29.958334,
+                      "title": "Cumulative rain, last 30 days (season total, resets Oct 1)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "statistics-graph",
+                    "chart_type": "bar",
+                    "period": "day",
+                    "days_to_show": 29.958334,
+                    "title": "Peak 15m rain rate per day, last 30 days",
+                    "stat_types": [
+                      "max"
+                    ],
+                    "hide_legend": true,
+                    "entities": [
+                      {
+                        "entity": "sensor.rain_el_segundo_rate_15m",
+                        "name": "15m rate"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "conditional",
+              "grid_options": {
+                "columns": "full"
+              },
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity": "input_select.rain_range",
+                  "state": "90 days"
+                }
+              ],
+              "card": {
+                "type": "vertical-stack",
+                "cards": [
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "From chart start"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "day",
+                      "days_to_show": 89.958334,
+                      "title": "Cumulative rain, last 90 days",
+                      "stat_types": [
+                        "sum"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "conditional",
+                    "conditions": [
+                      {
+                        "condition": "state",
+                        "entity": "input_select.rain_cumulative_mode",
+                        "state": "Season total"
+                      }
+                    ],
+                    "card": {
+                      "type": "statistics-graph",
+                      "chart_type": "line",
+                      "period": "day",
+                      "days_to_show": 89.958334,
+                      "title": "Cumulative rain, last 90 days (season total, resets Oct 1)",
+                      "stat_types": [
+                        "state"
+                      ],
+                      "hide_legend": true,
+                      "entities": [
+                        {
+                          "entity": "sensor.rain_el_segundo_season",
+                          "name": "Rain"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "statistics-graph",
+                    "chart_type": "bar",
+                    "period": "day",
+                    "days_to_show": 89.958334,
+                    "title": "Peak 15m rain rate per day, last 90 days",
+                    "stat_types": [
+                      "max"
                     ],
                     "hide_legend": true,
                     "entities": [

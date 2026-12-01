@@ -8,6 +8,9 @@ input_select:
       - "12 hours"
       - "24 hours"
       - "3 days"
+      - "7 days"
+      - "30 days"
+      - "90 days"
     initial: "24 hours"
   # Cumulative chart: rain since the left edge of the chart, or the season total.
   rain_cumulative_mode:
