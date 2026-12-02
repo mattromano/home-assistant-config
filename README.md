@@ -46,6 +46,9 @@ name "Castaic Junction", 0.04 in per tip, has a season normal). Both season sens
 `input_select.rain_gauge`; the report page has its own gauge switch (`?gauge=<id>`, remembered per browser).
 Both have 90-day HA statistics backfills (Stevenson Ranch's: `tools/rain_backfill_build.py <dir> 2026-12-01T15:00 8.98`)
 and a Blitzortung entry (25 mi): `sensor.el_segundo_yard_lightning_*`, `sensor.stevenson_ranch_lightning_*`.
+5-minute (short-term) statistics were backfilled for the last 10 days with `tools/rain_shortterm_backfill.py`, run
+on the Pi with HA stopped (HA's import API only takes hourly rows). DB backup from that run:
+`/mnt/usb1/homeassistant/config/backups/db-20261201-163434`.
 
 ## Rain views service (`rain-views/`)
 A small Python service on the 8gigapi (`rain-views.service`, user `matt`, stdlib only) keeps the gauge's tip log
