@@ -519,6 +519,18 @@
           ]
         }
       ]
+    },
+    {
+      "title": "History",
+      "path": "history",
+      "type": "panel",
+      "icon": "mdi:chart-timeline-variant",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/network/index.html?v=1"
+        }
+      ]
     }
   ]
 }

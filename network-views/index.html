@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network history</title>
+<style>
+/* Network history page, written by the network-views service (data.json beside it).
+   Shown on the Network dashboard's History tab. Colours: Okabe-Ito (colour-blind safe). */
+:root {
+  --bg: #fafafa; --surface: #ffffff; --surface-2: #f2f2f2; --ink: #141414; --ink-2: #4a4a4a; --muted: #757575;
+  --grid: #e8e8e8; --down: #0072B2; --up: #E69F00;
+  --h0: #eef3f8; --h1: #c6dbef; --h2: #9ecae1; --h3: #6baed6; --h4: #3182bd; --h5: #08519c;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --body: Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --ink: #eeeeee; --ink-2: #bdbdbd; --muted: #8a8a8a;
+  --grid: #2a2a2a; --down: #3a9ad9; --up: #E69F00;
+  --h0: #1d2730; --h1: #0f3a5f; --h2: #1a5a8f; --h3: #2f7fc1; --h4: #5aa6e0; --h5: #a8d1f3; color-scheme: dark } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 14px; line-height: 1.45; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 12px 16px 24px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tile, .panel { background: var(--surface); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.tile .k { font-size: 12.5px; color: var(--muted); }
+.tile .v { font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.tile .s { font-size: 12.5px; color: var(--ink-2); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+.panel { margin-bottom: 12px; }
+.grid2 .panel { margin-bottom: 0; }
+h2 { font-size: 16px; font-weight: 500; margin: 0 0 2px; }
+.sub { color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+svg .name { fill: var(--ink); font-family: var(--body); font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.foot { color: var(--muted); font-size: 12px; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tiles" id="tiles"></div>
+  <div class="panel"><h2>Data per day</h2><div class="sub" id="daysSub">Whole network, download and upload</div>
+    <div id="days"></div><div class="legend"><span><i style="background:var(--down)"></i>Download</span><span><i style="background:var(--up)"></i>Upload</span></div></div>
+  <div class="panel"><h2>Who used it, per day</h2><div class="sub">Last 60 days, the 7 biggest devices and everything else</div>
+    <div id="stack"></div><div class="legend" id="stackLegend"></div></div>
+  <div class="grid2">
+    <div class="panel"><h2>Top devices</h2><div class="sub">Last 30 days, download and upload</div><div id="top"></div></div>
+    <div class="panel"><h2>Busy hours</h2><div class="sub" id="heatSub">Average data per hour, by day of week</div><div id="heat"></div></div>
+  </div>
+  <div class="panel"><h2>Speed tests</h2><div class="sub">eero's automatic tests, Gbit/s</div><div id="speed"></div>
+    <div class="legend"><span><i style="background:var(--down)"></i>Download</span><span><i style="background:var(--up)"></i>Upload</span></div></div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+const SERIES = ["#0072B2", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#D55E00", "#CC79A7", "#999999"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const gb = b => b / 1e9;
+const fmtGB = b => { const g = gb(b); return g >= 1000 ? (g / 1000).toFixed(2) + " TB" : g >= 10 ? g.toFixed(0) + " GB" : g.toFixed(1) + " GB"; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const md = d => { const [y, m, dd] = d.split("-"); return +m + "/" + +dd; };
+
+function svg(w, h, body) { return `<svg viewBox="0 0 ${w} ${h}" role="img">${body}</svg>`; }
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function yAxis(W, L, T, H, max, unit) {
+  let s = "";
+  for (let i = 0; i <= 4; i++) {
+    const y = T + H - H * i / 4, v = max * i / 4;
+    s += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${+v.toFixed(2)}${i === 4 ? " " + unit : ""}</text>`;
+  }
+  return s;
+}
+function xLabels(n, L, w, labelOf, T, every) {
+  let s = "";
+  for (let i = 0; i < n; i++) if (i % every === 0) s += `<text x="${L + w * (i + .5)}" y="${T}" text-anchor="middle">${labelOf(i)}</text>`;
+  return s;
+}
+
+function tiles(d) {
+  const last30 = d.days.slice(-30), sum = k => last30.reduce((a, x) => a + x[k], 0);
+  let best = null;
+  d.heat.forEach((row, wd) => row.forEach((v, h) => { if (v != null && (!best || v > best.v)) best = {v, wd, h}; }));
+  const hr = h => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
+  const top = d.top30[0], sp = d.speed[d.speed.length - 1];
+  const t = [
+    ["Last 30 days", fmtGB(sum("down")) + " ↓", fmtGB(sum("up")) + " up"],
+    ["Busiest time", best ? DAYS[best.wd] + " " + hr(best.h) : "–", best ? fmtGB(best.v) + " per hour on average" : ""],
+    ["Top device, 30 days", top ? esc(top.name) : "–", top ? fmtGB(top.down + top.up) : ""],
+    ["Last speed test", sp ? (sp.down / 1000).toFixed(2) + " / " + (sp.up / 1000).toFixed(2) : "–", sp ? "Gbit/s down / up, " + new Date(sp.t).toLocaleDateString() : ""],
+  ];
+  $("tiles").innerHTML = t.map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+}
+
+function dayBars(d) {
+  const days = d.days, W = 1000, H = 220, L = 52, T = 8, B = 22, ph = H - T - B;
+  const max = niceMax(Math.max(...days.map(x => gb(x.down + x.up)), 0.1)), w = (W - L) / days.length;
+  let s = yAxis(W, L, T, ph, max, "GB");
+  days.forEach((x, i) => {
+    const hd = ph * gb(x.down) / max, hu = ph * gb(x.up) / max, X = L + i * w + w * .12, bw = w * .76;
+    s += `<g><title>${x.d}: ${fmtGB(x.down)} down, ${fmtGB(x.up)} up</title>` +
+         `<rect x="${X}" y="${T + ph - hd}" width="${bw}" height="${hd}" fill="var(--down)"/>` +
+         `<rect x="${X}" y="${T + ph - hd - hu}" width="${bw}" height="${hu}" fill="var(--up)"/></g>`;
+  });
+  s += xLabels(days.length, L, w, i => md(days[i].d), H - 6, Math.max(1, Math.ceil(days.length / 12)));
+  $("days").innerHTML = svg(W, H, s);
+  $("daysSub").textContent = `Whole network since ${d.since}, download and upload`;
+}
+
+function stack(d) {
+  const days = d.stack.days, names = d.stack.series, W = 1000, H = 240, L = 52, T = 8, B = 22, ph = H - T - B;
+  const max = niceMax(Math.max(...days.map(x => gb(x.v.reduce((a, b) => a + b, 0))), 0.1)), w = (W - L) / Math.max(days.length, 1);
+  let s = yAxis(W, L, T, ph, max, "GB");
+  days.forEach((x, i) => {
+    let y = T + ph;
+    const parts = x.v.map((v, k) => `${names[k]}: ${fmtGB(v)}`).join("\n");
+    s += `<g><title>${x.d}\n${esc(parts)}</title>`;
+    x.v.forEach((v, k) => { const h = ph * gb(v) / max; y -= h; s += `<rect x="${L + i * w + w * .12}" y="${y}" width="${w * .76}" height="${h}" fill="${SERIES[k]}"/>`; });
+    s += "</g>";
+  });
+  s += xLabels(days.length, L, w, i => md(days[i].d), H - 6, Math.max(1, Math.ceil(days.length / 12)));
+  $("stack").innerHTML = svg(W, H, s);
+  $("stackLegend").innerHTML = names.map((n, k) => `<span><i style="background:${SERIES[k]}"></i>${esc(n)}</span>`).join("");
+}
+
+function topDevices(d) {
+  const rows = d.top30, W = 500, row = 26, L = 150, H = rows.length * row + 18;
+  const max = niceMax(Math.max(...rows.map(r => gb(r.down + r.up)), 0.1));
+  let s = "";
+  rows.forEach((r, i) => {
+    const y = i * row, wd = (W - L - 70) * gb(r.down) / max, wu = (W - L - 70) * gb(r.up) / max;
+    s += `<g><title>${esc(r.name)}: ${fmtGB(r.down)} down, ${fmtGB(r.up)} up</title>` +
+         `<text class="name" x="${L - 8}" y="${y + 16}" text-anchor="end">${esc(r.name.length > 22 ? r.name.slice(0, 21) + "…" : r.name)}</text>` +
+         `<rect x="${L}" y="${y + 5}" width="${wd}" height="15" fill="var(--down)" rx="2"/>` +
+         `<rect x="${L + wd}" y="${y + 5}" width="${wu}" height="15" fill="var(--up)" rx="2"/>` +
+         `<text x="${L + wd + wu + 6}" y="${y + 16}">${fmtGB(r.down + r.up)}</text></g>`;
+  });
+  $("top").innerHTML = svg(W, H, s);
+}
+
+function heat(d) {
+  const W = 500, L = 34, T = 4, cw = (W - L) / 24, ch = 22, H = T + 7 * ch + 20;
+  const vals = d.heat.flat().filter(v => v != null), max = Math.max(...vals, 1);
+  const hr = h => (h % 12 || 12) + (h < 12 ? "a" : "p");
+  let s = "";
+  d.heat.forEach((row, wd) => {
+    s += `<text x="${L - 6}" y="${T + wd * ch + 15}" text-anchor="end">${DAYS[wd]}</text>`;
+    row.forEach((v, h) => {
+      const lvl = v == null ? 0 : Math.min(5, Math.ceil(5 * v / max));
+      s += `<rect x="${L + h * cw + 1}" y="${T + wd * ch + 1}" width="${cw - 2}" height="${ch - 2}" rx="3" fill="var(--h${lvl})"><title>${DAYS[wd]} ${hr(h)}: ${v == null ? "no data" : fmtGB(v) + " per hour"}</title></rect>`;
+    });
+  });
+  for (let h = 0; h < 24; h += 3) s += `<text x="${L + (h + .5) * cw}" y="${H - 4}" text-anchor="middle">${hr(h)}</text>`;
+  $("heat").innerHTML = svg(W, H, s);
+  $("heatSub").textContent = "Average data per hour, by day of week (" + (matchMedia("(prefers-color-scheme: dark)").matches ? "brighter" : "darker") + " = busier)";
+}
+
+function speed(d) {
+  const pts = d.speed, W = 1000, H = 200, L = 52, T = 8, B = 22, ph = H - T - B;
+  if (!pts.length) { $("speed").textContent = "No speed tests yet."; return; }
+  const t0 = new Date(pts[0].t).getTime(), t1 = Math.max(new Date(pts[pts.length - 1].t).getTime(), t0 + 864e5);
+  const max = niceMax(Math.max(...pts.map(p => Math.max(p.down, p.up))) / 1000);
+  const X = t => L + (W - L - 10) * (new Date(t).getTime() - t0) / (t1 - t0), Y = v => T + ph - ph * (v / 1000) / max;
+  let s = yAxis(W, L, T, ph, max, "Gbit/s");
+  for (const [k, c] of [["down", "var(--down)"], ["up", "var(--up)"]]) {
+    s += `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map(p => X(p.t) + "," + Y(p[k])).join(" ")}"/>`;
+    s += pts.map(p => `<circle cx="${X(p.t)}" cy="${Y(p[k])}" r="3.5" fill="${c}"><title>${new Date(p.t).toLocaleString()}: ${(p.down / 1000).toFixed(2)} down, ${(p.up / 1000).toFixed(2)} up Gbit/s</title></circle>`).join("");
+  }
+  const n = 8;
+  for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, dd = new Date(t); s += `<text x="${L + (W - L - 10) * i / n}" y="${H - 6}" text-anchor="middle">${dd.getMonth() + 1}/${dd.getDate()}</text>`; }
+  $("speed").innerHTML = svg(W, H, s);
+}
+
+fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
+  tiles(d); dayBars(d); stack(d); topDevices(d); heat(d); speed(d);
+  $("foot").textContent = `From eero, collected ${new Date(d.collected_at * 1000).toLocaleString()}. Times are ${d.tz}. Hover a bar or cell for exact numbers.`;
+}).catch(e => { document.querySelector(".wrap").textContent = "Couldn't load data.json: " + e; });
+</script>
+</body>
+</html>

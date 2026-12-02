@@ -1,0 +1,18 @@
+[Unit]
+Description=Network history from eero (usage, per-device, speed tests -> HA www/network)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/network-views
+ExecStart=/usr/bin/python3 /home/matt/network-views/network_views.py
+# EERO_SESSION=<token>, root-only; written by set-eero-session.ps1, never committed.
+EnvironmentFile=/etc/network-views.env
+Environment=NET_OUT_DIR=/mnt/usb1/homeassistant/config/www/network
+Environment=NET_STATE=/mnt/usb1/network-views/store.json
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

@@ -153,8 +153,14 @@ controls = {"type": "grid", "cards": [
           "Restart ALL eeros? The whole house loses internet for several minutes."),
 ]}
 
+# History tab: the network-views service's page (network-views/), full height. Bump HISTORY_VERSION after
+# editing network-views/index.html, since HA's /local serves files with a long cache lifetime.
+HISTORY_VERSION = 1
+history = {"title": "History", "path": "history", "type": "panel", "icon": "mdi:chart-timeline-variant",
+           "cards": [{"type": "iframe", "url": f"/local/network/index.html?v={HISTORY_VERSION}"}]}
+
 cfg = {"title": "Network", "views": [{"title": "Network", "path": "overview", "type": "sections", "max_columns": 3,
-                                      "sections": [internet, eeros, devices, table, controls]}]}
+                                      "sections": [internet, eeros, devices, table, controls]}, history]}
 
 json.dump(cfg, open(sys.argv[1] + "/dashboards/home-network.json", "w", newline="\n"), indent=2)
 print(json.dumps([

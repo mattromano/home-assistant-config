@@ -120,6 +120,23 @@ save the config. All data comes from the **eero** integration.
   sha256 `346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718`) in `www/apexcharts-card/`,
   registered as the Lovelace module `/local/apexcharts-card/apexcharts-card.js?v=2.2.3`.
 
+## Network history (`network-views/`)
+A small service on the 8gigapi (`network-views.service`, user `matt`, stdlib only) that collects history from the
+eero cloud API every 30 minutes and writes `www/network/index.html` + `data.json`. The Network dashboard's
+**History** tab (`/home-network/history`) shows it full height. Charts: data per day (download/upload), who used it
+per day (top 7 devices + everything else, 60 days), top devices (30 days), busy hours (weekday x hour heatmap) and
+speed tests. Hover any bar or cell for exact numbers.
+- Backfill: on the first run it pulls everything eero keeps (hourly usage back to eero's limit, about 3 months, and
+  per-device totals per day). After that it refreshes the last 3 days each run. Its store
+  (`/mnt/usb1/network-views/store.json`) keeps everything, so history grows past eero's window.
+- Auth: an eero session in `/etc/network-views.env` (`EERO_SESSION=...`, root-only, read by systemd), copied from the PC
+  by `network-views\set-eero-session.ps1` (it reads `%USERPROFILE%\.eero\session`, created by the
+  echo-show-8-unlock repo's `scripts\eero.py login`). Never committed. If the log says the session expired, sign in
+  again on the PC and re-run the script.
+- Device names: eero's nickname or hostname, with readable overrides in `RENAME` in `network_views.py`.
+- Install or update: `scp -r network-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/network-views/install.sh'`.
+  After editing `index.html`, bump `HISTORY_VERSION` in `tools/network_dashboard_build.py` and re-save the dashboard.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (f1 live-data card, apexcharts-card) (reinstall those from their sources).
