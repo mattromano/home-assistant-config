@@ -3,8 +3,8 @@
 Sources, tried in this order by lax_runways.enrich():
   1. AirLabs schedule boards (lax_runways.Boards), when an AirLabs key is set.
   2. Learned routes (this module), keyed by ADS-B callsign (e.g. SKW5600):
-     - Follower: after a takeoff from 25L/25R, keep looking the plane up on adsb.lol (one batched request
-       every 2 min) until it lands; the airport it lands at is that callsign's destination.
+     - Follower: after a takeoff from 25L/25R, keep looking the plane up on adsb.fi (adsb.lol as fallback; one
+       batched request every 3 min) until it lands; the airport it lands at is that callsign's destination.
      - OpenSky Network (free account): each night, yesterday's LAX departures and arrivals with the
        destination / origin OpenSky derived from tracks. This is the only free source of origins for landings.
      Flight numbers mostly repeat daily, so a learned route is shown as the flight's usual route.
@@ -24,10 +24,10 @@ FA_MONTHLY_CAP = int(os.environ.get("FA_MONTHLY_CAP", "600"))        # stays wel
 OPENSKY_TOKEN = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
 OPENSKY_API = "https://opensky-network.org/api/flights"
 AEROAPI = "https://aeroapi.flightaware.com/aeroapi"
-ADSBLOL_HEX = "https://api.adsb.lol/v2/hex/"
+HEX_FEEDS = ["https://opendata.adsb.fi/api/v2/hex/", "https://api.adsb.lol/v2/hex/"]   # adsb.fi first; adsb.lol allows 500 a day
 UA = "lax-runway-tracker/0.1"
 LAX = (33.9425, -118.4081)
-FOLLOW_EVERY = 120          # seconds between batched position checks
+FOLLOW_EVERY = 180          # seconds between batched position checks
 FOLLOW_MAX_H = 18           # give up following after this long
 
 def log(*a): print(time.strftime("%H:%M:%S"), "routes:", *a, flush=True)
@@ -105,8 +105,15 @@ class Routes:
         if not ids: return
         seen = {}
         for i in range(0, len(ids), 60):
-            j = http_json(ADSBLOL_HEX + ",".join(ids[i:i + 60]), timeout=30) or {}
-            for a in j.get("ac", []): seen[a.get("hex")] = a
+            for base in HEX_FEEDS:
+                try:
+                    j = http_json(base + ",".join(ids[i:i + 60]), timeout=30) or {}
+                    for a in j.get("ac") or j.get("aircraft") or []: seen[a.get("hex")] = a
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code != 429: raise
+            else:
+                return                                   # every feed is rate-limited: skip this round, keep followers
         now = time.time()
         for hx in ids:
             f = self.d["follow"].get(hx)

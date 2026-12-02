@@ -22,7 +22,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("America/Los_Angeles")
 UA = "lax-runway-tracker/0.1"
 POLL_S = 8            # adsb.lol rate-limits short bursts (429, retry-after 2 s)
-FEED = "https://api.adsb.lol/v2/lat/33.937/lon/-118.40/dist/9"      # 9 nm around the south complex
+# 9 nm around the south complex. adsb.fi first (open data, ~1 request/s allowed); adsb.lol only as a fallback,
+# since it allows just 500 requests a day without a key (x-ratelimit-limit: 500;w=86400).
+FEEDS = [("adsb.fi", "https://opendata.adsb.fi/api/v2/lat/33.937/lon/-118.40/dist/9"),
+         ("adsb.lol", "https://api.adsb.lol/v2/lat/33.937/lon/-118.40/dist/9")]
+backoff = {}            # feed name -> time it may be tried again after a 429
 ADSBDB = "https://api.adsbdb.com/v0"
 AIRLABS = "https://airlabs.co/api/v9/schedules"
 AIRLABS_KEY = os.environ.get("AIRLABS_KEY", "").strip()      # set by /etc/lax-runways.env (set-airlabs-key.ps1)
@@ -469,14 +473,20 @@ def main():
     threading.Thread(target=board_loop, daemon=True).start()
     while True:
         t0 = time.time()
-        try:
-            ac = get_json(FEED).get("ac", [])
-            t.step(ac); t.status["feed"] = {"ok": time.strftime("%H:%M:%S"), "aircraft": len(ac)}
-        except urllib.error.HTTPError as e:
-            t.status["feed"] = {"error": f"HTTP {e.code}", "at": time.strftime("%H:%M:%S")}
-            if e.code == 429: time.sleep(float(e.headers.get("retry-after") or 5) + 2)
-        except Exception as e:
-            t.status["feed"] = {"error": str(e)[:160], "at": time.strftime("%H:%M:%S")}
+        errors = []
+        for name, url in FEEDS:
+            if time.time() < backoff.get(name, 0): continue
+            try:
+                j = get_json(url); ac = j.get("ac") or j.get("aircraft") or []      # adsb.lol: "ac", adsb.fi: "aircraft"
+                t.step(ac); t.status["feed"] = {"ok": time.strftime("%H:%M:%S"), "aircraft": len(ac), "source": name}
+                errors = []; break
+            except urllib.error.HTTPError as e:
+                errors.append(f"{name} HTTP {e.code}")
+                if e.code == 429: backoff[name] = time.time() + max(60, float(e.headers.get("retry-after") or 0))
+            except Exception as e:
+                errors.append(f"{name}: {str(e)[:80]}")
+        if errors or not any(time.time() >= backoff.get(n, 0) for n, _ in FEEDS):
+            t.status["feed"] = {"error": "; ".join(errors) or "all feeds rate-limited", "at": time.strftime("%H:%M:%S")}
         try:
             write_atomic(os.path.join(OUT_DIR, "state.json"), json.dumps(t.state(), separators=(",", ":")))
         except Exception:
