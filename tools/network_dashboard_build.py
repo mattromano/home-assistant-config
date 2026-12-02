@@ -9,19 +9,20 @@ APEX_URL = "/local/apexcharts-card/apexcharts-card.js?v=2.2.3"
 BLUE, ORANGE, SKY, YELLOW, GREY = "#0072B2", "#E69F00", "#56B4E9", "#F0E442", "#999999"
 
 NET = lambda k: "sensor.home_network_" + k
-EERO = {"Office": "office_office_home_network_office", "Family Room": "family_room_family_room_home_network_family_room"}
+EERO = {"Office": "eero_office", "Family Room": "eero_family_room"}
 
 # eero client entities are named after the hostname each device first reported, not the eero nickname.
 # (entity base without domain/suffix, display name, wireless?)
-KEY = [("amazon_04cc23ce8_wireless_home_network_amazon_04cc23ce8_wireless", "Echo Show 5", True),
-       ("linux_wireless_home_network_linux_wireless", "Echo Show 8", True),
-       ("4gigpi_wireless_home_network_4gigpi_wireless", "Office Pi", True),
-       ("8gigapi_wireless_home_network_8gigapi_wireless", "Bedroom Pi", True),
-       ("hue_bridge_wired_home_network_hue_bridge_wired", "Hue Bridge", False),
-       ("mattpc2_wired_home_network_mattpc2_wired", "PC", False)]
+KEY = [("amazon_04cc23ce8_wireless", "Echo Show 5", True),
+       ("linux_wireless", "Echo Show 8", True),
+       ("4gigpi_wireless", "Office Pi", True),
+       ("8gigapi_wireless", "Bedroom Pi", True),
+       ("hue_bridge_wired", "Hue Bridge", False),
+       ("mattpc2_wired", "PC", False)]
 SIGNAL_COLOURS = [BLUE, ORANGE, SKY, YELLOW]
-# Friendlier names for the full device table (keyed by the hostname part before "_home_network").
-NICK = {b.split("_home_network")[0]: n for b, n, _ in KEY} | {
+# Friendlier names for the full device table (keyed by the entity base: hostname + connection type).
+# Entity ids were renamed on 2026-12-01 to drop the Wi-Fi network name the eero integration puts in them.
+NICK = {b: n for b, n, _ in KEY} | {
     "android_3c66ec45a87f4773954fa734d6b7147a_wireless": "Chromecast",
     "lgwebostv_wireless": "LG TV", "matts_macbook_pro_wireless": "MacBook Pro", "iphone_wireless": "iPhone"}
 
@@ -118,10 +119,10 @@ devices["cards"] += [
 # ---- All devices (markdown table, online first, then strongest signal) ----
 TABLE = """{%- set nick = NICK_JSON -%}
 {%- set ns = namespace(rows=[]) -%}
-{%- for b in states.binary_sensor if 'home_network' in b.entity_id and b.entity_id.endswith('_connected')
+{%- for b in expand(integration_entities('eero')) if b.domain == 'binary_sensor' and b.entity_id.endswith('_connected')
       and 'unassigned' not in b.entity_id -%}
   {%- set base = b.entity_id[14:-10] -%}
-  {%- set host = base.split('_home_network')[0] -%}
+  {%- set host = base -%}
   {%- set sig = states('sensor.' ~ base ~ '_signal_strength') -%}
   {%- set wired = host.endswith('_wired') -%}
   {%- set s = sig | int(-999) -%}

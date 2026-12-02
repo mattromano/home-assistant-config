@@ -127,36 +127,36 @@
             },
             {
               "type": "tile",
-              "entity": "sensor.office_office_home_network_office_status",
+              "entity": "sensor.eero_office_status",
               "name": "Office",
               "icon": "mdi:router-wireless"
             },
             {
               "type": "tile",
-              "entity": "sensor.office_office_home_network_office_connected_clients",
+              "entity": "sensor.eero_office_connected_clients",
               "name": "Office devices",
               "icon": "mdi:devices"
             },
             {
               "type": "tile",
-              "entity": "update.office_office_home_network_office_firmware",
+              "entity": "update.eero_office_firmware",
               "name": "Office firmware"
             },
             {
               "type": "tile",
-              "entity": "sensor.family_room_family_room_home_network_family_room_status",
+              "entity": "sensor.eero_family_room_status",
               "name": "Family Room",
               "icon": "mdi:router-wireless"
             },
             {
               "type": "tile",
-              "entity": "sensor.family_room_family_room_home_network_family_room_connected_clients",
+              "entity": "sensor.eero_family_room_connected_clients",
               "name": "Family Room devices",
               "icon": "mdi:devices"
             },
             {
               "type": "tile",
-              "entity": "update.family_room_family_room_home_network_family_room_firmware",
+              "entity": "update.eero_family_room_firmware",
               "name": "Family Room firmware"
             },
             {
@@ -170,7 +170,7 @@
               },
               "series": [
                 {
-                  "entity": "sensor.office_office_home_network_office_connected_clients",
+                  "entity": "sensor.eero_office_connected_clients",
                   "name": "Office",
                   "color": "#0072B2",
                   "type": "area",
@@ -181,7 +181,7 @@
                   }
                 },
                 {
-                  "entity": "sensor.family_room_family_room_home_network_family_room_connected_clients",
+                  "entity": "sensor.eero_family_room_connected_clients",
                   "name": "Family Room",
                   "color": "#E69F00",
                   "type": "area",
@@ -214,7 +214,7 @@
               },
               "series": [
                 {
-                  "entity": "sensor.office_office_home_network_office_data_usage_week",
+                  "entity": "sensor.eero_office_data_usage_week",
                   "name": "Office",
                   "color": "#0072B2",
                   "unit": "GB",
@@ -226,7 +226,7 @@
                   }
                 },
                 {
-                  "entity": "sensor.family_room_family_room_home_network_family_room_data_usage_week",
+                  "entity": "sensor.eero_family_room_data_usage_week",
                   "name": "Family Room",
                   "color": "#E69F00",
                   "unit": "GB",
@@ -272,7 +272,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.amazon_04cc23ce8_wireless_home_network_amazon_04cc23ce8_wireless_connected",
+              "entity": "binary_sensor.amazon_04cc23ce8_wireless_connected",
               "name": "Echo Show 5",
               "icon": "mdi:wifi",
               "color": "blue",
@@ -280,7 +280,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.linux_wireless_home_network_linux_wireless_connected",
+              "entity": "binary_sensor.linux_wireless_connected",
               "name": "Echo Show 8",
               "icon": "mdi:wifi",
               "color": "blue",
@@ -288,7 +288,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.4gigpi_wireless_home_network_4gigpi_wireless_connected",
+              "entity": "binary_sensor.4gigpi_wireless_connected",
               "name": "Office Pi",
               "icon": "mdi:wifi",
               "color": "blue",
@@ -296,7 +296,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.8gigapi_wireless_home_network_8gigapi_wireless_connected",
+              "entity": "binary_sensor.8gigapi_wireless_connected",
               "name": "Bedroom Pi",
               "icon": "mdi:wifi",
               "color": "blue",
@@ -304,7 +304,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.hue_bridge_wired_home_network_hue_bridge_wired_connected",
+              "entity": "binary_sensor.hue_bridge_wired_connected",
               "name": "Hue Bridge",
               "icon": "mdi:ethernet",
               "color": "blue",
@@ -312,7 +312,7 @@
             },
             {
               "type": "tile",
-              "entity": "binary_sensor.mattpc2_wired_home_network_mattpc2_wired_connected",
+              "entity": "binary_sensor.mattpc2_wired_connected",
               "name": "PC",
               "icon": "mdi:ethernet",
               "color": "blue",
@@ -329,7 +329,7 @@
               },
               "series": [
                 {
-                  "entity": "sensor.amazon_04cc23ce8_wireless_home_network_amazon_04cc23ce8_wireless_signal_strength",
+                  "entity": "sensor.amazon_04cc23ce8_wireless_signal_strength",
                   "name": "Echo Show 5",
                   "color": "#0072B2",
                   "stroke_width": 2,
@@ -339,7 +339,7 @@
                   }
                 },
                 {
-                  "entity": "sensor.linux_wireless_home_network_linux_wireless_signal_strength",
+                  "entity": "sensor.linux_wireless_signal_strength",
                   "name": "Echo Show 8",
                   "color": "#E69F00",
                   "stroke_width": 2,
@@ -349,7 +349,7 @@
                   }
                 },
                 {
-                  "entity": "sensor.4gigpi_wireless_home_network_4gigpi_wireless_signal_strength",
+                  "entity": "sensor.4gigpi_wireless_signal_strength",
                   "name": "Office Pi",
                   "color": "#56B4E9",
                   "stroke_width": 2,
@@ -359,7 +359,7 @@
                   }
                 },
                 {
-                  "entity": "sensor.8gigapi_wireless_home_network_8gigapi_wireless_signal_strength",
+                  "entity": "sensor.8gigapi_wireless_signal_strength",
                   "name": "Bedroom Pi",
                   "color": "#F0E442",
                   "stroke_width": 2,
@@ -435,7 +435,7 @@
             },
             {
               "type": "markdown",
-              "content": "{%- set nick = {\"amazon_04cc23ce8_wireless\": \"Echo Show 5\", \"linux_wireless\": \"Echo Show 8\", \"4gigpi_wireless\": \"Office Pi\", \"8gigapi_wireless\": \"Bedroom Pi\", \"hue_bridge_wired\": \"Hue Bridge\", \"mattpc2_wired\": \"PC\", \"android_3c66ec45a87f4773954fa734d6b7147a_wireless\": \"Chromecast\", \"lgwebostv_wireless\": \"LG TV\", \"matts_macbook_pro_wireless\": \"MacBook Pro\", \"iphone_wireless\": \"iPhone\"} -%}\n{%- set ns = namespace(rows=[]) -%}\n{%- for b in states.binary_sensor if 'home_network' in b.entity_id and b.entity_id.endswith('_connected')\n      and 'unassigned' not in b.entity_id -%}\n  {%- set base = b.entity_id[14:-10] -%}\n  {%- set host = base.split('_home_network')[0] -%}\n  {%- set sig = states('sensor.' ~ base ~ '_signal_strength') -%}\n  {%- set wired = host.endswith('_wired') -%}\n  {%- set s = sig | int(-999) -%}\n  {%- set on = b.state == 'on' -%}\n  {%- set ns.rows = ns.rows + [{'n': nick.get(host, b.name.split(' (')[0]), 'on': on, 'w': wired, 's': s,\n        'ip': states('sensor.' ~ base ~ '_ip_address'),\n        'k': (1000 if on else 0) + (0 if wired else (s if s > -999 else -200))}] -%}\n{%- endfor -%}\n| | Device | Signal | Address |\n|:--|:--|--:|:--|\n{% for r in ns.rows | sort(attribute='k', reverse=true) -%}\n| {{ '\ud83d\udd35' if r.on else '\ud83d\udfe0' }} | {{ r.n }}{{ '' if r.on else ' (offline)' }} | {{ 'wired' if r.w else (r.s ~ '\u00a0dBm' if r.s > -999 else '\u2013') }} | {{ r.ip if r.ip not in ['unknown', 'unavailable'] else '\u2013' }} |\n{% endfor %}",
+              "content": "{%- set nick = {\"amazon_04cc23ce8_wireless\": \"Echo Show 5\", \"linux_wireless\": \"Echo Show 8\", \"4gigpi_wireless\": \"Office Pi\", \"8gigapi_wireless\": \"Bedroom Pi\", \"hue_bridge_wired\": \"Hue Bridge\", \"mattpc2_wired\": \"PC\", \"android_3c66ec45a87f4773954fa734d6b7147a_wireless\": \"Chromecast\", \"lgwebostv_wireless\": \"LG TV\", \"matts_macbook_pro_wireless\": \"MacBook Pro\", \"iphone_wireless\": \"iPhone\"} -%}\n{%- set ns = namespace(rows=[]) -%}\n{%- for b in expand(integration_entities('eero')) if b.domain == 'binary_sensor' and b.entity_id.endswith('_connected')\n      and 'unassigned' not in b.entity_id -%}\n  {%- set base = b.entity_id[14:-10] -%}\n  {%- set host = base -%}\n  {%- set sig = states('sensor.' ~ base ~ '_signal_strength') -%}\n  {%- set wired = host.endswith('_wired') -%}\n  {%- set s = sig | int(-999) -%}\n  {%- set on = b.state == 'on' -%}\n  {%- set ns.rows = ns.rows + [{'n': nick.get(host, b.name.split(' (')[0]), 'on': on, 'w': wired, 's': s,\n        'ip': states('sensor.' ~ base ~ '_ip_address'),\n        'k': (1000 if on else 0) + (0 if wired else (s if s > -999 else -200))}] -%}\n{%- endfor -%}\n| | Device | Signal | Address |\n|:--|:--|--:|:--|\n{% for r in ns.rows | sort(attribute='k', reverse=true) -%}\n| {{ '\ud83d\udd35' if r.on else '\ud83d\udfe0' }} | {{ r.n }}{{ '' if r.on else ' (offline)' }} | {{ 'wired' if r.w else (r.s ~ '\u00a0dBm' if r.s > -999 else '\u2013') }} | {{ r.ip if r.ip not in ['unknown', 'unavailable'] else '\u2013' }} |\n{% endfor %}",
               "grid_options": {
                 "columns": "full"
               }
@@ -467,7 +467,7 @@
             },
             {
               "type": "tile",
-              "entity": "button.office_office_home_network_office_reboot",
+              "entity": "button.eero_office_reboot",
               "name": "Restart Office eero",
               "icon": "mdi:restart",
               "hide_state": true,
@@ -475,7 +475,7 @@
                 "action": "perform-action",
                 "perform_action": "button.press",
                 "target": {
-                  "entity_id": "button.office_office_home_network_office_reboot"
+                  "entity_id": "button.eero_office_reboot"
                 },
                 "confirmation": {
                   "text": "Restart the Office eero? Devices connected to it drop off for a few minutes."
@@ -484,7 +484,7 @@
             },
             {
               "type": "tile",
-              "entity": "button.family_room_family_room_home_network_family_room_reboot",
+              "entity": "button.eero_family_room_reboot",
               "name": "Restart Family Room eero",
               "icon": "mdi:restart",
               "hide_state": true,
@@ -492,7 +492,7 @@
                 "action": "perform-action",
                 "perform_action": "button.press",
                 "target": {
-                  "entity_id": "button.family_room_family_room_home_network_family_room_reboot"
+                  "entity_id": "button.eero_family_room_reboot"
                 },
                 "confirmation": {
                   "text": "Restart the Family Room eero? Devices connected to it drop off for a few minutes."

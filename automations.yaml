@@ -44,7 +44,7 @@
     - delay: "00:00:05"
     - action: script.notify_matt
       data:
-        title: New device on HomeNetwork
+        title: New device on the home network
         message: >-
           {% set e = trigger.event.data.entity_id %}
           {{ state_attr(e, 'friendly_name') or e }} just joined the network
@@ -76,7 +76,7 @@
         title: "{{ 'Internet is down' if trigger.id == 'down' else 'Internet is back' }}"
         message: >-
           {% if trigger.id == 'down' %}eero reports the network as
-          "{{ trigger.to_state.state }}" for 2+ minutes.{% else %}HomeNetwork is
+          "{{ trigger.to_state.state }}" for 2+ minutes.{% else %}The home network is
           connected again (was "{{ trigger.from_state.state }}").{% endif %}
 
 - id: network_eero_node_health
@@ -87,15 +87,15 @@
     - id: bad
       trigger: state
       entity_id:
-        - sensor.office_office_home_network_office_status
-        - sensor.family_room_family_room_home_network_family_room_status
+        - sensor.eero_office_status
+        - sensor.eero_family_room_status
       from: green
       for: "00:05:00"
     - id: good
       trigger: state
       entity_id:
-        - sensor.office_office_home_network_office_status
-        - sensor.family_room_family_room_home_network_family_room_status
+        - sensor.eero_office_status
+        - sensor.eero_family_room_status
       to: green
       for: "00:01:00"
   conditions:
