@@ -14,7 +14,7 @@
 #          cumulative rain, so it stays continuous across the Oct 1 reset.
 # Import only hours that end before HA's own first statistics (END below). Season gets 2 extra lead-in days.
 # Usage: python -I rain_backfill_build.py <dir> [END HA_BASE]
-#   El Segundo (default): END 2026-12-01T12:00, HA_BASE 3.08. Castaic Junction: 2026-12-01T15:00 8.98.
+#   El Segundo (default): END 2026-12-01T12:00, HA_BASE 3.08. Stevenson Ranch (2541100): 2026-12-01T15:00 8.98.
 #   END = start of the hour HA's own statistics begin; HA_BASE = the season sensor's first reading in HA.
 import re, sys, json, bisect, datetime as dt
 from zoneinfo import ZoneInfo

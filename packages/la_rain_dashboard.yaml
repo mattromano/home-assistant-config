@@ -37,5 +37,5 @@ input_select:
     icon: mdi:map-marker-radius
     options:
       - "El Segundo"
-      - "Castaic"
+      - "Stevenson Ranch"
     initial: "El Segundo"

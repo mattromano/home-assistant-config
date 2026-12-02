@@ -1,5 +1,5 @@
 [Unit]
-Description=Rain views for LA County gauges 2531000 + 2541100 (tip logs, NWS, GOES lightning -> HA www/rain, and :8770)
+Description=Rain views for LA County gauges 2531000 (El Segundo) + 2541100 (Stevenson Ranch) (tip logs, NWS, GOES lightning -> HA www/rain, and :8770)
 After=network-online.target
 Wants=network-online.target
 

@@ -87,7 +87,7 @@ hist = {"type": "grid", "column_span": 2,
 # Full rain report from the rain-views service (rain-views/), on its own full-height "Report" tab.
 # The page lives in www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever
 # index.html changes. skin=ha matches HA's own background and card colors.
-PAGE_VERSION = 7
+PAGE_VERSION = 8
 REPORT = f"/local/rain/index.html?v={PAGE_VERSION}&skin=ha"
 now["cards"].append({"type": "button", "name": "Open rain report", "icon": "mdi:chart-box-outline",
                      "show_state": False, "tap_action": {"action": "navigate", "navigation_path": "/rain-el-segundo/report"},
@@ -100,7 +100,7 @@ import copy
 GAUGE_SEL = "input_select.rain_gauge"
 HA_GAUGES = [  # (helper option, rain sensor prefix, Blitzortung prefix, heading)
     ("El Segundo", "sensor.rain_el_segundo_", "sensor.el_segundo_yard_lightning_", "El Segundo Yard (LA County 2531000)"),
-    ("Castaic", "sensor.rain_castaic_", "sensor.castaic_junction_lightning_", "Castaic Junction (LA County 2541100)"),
+    ("Stevenson Ranch", "sensor.rain_stevenson_ranch_", "sensor.stevenson_ranch_lightning_", "Stevenson Ranch (LA County 2541100)"),
 ]
 def for_gauge(card, rain, bolt):
     t = json.dumps(card).replace("sensor.rain_el_segundo_", rain).replace("sensor.el_segundo_yard_lightning_", bolt)
@@ -118,12 +118,12 @@ heading = now["cards"][0]
 heading["heading"] = "Rain gauges"
 gauge_row = row(GAUGE_SEL, [(opt, opt) for opt, *_ in HA_GAUGES])
 now_cards = gauge_cards(now["cards"][1:])
-# Castaic has a season normal from LA Rain: add "% of normal" under its season row
+# Stevenson Ranch has a season normal from LA Rain: add "% of normal" under its season row
 for c in now_cards:
-    if c.get("type") == "conditional" and c["conditions"][0]["state"] == "Castaic" and c["card"].get("type") == "entities":
-        ents = c["card"]["entities"]; i = next(k for k, e in enumerate(ents) if e.get("entity") == "sensor.rain_castaic_season")
-        ents[i + 1:i + 1] = [{"entity": "sensor.rain_castaic_percent_of_normal", "name": "Season % of normal"},
-                             {"entity": "sensor.rain_castaic_season_normal", "name": "Season normal (to date)"}]
+    if c.get("type") == "conditional" and c["conditions"][0]["state"] == "Stevenson Ranch" and c["card"].get("type") == "entities":
+        ents = c["card"]["entities"]; i = next(k for k, e in enumerate(ents) if e.get("entity") == "sensor.rain_stevenson_ranch_season")
+        ents[i + 1:i + 1] = [{"entity": "sensor.rain_stevenson_ranch_percent_of_normal", "name": "Season % of normal"},
+                             {"entity": "sensor.rain_stevenson_ranch_season_normal", "name": "Season normal"}]
 now = dict(now, cards=[heading, gauge_row] + now_cards)
 hist = dict(hist, cards=hist["cards"][:1] + gauge_cards(hist["cards"][1:]))
 # the range/mode/grain helpers are shared, so their rows only need one copy: drop the duplicates

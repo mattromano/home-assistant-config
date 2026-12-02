@@ -361,14 +361,14 @@ function binsFor(t0, t1, ms) { const out = []; let a = Math.floor(t0 / ms) * ms;
 // ---------- header ----------
 function drawHeader() {
   const g = D.gauge || { id: DEFAULT_GAUGE, name: "El Segundo Yard", short: "El Segundo", tip: 0.01 };
-  $("#gaugeLine").textContent = `LA County ALERT gauge ${g.id} · ${g.name} · ${g.tip} in per bucket tip`;
+  $("#gaugeLine").textContent = `LA County ALERT gauge ${g.id}${g.county ? ` (county name: ${g.county})` : ""} · ${g.tip} in per bucket tip`;
   $("#gaugeTitle").textContent = `${g.short} rain`;
   document.title = `${g.short} Rain`;
   seg($("#gaugePick"), (D.gauges || []).map(x => ({ v: x.id, label: x.short })), g.id, v => { if (v === gauge) return; gauge = v; store.set("gauge", v); D = null; load(true); });
   const st = $("#status"); st.replaceChildren();
   const n = D.now, wet = n["1h"] > 0;
   st.appendChild(h("span", "pill" + (wet ? " wet" : ""), wet ? "Raining" : D.hoursSinceTip < 24 ? `Dry for ${Math.round(D.hoursSinceTip)} h` : `Dry for ${Math.floor(D.hoursSinceTip / 24)} days`));
-  const norm = D.gauge && D.gauge.seasonNormal ? ` (${Math.round(n.season / D.gauge.seasonNormal * 100)}% of normal)` : "";
+  const norm = D.gauge && D.gauge.seasonNormal ? ` (${Math.round(n.season / D.gauge.seasonNormal * 100)}% of a normal season)` : "";
   st.append(`Last hour ${f2(n["1h"])} in · 24 h ${f2(n["24h"])} in · season ${f2(n.season)} in${norm}`);
   const lt = P(D.lastTip);
   $("#foot").textContent = `Updated ${ft(P(D.generated))} · last bucket tip ${fd(lt)} ${ft(lt)} · tip log since ${fdy(P(D.logStart))}.`;

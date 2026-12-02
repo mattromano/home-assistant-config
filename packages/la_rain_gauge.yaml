@@ -2,7 +2,8 @@
 # Windows 15m-24h add up the individual 0.01" bucket tips from the county's 48h tip log
 # (/api/gauge?d=2, fetched live from the county with a 2-min cache). Timestamps are
 # America/Los_Angeles local time, so HA's time zone must be America/Los_Angeles.
-# Season comes from the 5-min summary (/api/gauges); the tip log has no season total.
+# Season comes from the rain-views service on this Pi (rain since Oct 1, added up from the county tip log;
+# LA Rain's summary lags the tips by 10-20 min, which made the season total and its statistics jump).
 rest:
   - resource: https://api.larain.info/api/gauge?id=2531000&d=2
     scan_interval: 120
@@ -81,17 +82,17 @@ rest:
           {% set cutoff = (now() - timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%S') %}
           {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
 
-  - resource: https://api.larain.info/api/gauges
-    scan_interval: 300
-    timeout: 30
+  - resource: http://127.0.0.1:8770/data.json
+    scan_interval: 180
+    timeout: 20
     sensor:
       - name: "Rain El Segundo Season"
         unique_id: la_rain_2531000_season
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: total
-        availability: "{{ value_json is defined and (value_json.gauges | selectattr('id','eq','2531000') | list | count) > 0 }}"
-        value_template: "{{ (value_json.gauges | selectattr('id','eq','2531000') | first)['in']['season'] | float(0) }}"
+        availability: "{{ value_json is defined and value_json.now is defined }}"
+        value_template: "{{ value_json.now.season | float(0) }}"
 
 template:
   - sensor:

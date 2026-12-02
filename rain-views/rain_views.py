@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Rain views service for LA County ALERT gauges (GAUGES below: El Segundo Yard, Castaic Junction).
+"""Rain views service for LA County ALERT gauges (GAUGES below: El Segundo Yard, Stevenson Ranch).
 
-Keeps a local copy of each gauge's bucket-tip log (El Segundo 0.01 in per tip, Castaic 0.04 in) and its
+Keeps a local copy of each gauge's bucket-tip log (El Segundo 0.01 in per tip, Stevenson Ranch 0.04 in) and its
 NWS forecast, and writes one data file per gauge (data.json for El Segundo, data_<id>.json for the others)
 + index.html into OUT_DIR (Home Assistant's www/rain, served at /local/rain/).
 It also serves OUT_DIR on PORT with no-cache headers for the Echo Shows, which can't frame
@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 GAUGES = [  # file: the data file the page loads for this gauge (El Segundo keeps data.json for older links)
     {"id": "2531000", "name": "El Segundo Yard", "short": "El Segundo", "lat": 33.91709, "lon": -118.38805,
      "grid": "LOX/149,40", "file": "data.json", "store": "tips.json"},
-    {"id": "2541100", "name": "Castaic Junction", "short": "Castaic", "lat": 34.43893, "lon": -118.60686,
+    {"id": "2541100", "name": "Stevenson Ranch", "short": "Stevenson Ranch", "county": "Castaic Junction", "lat": 34.43893, "lon": -118.60686,
      "grid": "LOX/145,64", "file": "data_2541100.json", "store": "tips_2541100.json"},
 ]
 OUT_DIR = os.environ.get("RAIN_OUT_DIR", "/mnt/usb1/homeassistant/config/www/rain")
@@ -153,7 +153,7 @@ def build(store, forecast, status, gauge, normal):
     while x <= b_plot:
         bins.append([x.isoformat(), r2(cum(x + dt.timedelta(minutes=5) - eps) - cum(x - eps))]); x += dt.timedelta(minutes=5)
     incs = [round(i, 2) for _, i in tips[-2000:]]
-    tip = max(set(incs), key=incs.count)          # bucket size: 0.01 in at El Segundo, 0.04 in at Castaic
+    tip = max(set(incs), key=incs.count)          # bucket size: 0.01 in at El Segundo, 0.04 in at Stevenson Ranch
     storm_tips = [t.isoformat() for t, i in tips if a <= t <= b for _ in range(max(1, int(round(i / tip))))]
     # daily totals
     daily = defaultdict(float)
@@ -175,7 +175,7 @@ def build(store, forecast, status, gauge, normal):
     dry = [[p[0].isoformat(), q[0].isoformat(), round((q[0] - p[0]).total_seconds() / 86400, 1)]
            for p, q in zip(tips, tips[1:]) if q[0] - p[0] >= dt.timedelta(days=1)]
     since_last = (now - T[-1]).total_seconds() / 3600
-    out = {"gauge": {k: gauge[k] for k in ("id", "name", "short", "lat", "lon")} | {"tip": tip, "seasonNormal": normal},
+    out = {"gauge": {k: gauge.get(k) for k in ("id", "name", "short", "county", "lat", "lon")} | {"tip": tip, "seasonNormal": normal},
            "gauges": [{"id": g["id"], "short": g["short"], "file": g["file"]} for g in GAUGES],
            "generated": now.isoformat(timespec="minutes"), "logStart": tips[0][0].isoformat(), "lastTip": T[-1].isoformat(),
            "hoursSinceTip": round(since_last, 1), "ongoing": ongoing, "storms": storms, "durations": DUR, "days": days,
