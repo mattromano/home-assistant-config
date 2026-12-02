@@ -133,6 +133,12 @@ speed tests. Hover any bar or cell for exact numbers.
   by `network-views\set-eero-session.ps1` (it reads `%USERPROFILE%\.eero\session`, created by the
   echo-show-8-unlock repo's `scripts\eero.py login`). Never committed. If the log says the session expired, sign in
   again on the PC and re-run the script.
+- **If every eero entity goes unavailable:** check `home-assistant.log` for `error.session.revoked`. eero revoked the
+  integration's login on 2026-12-01, and the integration (v1.8.1) has no re-auth flow. Deleting and re-adding it
+  would undo the entity renames. The fix that day: back up `.storage/core.config_entries`, `docker stop homeassistant`,
+  put a working session token into the eero entry's `data.user_token`, then `docker start homeassistant`. The integration,
+  the network-views collector and the PC's `eero.py` now share one session. After a fresh `eero.py login`, update all
+  three (`set-eero-session.ps1` covers the collector).
 - Device names: eero's nickname or hostname, with readable overrides in `RENAME` in `network_views.py`.
 - Install or update: `scp -r network-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/network-views/install.sh'`.
   After editing `index.html`, bump `HISTORY_VERSION` in `tools/network_dashboard_build.py` and re-save the dashboard.
