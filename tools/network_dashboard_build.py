@@ -48,6 +48,12 @@ def apex(title, span, series, **extra):
     return c
 
 
+def LABEL(text):
+    """Band label drawn as plain text (ApexCharts gives labels a white box by default)."""
+    return {"text": text, "position": "left", "textAnchor": "start", "offsetX": 4, "borderWidth": 0,
+            "style": {"background": "transparent", "color": GREY, "fontSize": "11px"}}
+
+
 def heading(text, icon):
     return {"type": "heading", "heading": text, "icon": icon}
 
@@ -84,7 +90,9 @@ eeros["cards"] += [
     apex("Data used this week", "7d", [
         {"entity": f"sensor.{b}_data_usage_week", "name": n, "color": c, "unit": "GB",
          "transform": "return x / 1e9;", "float_precision": 1, "group_by": {"func": "last", "duration": "1h"}}
-        for (n, b), c in zip(EERO.items(), [BLUE, ORANGE])],
+        for (n, b), c in zip(EERO.items(), [BLUE, ORANGE])] + [
+        {"entity": NET("data_usage_week"), "name": "Whole network", "color": GREY, "unit": "GB",
+         "transform": "return x / 1e9;", "float_precision": 1, "group_by": {"func": "last", "duration": "1h"}}],
         yaxis=[{"min": 0, "decimals": 0}]),
 ]
 
@@ -102,9 +110,9 @@ devices["cards"] += [
         yaxis=[{"min": -90, "max": -30, "decimals": 0}],
         apex_config={"annotations": {"yaxis": [
             {"y": -90, "y2": -70, "fillColor": ORANGE, "opacity": 0.12,
-             "label": {"text": "weak", "position": "left", "textAnchor": "start", "borderWidth": 0}},
+             "label": LABEL("weak")},
             {"y": -70, "y2": -60, "fillColor": YELLOW, "opacity": 0.10,
-             "label": {"text": "fair", "position": "left", "textAnchor": "start", "borderWidth": 0}}]}}),
+             "label": LABEL("fair")}]}}),
 ]
 
 # ---- All devices (markdown table, online first, then strongest signal) ----
@@ -125,9 +133,9 @@ TABLE = """{%- set nick = NICK_JSON -%}
 | | Device | Signal | Address |
 |:--|:--|--:|:--|
 {% for r in ns.rows | sort(attribute='k', reverse=true) -%}
-| {{ '🔵' if r.on else '🟠 offline' }} | {{ r.n }} | {{ 'wired' if r.w else (r.s ~ ' dBm' if r.s > -999 else '–') }} | {{ r.ip if r.ip not in ['unknown', 'unavailable'] else '–' }} |
+| {{ '🔵' if r.on else '🟠' }} | {{ r.n }}{{ '' if r.on else ' (offline)' }} | {{ 'wired' if r.w else (r.s ~ ' dBm' if r.s > -999 else '–') }} | {{ r.ip if r.ip not in ['unknown', 'unavailable'] else '–' }} |
 {% endfor %}"""
-table = {"type": "grid", "cards": [
+table = {"type": "grid", "column_span": 2, "cards": [
     heading("All devices", "mdi:format-list-bulleted"),
     {"type": "markdown", "content": TABLE.replace("NICK_JSON", json.dumps(NICK)), "grid_options": {"columns": "full"}}]}
 
@@ -136,7 +144,7 @@ controls = {"type": "grid", "cards": [
     heading("Controls", "mdi:tune"),
     tile("switch.home_network_guest_network", "Guest network", "mdi:account-key"),
     {"type": "picture-entity", "entity": "image.home_network_guest_network_qr_code", "name": "Guest Wi-Fi QR",
-     "show_state": False},
+     "show_state": False, "grid_options": {"columns": 6}},
 ] + [press(f"button.{b}_reboot", f"Restart {n} eero", "mdi:restart",
            f"Restart the {n} eero? Devices connected to it drop off for a few minutes.")
      for n, b in EERO.items()] + [

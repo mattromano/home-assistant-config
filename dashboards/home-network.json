@@ -1,0 +1,524 @@
+{
+  "title": "Network",
+  "views": [
+    {
+      "title": "Network",
+      "path": "overview",
+      "type": "sections",
+      "max_columns": 3,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Internet",
+              "icon": "mdi:web"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_status",
+              "name": "Internet",
+              "icon": "mdi:web"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_public_ip",
+              "name": "Public IP",
+              "icon": "mdi:ip-network"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_connected_clients",
+              "name": "Devices online",
+              "icon": "mdi:devices"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_connected_guest_clients",
+              "name": "Guests",
+              "icon": "mdi:account-multiple-outline"
+            },
+            {
+              "type": "gauge",
+              "entity": "sensor.home_network_download_speed",
+              "name": "Download",
+              "min": 0,
+              "max": 10000,
+              "unit": "Mbit/s"
+            },
+            {
+              "type": "gauge",
+              "entity": "sensor.home_network_upload_speed",
+              "name": "Upload",
+              "min": 0,
+              "max": 10000,
+              "unit": "Mbit/s"
+            },
+            {
+              "type": "tile",
+              "entity": "button.home_network_run_speed_test",
+              "name": "Run speed test",
+              "icon": "mdi:speedometer",
+              "hide_state": true,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.home_network_run_speed_test"
+                },
+                "confirmation": {
+                  "text": "Run an eero speed test now? It uses the connection flat out for about a minute."
+                }
+              }
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "graph_span": "30d",
+              "header": {
+                "show": true,
+                "title": "Speed tests (30 days)",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "series": [
+                {
+                  "entity": "sensor.home_network_download_speed",
+                  "name": "Download",
+                  "color": "#0072B2",
+                  "curve": "stepline",
+                  "extend_to": "now"
+                },
+                {
+                  "entity": "sensor.home_network_upload_speed",
+                  "name": "Upload",
+                  "color": "#E69F00",
+                  "curve": "stepline",
+                  "extend_to": "now"
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              },
+              "yaxis": [
+                {
+                  "min": 0,
+                  "decimals": 0
+                }
+              ],
+              "apex_config": {
+                "markers": {
+                  "size": 3
+                },
+                "stroke": {
+                  "width": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "eeros",
+              "icon": "mdi:router-wireless"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.office_office_home_network_office_status",
+              "name": "Office",
+              "icon": "mdi:router-wireless"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.office_office_home_network_office_connected_clients",
+              "name": "Office devices",
+              "icon": "mdi:devices"
+            },
+            {
+              "type": "tile",
+              "entity": "update.office_office_home_network_office_firmware",
+              "name": "Office firmware"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.family_room_family_room_home_network_family_room_status",
+              "name": "Family Room",
+              "icon": "mdi:router-wireless"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.family_room_family_room_home_network_family_room_connected_clients",
+              "name": "Family Room devices",
+              "icon": "mdi:devices"
+            },
+            {
+              "type": "tile",
+              "entity": "update.family_room_family_room_home_network_family_room_firmware",
+              "name": "Family Room firmware"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "graph_span": "24h",
+              "header": {
+                "show": true,
+                "title": "Devices per eero (24 h)",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "series": [
+                {
+                  "entity": "sensor.office_office_home_network_office_connected_clients",
+                  "name": "Office",
+                  "color": "#0072B2",
+                  "type": "area",
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "10min"
+                  }
+                },
+                {
+                  "entity": "sensor.family_room_family_room_home_network_family_room_connected_clients",
+                  "name": "Family Room",
+                  "color": "#E69F00",
+                  "type": "area",
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "10min"
+                  }
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              },
+              "stacked": true,
+              "yaxis": [
+                {
+                  "min": 0,
+                  "decimals": 0
+                }
+              ]
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "graph_span": "7d",
+              "header": {
+                "show": true,
+                "title": "Data used this week",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "series": [
+                {
+                  "entity": "sensor.office_office_home_network_office_data_usage_week",
+                  "name": "Office",
+                  "color": "#0072B2",
+                  "unit": "GB",
+                  "transform": "return x / 1e9;",
+                  "float_precision": 1,
+                  "group_by": {
+                    "func": "last",
+                    "duration": "1h"
+                  }
+                },
+                {
+                  "entity": "sensor.family_room_family_room_home_network_family_room_data_usage_week",
+                  "name": "Family Room",
+                  "color": "#E69F00",
+                  "unit": "GB",
+                  "transform": "return x / 1e9;",
+                  "float_precision": 1,
+                  "group_by": {
+                    "func": "last",
+                    "duration": "1h"
+                  }
+                },
+                {
+                  "entity": "sensor.home_network_data_usage_week",
+                  "name": "Whole network",
+                  "color": "#999999",
+                  "unit": "GB",
+                  "transform": "return x / 1e9;",
+                  "float_precision": 1,
+                  "group_by": {
+                    "func": "last",
+                    "duration": "1h"
+                  }
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              },
+              "yaxis": [
+                {
+                  "min": 0,
+                  "decimals": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Key devices",
+              "icon": "mdi:lan-connect"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.amazon_04cc23ce8_wireless_home_network_amazon_04cc23ce8_wireless_connected",
+              "name": "Echo Show 5",
+              "icon": "mdi:wifi",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.linux_wireless_home_network_linux_wireless_connected",
+              "name": "Echo Show 8",
+              "icon": "mdi:wifi",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.4gigpi_wireless_home_network_4gigpi_wireless_connected",
+              "name": "Office Pi",
+              "icon": "mdi:wifi",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.8gigapi_wireless_home_network_8gigapi_wireless_connected",
+              "name": "Bedroom Pi",
+              "icon": "mdi:wifi",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.hue_bridge_wired_home_network_hue_bridge_wired_connected",
+              "name": "Hue Bridge",
+              "icon": "mdi:ethernet",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.mattpc2_wired_home_network_mattpc2_wired_connected",
+              "name": "PC",
+              "icon": "mdi:ethernet",
+              "color": "blue",
+              "features_position": "bottom"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "graph_span": "24h",
+              "header": {
+                "show": true,
+                "title": "Wi-Fi signal (24 h)",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "series": [
+                {
+                  "entity": "sensor.amazon_04cc23ce8_wireless_home_network_amazon_04cc23ce8_wireless_signal_strength",
+                  "name": "Echo Show 5",
+                  "color": "#0072B2",
+                  "stroke_width": 2,
+                  "group_by": {
+                    "func": "avg",
+                    "duration": "10min"
+                  }
+                },
+                {
+                  "entity": "sensor.linux_wireless_home_network_linux_wireless_signal_strength",
+                  "name": "Echo Show 8",
+                  "color": "#E69F00",
+                  "stroke_width": 2,
+                  "group_by": {
+                    "func": "avg",
+                    "duration": "10min"
+                  }
+                },
+                {
+                  "entity": "sensor.4gigpi_wireless_home_network_4gigpi_wireless_signal_strength",
+                  "name": "Office Pi",
+                  "color": "#56B4E9",
+                  "stroke_width": 2,
+                  "group_by": {
+                    "func": "avg",
+                    "duration": "10min"
+                  }
+                },
+                {
+                  "entity": "sensor.8gigapi_wireless_home_network_8gigapi_wireless_signal_strength",
+                  "name": "Bedroom Pi",
+                  "color": "#F0E442",
+                  "stroke_width": 2,
+                  "group_by": {
+                    "func": "avg",
+                    "duration": "10min"
+                  }
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              },
+              "yaxis": [
+                {
+                  "min": -90,
+                  "max": -30,
+                  "decimals": 0
+                }
+              ],
+              "apex_config": {
+                "annotations": {
+                  "yaxis": [
+                    {
+                      "y": -90,
+                      "y2": -70,
+                      "fillColor": "#E69F00",
+                      "opacity": 0.12,
+                      "label": {
+                        "text": "weak",
+                        "position": "left",
+                        "textAnchor": "start",
+                        "offsetX": 4,
+                        "borderWidth": 0,
+                        "style": {
+                          "background": "transparent",
+                          "color": "#999999",
+                          "fontSize": "11px"
+                        }
+                      }
+                    },
+                    {
+                      "y": -70,
+                      "y2": -60,
+                      "fillColor": "#F0E442",
+                      "opacity": 0.1,
+                      "label": {
+                        "text": "fair",
+                        "position": "left",
+                        "textAnchor": "start",
+                        "offsetX": 4,
+                        "borderWidth": 0,
+                        "style": {
+                          "background": "transparent",
+                          "color": "#999999",
+                          "fontSize": "11px"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "column_span": 2,
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "All devices",
+              "icon": "mdi:format-list-bulleted"
+            },
+            {
+              "type": "markdown",
+              "content": "{%- set nick = {\"amazon_04cc23ce8_wireless\": \"Echo Show 5\", \"linux_wireless\": \"Echo Show 8\", \"4gigpi_wireless\": \"Office Pi\", \"8gigapi_wireless\": \"Bedroom Pi\", \"hue_bridge_wired\": \"Hue Bridge\", \"mattpc2_wired\": \"PC\", \"android_3c66ec45a87f4773954fa734d6b7147a_wireless\": \"Chromecast\", \"lgwebostv_wireless\": \"LG TV\", \"matts_macbook_pro_wireless\": \"MacBook Pro\", \"iphone_wireless\": \"iPhone\"} -%}\n{%- set ns = namespace(rows=[]) -%}\n{%- for b in states.binary_sensor if 'home_network' in b.entity_id and b.entity_id.endswith('_connected')\n      and 'unassigned' not in b.entity_id -%}\n  {%- set base = b.entity_id[14:-10] -%}\n  {%- set host = base.split('_home_network')[0] -%}\n  {%- set sig = states('sensor.' ~ base ~ '_signal_strength') -%}\n  {%- set wired = host.endswith('_wired') -%}\n  {%- set s = sig | int(-999) -%}\n  {%- set on = b.state == 'on' -%}\n  {%- set ns.rows = ns.rows + [{'n': nick.get(host, b.name.split(' (')[0]), 'on': on, 'w': wired, 's': s,\n        'ip': states('sensor.' ~ base ~ '_ip_address'),\n        'k': (1000 if on else 0) + (0 if wired else (s if s > -999 else -200))}] -%}\n{%- endfor -%}\n| | Device | Signal | Address |\n|:--|:--|--:|:--|\n{% for r in ns.rows | sort(attribute='k', reverse=true) -%}\n| {{ '\ud83d\udd35' if r.on else '\ud83d\udfe0' }} | {{ r.n }}{{ '' if r.on else ' (offline)' }} | {{ 'wired' if r.w else (r.s ~ '\u00a0dBm' if r.s > -999 else '\u2013') }} | {{ r.ip if r.ip not in ['unknown', 'unavailable'] else '\u2013' }} |\n{% endfor %}",
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Controls",
+              "icon": "mdi:tune"
+            },
+            {
+              "type": "tile",
+              "entity": "switch.home_network_guest_network",
+              "name": "Guest network",
+              "icon": "mdi:account-key"
+            },
+            {
+              "type": "picture-entity",
+              "entity": "image.home_network_guest_network_qr_code",
+              "name": "Guest Wi-Fi QR",
+              "show_state": false,
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_office_home_network_office_reboot",
+              "name": "Restart Office eero",
+              "icon": "mdi:restart",
+              "hide_state": true,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_office_home_network_office_reboot"
+                },
+                "confirmation": {
+                  "text": "Restart the Office eero? Devices connected to it drop off for a few minutes."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.family_room_family_room_home_network_family_room_reboot",
+              "name": "Restart Family Room eero",
+              "icon": "mdi:restart",
+              "hide_state": true,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.family_room_family_room_home_network_family_room_reboot"
+                },
+                "confirmation": {
+                  "text": "Restart the Family Room eero? Devices connected to it drop off for a few minutes."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.home_network_reboot",
+              "name": "Restart whole network",
+              "icon": "mdi:restart-alert",
+              "hide_state": true,
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.home_network_reboot"
+                },
+                "confirmation": {
+                  "text": "Restart ALL eeros? The whole house loses internet for several minutes."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -95,9 +95,25 @@ centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L
   Echo Shows' live card. Movement log and lookup cache live on the USB drive in `/mnt/usb1/lax-runways`.
 - Install or update: `tar cf - lax-runways | ssh matt@192.168.4.98 'tar xf - && sh ~/lax-runways/install.sh'`.
 
+## Network dashboard
+`tools/network_dashboard_build.py` generates `dashboards/home-network.json` (the **Network** sidebar dashboard,
+`/home-network`, sections view) and the websocket commands that set it up: register the card, create the dashboard,
+save the config. All data comes from the **eero** integration.
+- Sections: Internet (status, public IP, clients, speed gauges, Run speed test, 30-day speed-test chart), eeros
+  (status, clients, firmware, devices per eero, data used this week), Key devices (Echo Shows, Pis, Hue, PC, and a
+  24 h Wi-Fi signal chart with weak/fair bands), All devices (online first, then by signal), Controls (guest network,
+  guest QR, eero restarts, each behind a confirmation).
+- Colours are colour-blind safe (Okabe-Ito): blue = good/online, orange = weak/offline. Don't use red vs green.
+- eero client entities are named after each device's first hostname, not its eero nickname. The Show 5 is
+  `amazon_04cc23ce8`, the Show 8 is `linux`, the Office Pi is `4gigpi`, and `android_3c66…` is the Chromecast.
+  The `KEY` and `NICK` tables in the script map them to readable names. eero's IP sensor can lag behind a DHCP change.
+- **ApexCharts card** v2.2.3 (RomRider/apexcharts-card release asset `apexcharts-card.js`,
+  sha256 `346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718`) in `www/apexcharts-card/`,
+  registered as the Lovelace module `/local/apexcharts-card/apexcharts-card.js?v=2.2.3`.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
-`custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (reinstall those from their sources).
+`custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (f1 live-data card, apexcharts-card) (reinstall those from their sources).
 
 ## Workflow
 1. Edit on the Pi (or here and `scp` it over). Then run the config check:
