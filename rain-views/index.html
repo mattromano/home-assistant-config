@@ -698,9 +698,10 @@ function drawLightning() {
     const s = el("svg", { viewBox: `0 0 ${sz} ${sz}`, role: "img" }, host); s.style.maxWidth = sz + "px"; s.style.margin = "0 auto";
     const C0 = (D.lightning && D.lightning.center) || { lat: D.gauge.lat, lon: D.gauge.lon, label: "Gauge" };
     const c = sz / 2, rMax = sz * 0.44;
-    // zoom so rMax pixels = the radius; tiles fetched at the whole zoom below, scaled by f
+    // zoom so rMax pixels = the radius. Tiles come from the next whole zoom up, plus one more on high-DPI screens,
+    // and are scaled down (f <= 1), so they stay sharp instead of being stretched.
     const mppWant = maxKm * 1000 / rMax, zf = Math.log2(156543.034 * Math.cos(C0.lat * Math.PI / 180) / mppWant);
-    const z = Math.max(3, Math.min(15, Math.floor(zf))), f = Math.pow(2, zf - z);
+    const dpr = Math.min(2, window.devicePixelRatio || 1), z = Math.max(3, Math.min(16, Math.ceil(zf + Math.log2(dpr) - 0.15))), f = Math.pow(2, zf - z);
     const world = (lat, lon) => { const n = 256 * Math.pow(2, z), r = lat * Math.PI / 180;
       return [n * (lon + 180) / 360, n * (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2]; };
     const [wx0, wy0] = world(C0.lat, C0.lon), proj = (lat, lon) => { const [wx, wy] = world(lat, lon); return [c + (wx - wx0) * f, c + (wy - wy0) * f]; };

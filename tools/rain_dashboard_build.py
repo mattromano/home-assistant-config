@@ -87,7 +87,7 @@ hist = {"type": "grid", "column_span": 2,
 # Full rain report from the rain-views service (rain-views/), on its own full-height "Report" tab.
 # The page lives in www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever
 # index.html changes. skin=ha matches HA's own background and card colors.
-PAGE_VERSION = 9
+PAGE_VERSION = 10
 REPORT = f"/local/rain/index.html?v={PAGE_VERSION}&skin=ha"
 now["cards"].append({"type": "button", "name": "Open rain report", "icon": "mdi:chart-box-outline",
                      "show_state": False, "tap_action": {"action": "navigate", "navigation_path": "/rain-el-segundo/report"},
