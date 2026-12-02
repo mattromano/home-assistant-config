@@ -28,6 +28,9 @@ GAUGES = [  # file: the data file the page loads for this gauge (El Segundo keep
 OUT_DIR = os.environ.get("RAIN_OUT_DIR", "/mnt/usb1/homeassistant/config/www/rain")
 STATE_DIR = os.environ.get("RAIN_STATE_DIR", os.path.expanduser("~/.local/state/rain-views"))
 PORT = int(os.environ.get("RAIN_PORT", "8770"))
+# Home locations per gauge ({"<gauge id>": {"label", "lat", "lon"}}), kept only on the Pi (not in the repo or the page):
+# lightning distances are measured from them; the page gets a rounded map center.
+HOMES_FILE = os.environ.get("RAIN_HOMES_FILE", os.path.expanduser("~/.config/rain-views/homes.json"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("America/Los_Angeles")
 UA = "rain-views/1.0 (home dashboard)"
@@ -231,6 +234,8 @@ def main():
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
     st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}
     normals = {}
+    try: homes = json.load(open(HOMES_FILE))
+    except Exception: homes = {}
     while True:
         t0 = time.time()
         stamp = dt.datetime.now(TZ).strftime("%Y-%m-%dT%H:%M")
@@ -259,7 +264,7 @@ def main():
             out = outs.get(g["id"])
             if not out: continue
             try:
-                out["lightning"] = dict(bolts.summary(TZ, g["id"]), live=bolts.stormy)
+                out["lightning"] = dict(bolts.summary(TZ, g["id"], homes.get(g["id"])), live=bolts.stormy)
                 write_atomic(os.path.join(OUT_DIR, g["file"]), json.dumps(out, separators=(",", ":")))
             except Exception:
                 log("write failed:", g["short"], traceback.format_exc())

@@ -60,6 +60,10 @@ storm log, season race, calendar, storm intensity and rain clock.
   with no-cache headers for the Echo Shows (HA's `/local` sends `X-Frame-Options: SAMEORIGIN` and caches 31 days).
 - URL options: `view=<storm|rainfall|forecast|storms|race|calendar|intensity|clock>`, `embed=1`, `theme=dark|light`,
   `skin=ha` (HA's own background and card colors).
+- Lightning distances are measured from home, not the gauge. Home locations live only on the Pi in
+  `~/.config/rain-views/homes.json` (`{"<gauge id>": {"label", "lat", "lon"}}`, geocoded with the US Census geocoder);
+  the page only gets a map center rounded to 2 decimals. The map behind the lightning compass uses USGS National Map
+  topo tiles (public domain, no API key; CARTO now needs a key and OSM's servers block apps like this).
 - The Rain dashboard's **Report** tab (`/rain-el-segundo/report`) shows the full page in one full-height frame;
   the main tab links to it with an "Open rain report" button. After editing `index.html`, bump
   `PAGE_VERSION` in `tools/rain_dashboard_build.py` and re-save the dashboard.

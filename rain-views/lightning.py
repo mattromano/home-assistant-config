@@ -160,13 +160,19 @@ class Lightning:
                 self.error = str(e)[:200]; log("failed:", traceback.format_exc(limit=2))
             time.sleep(20 if self.stormy else 60)
 
-    def summary(self, tz, gauge):
-        """For one gauge's data.json: flashes within KEEP_KM of it (local time, distance, bearing) and its scanned windows."""
-        cla, clo = self.centers[gauge]
+    def summary(self, tz, gauge, home=None):
+        """For one gauge's data file: flashes near it, measured from `home` (exact {lat, lon}, kept on the Pi) if
+        given, else from the gauge. Each flash: [local time, km, bearing, fJ, lat, lon] (flash positions are public
+        data). The map center published is the home rounded to 2 decimals (~0.5 mi), never the exact address."""
+        gla, glo = self.centers[gauge]
+        cla, clo = (home["lat"], home["lon"]) if home else (gla, glo)
         with self.lock:
             fl, sc = list(self.flashes), list(self.scanned[gauge])
         loc = lambda ts: dt.datetime.fromtimestamp(ts, tz).replace(tzinfo=None).isoformat(timespec="seconds")
-        near = [(t, km(cla, clo, la, lo), bearing(cla, clo, la, lo), e) for t, la, lo, e in fl]
-        return {"source": "NOAA GOES-18 GLM", "keepKm": KEEP_KM, "error": self.error,
-                "flashes": [[loc(t), round(d, 1), round(b), e] for t, d, b, e in near if d <= KEEP_KM],
+        near = [(t, km(cla, clo, la, lo), bearing(cla, clo, la, lo), e, la, lo) for t, la, lo, e in fl]
+        center = {"label": (home or {}).get("label", "Gauge"), "lat": round(cla, 2) if home else gla, "lon": round(clo, 2) if home else glo,
+                  "isHome": bool(home)}
+        return {"source": "NOAA GOES-18 GLM", "keepKm": KEEP_KM, "error": self.error, "center": center,
+                "gaugeFromCenter": [round(km(cla, clo, gla, glo), 1), round(bearing(cla, clo, gla, glo))],
+                "flashes": [[loc(t), round(d, 1), round(b), e, round(la, 3), round(lo, 3)] for t, d, b, e, la, lo in near if d <= KEEP_KM],
                 "scanned": [[loc(a), loc(b)] for a, b in sc]}
