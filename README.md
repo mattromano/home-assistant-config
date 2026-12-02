@@ -10,6 +10,8 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
   - `la_rain_dashboard.yaml`: `input_select.rain_range` (1 hour to 90 days), ,
     `input_select.rain_cumulative_mode` (From chart start / Season total) and `input_select.rain_grain`
     (Auto / 5 min / Hourly / Daily), set by the buttons on the Rain dashboard. Reload with `input_select.reload`, no restart needed.
+  - `la_rain_gauge_castaic.yaml`: the same sensors for LA County gauge 2541100 (Castaic Junction), `sensor.rain_castaic_*`,
+    plus `season_normal` (LA Rain's season average) and `percent_of_normal`. Its bucket is 0.04 in per tip.
   - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
     the [LA Rain](https://github.com/pachterlab/larain) API. The 15m-24h windows add up the 0.01" bucket tips
     from the county's 48h tip log (`/api/gauge?id=2531000&d=2`, polled every 2 min). That's fresher and
@@ -36,13 +38,20 @@ All 11 rain sensors are set to 2 decimals through the entity registry (display p
 Ranges: 1h / 12h / 24h / 3d / 7d / 30d / 90d. Cumulative is from chart start (statistics `sum`) or the season total.
 The rate bars are 5-min or hourly averages up to 7 days, and the daily peak 15m rate for 30 and 90 days.
 
+## Gauges
+Two LA County ALERT gauges: **El Segundo Yard** (2531000, 0.01 in per tip) and **Castaic Junction** (2541100,
+0.04 in per tip, has a season normal). The Rain dashboard's main tab switches between them with
+`input_select.rain_gauge`; the report page has its own gauge switch (`?gauge=<id>`, remembered per browser).
+Both have 90-day HA statistics backfills (Castaic's: `tools/rain_backfill_build.py <dir> 2026-12-01T15:00 8.98`)
+and a Blitzortung entry (25 mi): `sensor.el_segundo_yard_lightning_*`, `sensor.castaic_junction_lightning_*`.
+
 ## Rain views service (`rain-views/`)
 A small Python service on the 8gigapi (`rain-views.service`, user `matt`, stdlib only) keeps the gauge's tip log
 and the NWS forecast fresh and publishes one page with eight views: this storm, rainfall explorer (range,
 granularity 5 min to daily, amount/rate/cumulative), forecast (chance of rain, NWS rain amounts, hourly strip),
 storm log, season race, calendar, storm intensity and rain clock.
 - Sources: county 500-day tip log (daily), LA Rain 48h tip feed (every 3 min), NWS LOX 149,40 (every 30 min).
-- Output: `www/rain/index.html` + `data.json`, served by HA at `/local/rain/`, and the same folder on port 8770
+- Output: `www/rain/index.html` + `data.json` (El Segundo) and `data_2541100.json` (Castaic), served by HA at `/local/rain/`, and the same folder on port 8770
   with no-cache headers for the Echo Shows (HA's `/local` sends `X-Frame-Options: SAMEORIGIN` and caches 31 days).
 - URL options: `view=<storm|rainfall|forecast|storms|race|calendar|intensity|clock>`, `embed=1`, `theme=dark|light`,
   `skin=ha` (HA's own background and card colors).

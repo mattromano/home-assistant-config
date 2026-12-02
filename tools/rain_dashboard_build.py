@@ -94,7 +94,48 @@ now["cards"].append({"type": "button", "name": "Open rain report", "icon": "mdi:
                      "grid_options": {"columns": "full", "rows": 1}})
 report = {"title": "Report", "path": "report", "type": "panel", "icon": "mdi:chart-box-outline",
           "cards": [{"type": "iframe", "url": REPORT}]}
-cfg = {"title": "Rain", "views": [{"title": "El Segundo rain", "path": "el-segundo", "type": "sections",
+# ---- gauge switch: the cards above are written for El Segundo; each gauge gets a copy with its own sensors,
+# shown only while input_select.rain_gauge picks it (single-value conditions, so any HA version handles them).
+import copy
+GAUGE_SEL = "input_select.rain_gauge"
+HA_GAUGES = [  # (helper option, rain sensor prefix, Blitzortung prefix, heading)
+    ("El Segundo", "sensor.rain_el_segundo_", "sensor.el_segundo_yard_lightning_", "El Segundo Yard (LA County 2531000)"),
+    ("Castaic", "sensor.rain_castaic_", "sensor.castaic_junction_lightning_", "Castaic Junction (LA County 2541100)"),
+]
+def for_gauge(card, rain, bolt):
+    t = json.dumps(card).replace("sensor.rain_el_segundo_", rain).replace("sensor.el_segundo_yard_lightning_", bolt)
+    return json.loads(t)
+def gauge_cards(cards):
+    out = []
+    for c in cards:
+        if c.get("type") == "heading" or c.get("tap_action", {}).get("action") == "navigate":
+            out.append(c); continue           # shared: headings and the report button
+        for opt, rain, bolt, _ in HA_GAUGES:
+            out.append({"type": "conditional", **FULL, "conditions": [{"condition": "state", "entity": GAUGE_SEL, "state": opt}],
+                        "card": for_gauge(c, rain, bolt)})
+    return out
+heading = now["cards"][0]
+heading["heading"] = "Rain gauges"
+gauge_row = row(GAUGE_SEL, [(opt, opt) for opt, *_ in HA_GAUGES])
+now_cards = gauge_cards(now["cards"][1:])
+# Castaic has a season normal from LA Rain: add "% of normal" under its season row
+for c in now_cards:
+    if c.get("type") == "conditional" and c["conditions"][0]["state"] == "Castaic" and c["card"].get("type") == "entities":
+        ents = c["card"]["entities"]; i = next(k for k, e in enumerate(ents) if e.get("entity") == "sensor.rain_castaic_season")
+        ents[i + 1:i + 1] = [{"entity": "sensor.rain_castaic_percent_of_normal", "name": "Season % of normal"},
+                             {"entity": "sensor.rain_castaic_season_normal", "name": "Season normal (to date)"}]
+now = dict(now, cards=[heading, gauge_row] + now_cards)
+hist = dict(hist, cards=hist["cards"][:1] + gauge_cards(hist["cards"][1:]))
+# the range/mode/grain helpers are shared, so their rows only need one copy: drop the duplicates
+seen, dedup = set(), []
+for c in hist["cards"]:
+    inner = c.get("card", c)
+    key = json.dumps(inner) if inner.get("type") == "horizontal-stack" or (inner.get("type") == "conditional" and inner.get("card", {}).get("type") == "horizontal-stack") else None
+    if key and key in seen: continue
+    if key: seen.add(key)
+    dedup.append(c if not key else inner)
+hist["cards"] = dedup
+cfg = {"title": "Rain", "views": [{"title": "Rain", "path": "el-segundo", "type": "sections",
                                    "max_columns": 3, "sections": [now, hist]}, report]}
 json.dump(cfg, open(sys.argv[1] + "/dashboards/rain-el-segundo.json", "w", newline="\n"), indent=2)
 print(json.dumps([{"type": "lovelace/config/save", "url_path": "rain-el-segundo", "config": cfg},

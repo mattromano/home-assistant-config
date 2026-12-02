@@ -1,4 +1,4 @@
-<title>El Segundo Rain</title>
+<title>LA County Rain Gauges</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -41,6 +41,7 @@ header.top { padding-block: 20px 4px; }
 .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 h1 { font-family: var(--display); font-weight: 700; font-size: clamp(28px, 4.5vw, 40px); line-height: 1.05; margin: 4px 0 6px; }
 h2 { font-family: var(--display); font-weight: 600; font-size: 24px; line-height: 1.15; margin: 0; text-wrap: balance; }
+.titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .status { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0; color: var(--ink-2); }
 .pill { font-family: var(--mono); font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink); }
 .pill.wet { background: var(--rain); color: #fff; }
@@ -121,8 +122,8 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
 </style>
 
 <header class="top"><div class="wrap">
-  <div class="eyebrow">LA County ALERT gauge 2531000 · El Segundo Yard · 0.01 in per bucket tip</div>
-  <h1>El Segundo rain</h1>
+  <div class="eyebrow" id="gaugeLine">LA County ALERT rain gauge</div>
+  <div class="titlerow"><h1 id="gaugeTitle">Rain</h1><div class="seg" id="gaugePick" aria-label="Gauge"></div></div>
   <p class="status" id="status">Loading…</p>
 </div></header>
 <nav class="rail" aria-label="Views"><div class="wrap">
@@ -138,7 +139,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
       <div class="controls"><span class="seg-label">Granularity</span><div class="seg" id="stormGran"></div></div>
       <div class="sub" id="hyetoLabel">Rain per 5 min (in)</div><div class="chart" id="hyeto"></div>
       <div class="sub">Running total (in)</div><div class="chart" id="mass"></div>
-      <div class="sub">Bucket tips (each tick = 0.01 in)</div><div class="chart" id="barcode"></div>
+      <div class="sub" id="tipLabel">Bucket tips</div><div class="chart" id="barcode"></div>
       <div class="sub">Lightning within 25 mi (GOES-18 satellite; hatched = not checked)</div><div class="chart" id="stormBolts"></div>
       <p class="note" id="stormBoltsNote"></p>
     </div>
@@ -241,6 +242,8 @@ if (Q.get("skin") === "ha") document.documentElement.setAttribute("data-skin", "
 if (EMBED) document.body.classList.add("embed");
 if (VIEW) { document.body.classList.add("single"); const s = document.getElementById(VIEW); if (s) s.classList.add("show"); }
 const shown = id => !VIEW || VIEW === id;
+const DEFAULT_GAUGE = "2531000";
+const fileFor = id => id === DEFAULT_GAUGE ? "data.json" : `data_${id}.json`;
 
 const NS = "http://www.w3.org/2000/svg";
 const $ = s => document.querySelector(s);
@@ -338,7 +341,9 @@ const dirName = deg => COMPASS[Math.round(deg / 22.5) % 16];
 function boltsIn(a, b, maxKm) { return BOLTS.filter(f => f[0] >= a && f[0] < b && f[1] <= maxKm); }
 function checkedMs(a, b) { return SCANNED.reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0); }
 function gaps(a, b) { const out = []; let t = a; for (const [x, y] of SCANNED) { if (y <= t) continue; if (x >= b) break; if (x > t) out.push([t, Math.min(x, b)]); t = Math.max(t, y); } if (t < b) out.push([t, b]); return out; }
+let TIP = 0.01;
 function prep() {
+  TIP = (D.gauge && D.gauge.tip) || 0.01;
   TIPS = D.tips.map(([t, i]) => [P(t).getTime(), i]); CUM = [0]; for (const [, i] of TIPS) CUM.push(CUM[CUM.length - 1] + i);
   const LT = D.lightning || { flashes: [], scanned: [] };
   BOLTS = LT.flashes.map(([t, km, deg, e]) => [P(t).getTime(), km, deg, e]).sort((a, b) => a[0] - b[0]);
@@ -355,10 +360,16 @@ function binsFor(t0, t1, ms) { const out = []; let a = Math.floor(t0 / ms) * ms;
 
 // ---------- header ----------
 function drawHeader() {
+  const g = D.gauge || { id: DEFAULT_GAUGE, name: "El Segundo Yard", short: "El Segundo", tip: 0.01 };
+  $("#gaugeLine").textContent = `LA County ALERT gauge ${g.id} · ${g.name} · ${g.tip} in per bucket tip`;
+  $("#gaugeTitle").textContent = `${g.short} rain`;
+  document.title = `${g.short} Rain`;
+  seg($("#gaugePick"), (D.gauges || []).map(x => ({ v: x.id, label: x.short })), g.id, v => { if (v === gauge) return; gauge = v; store.set("gauge", v); D = null; load(true); });
   const st = $("#status"); st.replaceChildren();
   const n = D.now, wet = n["1h"] > 0;
   st.appendChild(h("span", "pill" + (wet ? " wet" : ""), wet ? "Raining" : D.hoursSinceTip < 24 ? `Dry for ${Math.round(D.hoursSinceTip)} h` : `Dry for ${Math.floor(D.hoursSinceTip / 24)} days`));
-  st.append(`Last hour ${f2(n["1h"])} in · 24 h ${f2(n["24h"])} in · season ${f2(n.season)} in`);
+  const norm = D.gauge && D.gauge.seasonNormal ? ` (${Math.round(n.season / D.gauge.seasonNormal * 100)}% of normal)` : "";
+  st.append(`Last hour ${f2(n["1h"])} in · 24 h ${f2(n["24h"])} in · season ${f2(n.season)} in${norm}`);
   const lt = P(D.lastTip);
   $("#foot").textContent = `Updated ${ft(P(D.generated))} · last bucket tip ${fd(lt)} ${ft(lt)} · tip log since ${fdy(P(D.logStart))}.`;
 }
@@ -374,7 +385,7 @@ function drawStorm() {
   $("#stormWhen").textContent = `${fd(cur.s)} ${ft(cur.s)} – ${fd(cur.e)} ${ft(cur.e)} · ${ago}`;
   const season0 = new Date(D.waterYear, 9, 1), thisSeason = storms.filter(s => s.s >= season0);
   const rank = [...storms].sort((a, b) => b.total - a.total).indexOf(cur) + 1, srank = [...thisSeason].sort((a, b) => b.total - a.total).indexOf(cur) + 1;
-  const tiles = [["Storm total", `${f2(cur.total)} in`, `${Math.round(cur.total * 100)} tips of 0.01 in`], ["Duration", `${cur.hours} h`, "first to last tip"],
+  const tiles = [["Storm total", `${f2(cur.total)} in`, `${Math.round(cur.total / TIP)} tips of ${TIP} in`], ["Duration", `${cur.hours} h`, "first to last tip"],
                  ["Peak 15 min", `${f2(cur.p15)} in`, `${f2(cur.rate)} in/h`], ["Rank", srank > 0 ? `#${srank} of ${thisSeason.length}` : `#${rank}`, `this season · #${rank} of ${storms.length} in log`]];
   const tb = $("#stormTiles"); tb.replaceChildren();
   for (const [k, v, s] of tiles) { const d = h("div", "tile"); d.append(h("div", "k", k), h("div", "v", v), h("div", "s", s)); tb.appendChild(d); }
@@ -406,7 +417,8 @@ function drawStorm() {
   { const host = $("#barcode"); const [s, w] = svgFor(host, 34); const x = lin(t0, t1, L, w - R);
     el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
     D.current.tips.forEach(t => { const tx = x(P(t).getTime()); el("line", { x1: tx, x2: tx, y1: 4, y2: 30, stroke: css("--rain"), "stroke-width": 1.5, opacity: .75 }, s); });
-    txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(D.current.tips.length), s); }
+    txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(D.current.tips.length), s);
+    $("#tipLabel").textContent = `Bucket tips (each tick = ${TIP} in)`; }
   { const host = $("#stormBolts"); const [s, w] = svgFor(host, 34); const x = lin(t0, t1, L, w - R);
     hatchDefs(s); el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
     gaps(t0, t1).forEach(([a, b]) => el("rect", { x: x(a), y: 4, width: Math.max(1, x(b) - x(a)), height: 26, fill: "url(#hatch)" }, s));
@@ -709,10 +721,13 @@ function drawLightning() {
 // ---------- render loop ----------
 const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, lightning: drawLightning, calendar: drawCal, intensity: drawDD, clock: drawClock };
 function render() { if (!D) return; drawHeader(); for (const id in DRAW) if (shown(id)) { try { DRAW[id](); } catch (e) { console.error(id, e); } } }
-async function load() {
-  try { const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); D = await r.json(); prep(); render(); }
-  catch (e) { if (!D) $("#status").textContent = "Rain data isn't available right now (" + e.message + "). Retrying in a minute."; setTimeout(load, 60000); return; }
-  setTimeout(load, 180000);
+let gauge = Q.get("gauge") || store.get("gauge", DEFAULT_GAUGE), loadTimer = 0;
+async function load(switching) {
+  clearTimeout(loadTimer);   // one refresh timer, also when the gauge switch reloads
+  if (switching) $("#status").textContent = "Loading…";
+  try { const r = await fetch(fileFor(gauge) + "?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error("HTTP " + r.status); D = await r.json(); prep(); render(); }
+  catch (e) { if (!D) $("#status").textContent = "Rain data isn't available right now (" + e.message + "). Retrying in a minute."; loadTimer = setTimeout(load, 60000); return; }
+  loadTimer = setTimeout(load, 180000);
 }
 const links = [...document.querySelectorAll("nav.rail a")];
 // highlight the tab of the last section whose top has passed the upper third of the window

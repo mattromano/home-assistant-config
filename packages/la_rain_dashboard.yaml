@@ -31,3 +31,11 @@ input_select:
       - "Hourly"
       - "Daily"
     initial: "Auto"
+  # Which gauge the Rain dashboard's main tab shows.
+  rain_gauge:
+    name: Rain dashboard gauge
+    icon: mdi:map-marker-radius
+    options:
+      - "El Segundo"
+      - "Castaic"
+    initial: "El Segundo"

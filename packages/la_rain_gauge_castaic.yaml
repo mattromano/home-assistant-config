@@ -1,0 +1,119 @@
+# LA County ALERT gauge 2541100 ("Castaic Junction"), via the LA Rain server (github.com/pachterlab/larain).
+# Same setup as la_rain_gauge.yaml (El Segundo). This gauge's bucket is 0.04 in per tip, so its short
+# windows and rates move in 0.04 in steps. Season normal comes from LA Rain's season average.
+rest:
+  - resource: https://api.larain.info/api/gauge?id=2541100&d=2
+    scan_interval: 120
+    timeout: 30
+    sensor:
+      - name: "Rain Castaic 15m"
+        unique_id: la_rain_2541100_15m
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: &castaic_tips_ok "{{ value_json is defined and value_json.rows is defined }}"
+        value_template: >
+          {% set cutoff = (now() - timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 30m"
+        unique_id: la_rain_2541100_30m
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 1h"
+        unique_id: la_rain_2541100_1h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 2h"
+        unique_id: la_rain_2541100_2h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 3h"
+        unique_id: la_rain_2541100_3h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 6h"
+        unique_id: la_rain_2541100_6h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=6)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 12h"
+        unique_id: la_rain_2541100_12h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=12)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+      - name: "Rain Castaic 24h"
+        unique_id: la_rain_2541100_24h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: *castaic_tips_ok
+        value_template: >
+          {% set cutoff = (now() - timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%S') %}
+          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+
+  - resource: https://api.larain.info/api/gauges
+    scan_interval: 300
+    timeout: 30
+    sensor:
+      - name: "Rain Castaic Season"
+        unique_id: la_rain_2541100_season
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: total
+        availability: &castaic_listed "{{ value_json is defined and (value_json.gauges | selectattr('id','eq','2541100') | list | count) > 0 }}"
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2541100') | first)['in']['season'] | float(0) }}"
+      - name: "Rain Castaic Season normal"
+        unique_id: la_rain_2541100_season_normal
+        unit_of_measurement: "in"
+        device_class: precipitation
+        availability: *castaic_listed
+        value_template: "{{ (value_json.gauges | selectattr('id','eq','2541100') | first)['in']['seasonAvg'] | float(0) }}"
+
+template:
+  - sensor:
+      - name: "Rain Castaic rate 15m"
+        unique_id: la_rain_2541100_rate_15m
+        unit_of_measurement: "in/h"
+        device_class: precipitation_intensity
+        state_class: measurement
+        state: "{{ (states('sensor.rain_castaic_15m') | float(0) * 4) | round(2) }}"
+      - name: "Rain Castaic rate 30m"
+        unique_id: la_rain_2541100_rate_30m
+        unit_of_measurement: "in/h"
+        device_class: precipitation_intensity
+        state_class: measurement
+        state: "{{ (states('sensor.rain_castaic_30m') | float(0) * 2) | round(2) }}"
+      - name: "Rain Castaic percent of normal"
+        unique_id: la_rain_2541100_pct_normal
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: "{{ states('sensor.rain_castaic_season_normal') | float(0) > 0 }}"
+        state: "{{ (states('sensor.rain_castaic_season') | float(0) / states('sensor.rain_castaic_season_normal') | float(1) * 100) | round(0) }}"

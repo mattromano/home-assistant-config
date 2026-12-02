@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Rain views service for LA County ALERT gauge 2531000 (El Segundo Yard).
+"""Rain views service for LA County ALERT gauges (GAUGES below: El Segundo Yard, Castaic Junction).
 
-Keeps a local copy of the gauge's bucket-tip log (each tip = 0.01 in) and the NWS forecast,
-and writes data.json + index.html into OUT_DIR (Home Assistant's www/rain, served at /local/rain/).
+Keeps a local copy of each gauge's bucket-tip log (El Segundo 0.01 in per tip, Castaic 0.04 in) and its
+NWS forecast, and writes one data file per gauge (data.json for El Segundo, data_<id>.json for the others)
++ index.html into OUT_DIR (Home Assistant's www/rain, served at /local/rain/).
 It also serves OUT_DIR on PORT with no-cache headers for the Echo Shows, which can't frame
 Home Assistant's own pages.
 
 Refresh schedule:
   - county 500-day tip log (pw.lacounty.gov): once a day, and at start if the store is stale
   - LA Rain 48h tip feed (api.larain.info, live county fetch with a 2-min cache): every 3 min
-  - NWS gridpoint forecast + hourly forecast (api.weather.gov LOX 149,40): every 30 min
+  - LA Rain gauge summary (season normals): every 3 min
+  - NWS gridpoint forecast + hourly forecast (api.weather.gov, each gauge's grid cell): every 30 min
 Stdlib only (Python 3.9+), except lightning.py, which needs python3-h5py for the GOES-18 files.
 """
 import bisect, datetime as dt, http.server, json, os, re, shutil, socketserver, sys, threading, time, traceback
@@ -17,17 +19,22 @@ import urllib.request
 from collections import defaultdict
 from zoneinfo import ZoneInfo
 
-GAUGE = "2531000"
+GAUGES = [  # file: the data file the page loads for this gauge (El Segundo keeps data.json for older links)
+    {"id": "2531000", "name": "El Segundo Yard", "short": "El Segundo", "lat": 33.91709, "lon": -118.38805,
+     "grid": "LOX/149,40", "file": "data.json", "store": "tips.json"},
+    {"id": "2541100", "name": "Castaic Junction", "short": "Castaic", "lat": 34.43893, "lon": -118.60686,
+     "grid": "LOX/145,64", "file": "data_2541100.json", "store": "tips_2541100.json"},
+]
 OUT_DIR = os.environ.get("RAIN_OUT_DIR", "/mnt/usb1/homeassistant/config/www/rain")
 STATE_DIR = os.environ.get("RAIN_STATE_DIR", os.path.expanduser("~/.local/state/rain-views"))
 PORT = int(os.environ.get("RAIN_PORT", "8770"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("America/Los_Angeles")
 UA = "rain-views/1.0 (home dashboard)"
-COUNTY = f"https://pw.lacounty.gov/wrd/rainfall/Home/ViewDuration?id={GAUGE}&duration=500"
-LARAIN = f"https://api.larain.info/api/gauge?id={GAUGE}&d=2"
-NWS_GRID = "https://api.weather.gov/gridpoints/LOX/149,40"
-NWS_HOURLY = "https://api.weather.gov/gridpoints/LOX/149,40/forecast/hourly"
+COUNTY = "https://pw.lacounty.gov/wrd/rainfall/Home/ViewDuration?id={id}&duration=500"
+LARAIN = "https://api.larain.info/api/gauge?id={id}&d=2"
+LARAIN_ALL = "https://api.larain.info/api/gauges"
+NWS = "https://api.weather.gov/gridpoints/{grid}"
 STORM_GAP = dt.timedelta(hours=6)
 DUR = [15, 30, 60, 120, 180, 360, 720, 1440]
 
@@ -45,8 +52,9 @@ def write_atomic(path, text):
 
 # ---------------- tip store: {"YYYY-MM-DDTHH:MM:SS": inc} in Pacific local time ----------------
 class Store:
-    def __init__(self):
-        self.path = os.path.join(STATE_DIR, "tips.json")
+    def __init__(self, gauge):
+        self.gauge = gauge
+        self.path = os.path.join(STATE_DIR, gauge["store"])
         self.tips, self.full_at, self.short_at = {}, 0, 0
         try:
             j = json.load(open(self.path))
@@ -65,7 +73,7 @@ class Store:
             if i > 0: self.tips[t] = round(self.tips.get(t, 0) + i, 2)
 
     def refresh_full(self):
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fetch(COUNTY, timeout=180)))
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fetch(COUNTY.format(id=self.gauge["id"]), timeout=180)))
         rows = [(dt.datetime.strptime(f"{a} {b}", "%m/%d/%Y %I:%M:%S %p").isoformat(), float(i))
                 for a, b, i, _ in re.findall(r"(\d{1,2}/\d{1,2}/\d{4}) (\d{1,2}:\d{2}:\d{2} [AP]M) ([-\d.]+) ([-\d.]+)", text)]
         if len(rows) < 100: raise RuntimeError(f"county page returned {len(rows)} rows")
@@ -74,10 +82,10 @@ class Store:
         self.tips = keep_old
         self.replace_range(rows, rows[0][0])
         self.full_at = time.time(); self.save()
-        log(f"county: {len(rows)} rows, store {len(self.tips)} tips")
+        log(f"county {self.gauge['short']}: {len(rows)} rows, store {len(self.tips)} tips")
 
     def refresh_short(self):
-        j = json.loads(fetch(LARAIN, timeout=45, accept="application/json"))
+        j = json.loads(fetch(LARAIN.format(id=self.gauge["id"]), timeout=45, accept="application/json"))
         rows = [(r["t"], float(r["inc"])) for r in j.get("rows", [])]
         if not rows: raise RuntimeError("LA Rain tip feed empty")
         rows.sort()
@@ -89,9 +97,9 @@ def iso_dur_hours(s):
     m = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?", s)
     return int(m.group(1) or 0) * 24 + int(m.group(2) or 0)
 
-def fetch_forecast():
-    grid = json.loads(fetch(NWS_GRID, timeout=45, accept="application/geo+json"))["properties"]
-    hourly = json.loads(fetch(NWS_HOURLY, timeout=45, accept="application/geo+json"))["properties"]["periods"]
+def fetch_forecast(cell):
+    grid = json.loads(fetch(NWS.format(grid=cell), timeout=45, accept="application/geo+json"))["properties"]
+    hourly = json.loads(fetch(NWS.format(grid=cell) + "/forecast/hourly", timeout=45, accept="application/geo+json"))["properties"]["periods"]
     qpf = []
     for v in grid["quantitativePrecipitation"]["values"]:
         start, d = v["validTime"].split("/")
@@ -109,7 +117,7 @@ def fetch_forecast():
 # ---------------- derived views ----------------
 def r2(x): return round(x + 1e-9, 2)
 
-def build(store, forecast, status):
+def build(store, forecast, status, gauge, normal):
     now = dt.datetime.now(TZ).replace(tzinfo=None)
     tips = sorted((dt.datetime.fromisoformat(k), v) for k, v in store.tips.items())
     if not tips: raise RuntimeError("no tips in store")
@@ -144,7 +152,9 @@ def build(store, forecast, status):
     eps = dt.timedelta(microseconds=1)
     while x <= b_plot:
         bins.append([x.isoformat(), r2(cum(x + dt.timedelta(minutes=5) - eps) - cum(x - eps))]); x += dt.timedelta(minutes=5)
-    storm_tips = [t.isoformat() for t, i in tips if a <= t <= b for _ in range(int(round(i / 0.01)))]
+    incs = [round(i, 2) for _, i in tips[-2000:]]
+    tip = max(set(incs), key=incs.count)          # bucket size: 0.01 in at El Segundo, 0.04 in at Castaic
+    storm_tips = [t.isoformat() for t, i in tips if a <= t <= b for _ in range(max(1, int(round(i / tip))))]
     # daily totals
     daily = defaultdict(float)
     for t, i in tips: daily[t.date()] += i
@@ -165,7 +175,9 @@ def build(store, forecast, status):
     dry = [[p[0].isoformat(), q[0].isoformat(), round((q[0] - p[0]).total_seconds() / 86400, 1)]
            for p, q in zip(tips, tips[1:]) if q[0] - p[0] >= dt.timedelta(days=1)]
     since_last = (now - T[-1]).total_seconds() / 3600
-    out = {"generated": now.isoformat(timespec="minutes"), "logStart": tips[0][0].isoformat(), "lastTip": T[-1].isoformat(),
+    out = {"gauge": {k: gauge[k] for k in ("id", "name", "short", "lat", "lon")} | {"tip": tip, "seasonNormal": normal},
+           "gauges": [{"id": g["id"], "short": g["short"], "file": g["file"]} for g in GAUGES],
+           "generated": now.isoformat(timespec="minutes"), "logStart": tips[0][0].isoformat(), "lastTip": T[-1].isoformat(),
            "hoursSinceTip": round(since_last, 1), "ongoing": ongoing, "storms": storms, "durations": DUR, "days": days,
            "race": race, "waterYear": wy(now), "hod": [r2(v) for v in hod], "dry": dry,
            "current": {"bins": bins, "tips": storm_tips},
@@ -215,28 +227,42 @@ def main():
     threading.Thread(target=serve, daemon=True).start()
     sys.path.insert(0, HERE)
     import lightning
-    bolts = lightning.Lightning(STATE_DIR)
+    bolts = lightning.Lightning(STATE_DIR, {g["id"]: (g["lat"], g["lon"]) for g in GAUGES})
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
-    store, forecast, nws_at = Store(), None, 0
-    status = {}
+    st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}
+    normals = {}
     while True:
         t0 = time.time()
         stamp = dt.datetime.now(TZ).strftime("%Y-%m-%dT%H:%M")
-        if t0 - store.full_at > 86400:
-            try: store.refresh_full(); status["county"] = {"ok": stamp}
-            except Exception as e: status["county"] = {"error": str(e)[:200], "at": stamp}; log("county failed:", e)
-        try: store.refresh_short(); status["larain"] = {"ok": stamp}
-        except Exception as e: status["larain"] = {"error": str(e)[:200], "at": stamp}; log("LA Rain failed:", e)
-        if t0 - nws_at > 1800:
-            try: forecast = fetch_forecast(); nws_at = t0; status["nws"] = {"ok": stamp}
-            except Exception as e: status["nws"] = {"error": str(e)[:200], "at": stamp}; log("NWS failed:", e)
-        try:
-            out = build(store, forecast, status)
-            bolts.windows, bolts.stormy = storm_windows(out), is_stormy(out)
-            out["lightning"] = dict(bolts.summary(TZ), live=bolts.stormy)
-            write_atomic(os.path.join(OUT_DIR, "data.json"), json.dumps(out, separators=(",", ":")))
-        except Exception:
-            log("build failed:", traceback.format_exc())
+        try:   # season normals ("seasonAvg") for the "% of normal" figure; El Segundo has none
+            normals = {g["id"]: g["in"].get("seasonAvg") for g in json.loads(fetch(LARAIN_ALL, timeout=45))["gauges"]}
+        except Exception as e:
+            log("LA Rain summary failed:", e)
+        outs = {}
+        for g in GAUGES:
+            x = st[g["id"]]; store, status = x["store"], x["status"]
+            if t0 - store.full_at > 86400:
+                try: store.refresh_full(); status["county"] = {"ok": stamp}
+                except Exception as e: status["county"] = {"error": str(e)[:200], "at": stamp}; log("county failed:", g["short"], e)
+            try: store.refresh_short(); status["larain"] = {"ok": stamp}
+            except Exception as e: status["larain"] = {"error": str(e)[:200], "at": stamp}; log("LA Rain failed:", g["short"], e)
+            if t0 - x["nws_at"] > 1800:
+                try: x["forecast"] = fetch_forecast(g["grid"]); x["nws_at"] = t0; status["nws"] = {"ok": stamp}
+                except Exception as e: status["nws"] = {"error": str(e)[:200], "at": stamp}; log("NWS failed:", g["short"], e)
+            try: outs[g["id"]] = build(store, x["forecast"], status, g, normals.get(g["id"]))
+            except Exception: log("build failed:", g["short"], traceback.format_exc())
+        # lightning: backfill every gauge's storms (newest first), live while any gauge is stormy
+        wins = [(a, b, gid) for gid, out in outs.items() for a, b in storm_windows(out)]
+        bolts.windows = sorted(wins, key=lambda w: w[1], reverse=True)
+        bolts.stormy = any(is_stormy(out) for out in outs.values())
+        for g in GAUGES:
+            out = outs.get(g["id"])
+            if not out: continue
+            try:
+                out["lightning"] = dict(bolts.summary(TZ, g["id"]), live=bolts.stormy)
+                write_atomic(os.path.join(OUT_DIR, g["file"]), json.dumps(out, separators=(",", ":")))
+            except Exception:
+                log("write failed:", g["short"], traceback.format_exc())
         if "--once" in sys.argv: return
         time.sleep(max(30, 180 - (time.time() - t0)))
 

@@ -13,7 +13,9 @@
 #          use the same baseline: sum = (rain since Oct 1 2026) - 3.08, extended backwards as plain
 #          cumulative rain, so it stays continuous across the Oct 1 reset.
 # Import only hours that end before HA's own first statistics (END below). Season gets 2 extra lead-in days.
-# Usage: python -I rain_backfill_build.py <dir>
+# Usage: python -I rain_backfill_build.py <dir> [END HA_BASE]
+#   El Segundo (default): END 2026-12-01T12:00, HA_BASE 3.08. Castaic Junction: 2026-12-01T15:00 8.98.
+#   END = start of the hour HA's own statistics begin; HA_BASE = the season sensor's first reading in HA.
 import re, sys, json, bisect, datetime as dt
 from zoneinfo import ZoneInfo
 
@@ -24,6 +26,8 @@ SEASON_START = dt.datetime(2026, 10, 1, 0, 0, tzinfo=TZ)
 HA_BASE = 3.08                                         # season value where HA's own sum is 0
 
 d = sys.argv[1]
+if len(sys.argv) > 3:
+    END = dt.datetime.fromisoformat(sys.argv[2]).replace(tzinfo=TZ); HA_BASE = float(sys.argv[3])
 text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", open(f"{d}/lac.html", encoding="utf-8", errors="replace").read()))
 tips = sorted((dt.datetime.strptime(f"{a} {b}", "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=TZ).astimezone(UTC), float(i))
               for a, b, i, _ in re.findall(r"(\d{1,2}/\d{1,2}/\d{4}) (\d{1,2}:\d{2}:\d{2} [AP]M) ([-\d.]+) ([-\d.]+)", text))
