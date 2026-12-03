@@ -1,0 +1,15 @@
+[Unit]
+Description=Hue watch (was @reboot cron; now waits for the network and restarts on failure)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/hue-watch
+ExecStart=/usr/bin/python3 /home/matt/hue-watch/hue_watch.py
+StandardError=append:/home/matt/hue-watch/run.err
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
