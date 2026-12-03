@@ -1,0 +1,38 @@
+# LAX runway tracker (lax-runways/, port 8771 on this Pi): today's numbers as HA sensors for the Home overview.
+# state.json is rewritten every few seconds; HA polls it once a minute. Reload with rest.reload.
+rest:
+  - resource: http://127.0.0.1:8771/state.json
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: LAX movements today
+        unique_id: lax_runways_movements_today
+        icon: mdi:airplane
+        value_template: "{{ value_json.today.total }}"
+        unit_of_measurement: flights
+        state_class: total
+      - name: LAX go-arounds today
+        unique_id: lax_runways_goarounds_today
+        icon: mdi:airplane-alert
+        value_template: >-
+          {{ value_json.today.byRunway.items() | selectattr(0, 'search', 'goaround') | map(attribute=1) | sum }}
+        unit_of_measurement: go-arounds
+        state_class: total
+      - name: LAX flow
+        unique_id: lax_runways_flow
+        icon: mdi:windsock
+        value_template: "{{ {'west': 'West (normal)', 'east': 'East (over the ocean)'}.get(value_json.flow, value_json.flow | default('unknown')) }}"
+      - name: LAX aircraft tracked
+        unique_id: lax_runways_aircraft_tracked
+        icon: mdi:radar
+        value_template: "{{ value_json.status.feed.aircraft | default(0) }}"
+        unit_of_measurement: aircraft
+        state_class: measurement
+      - name: LAX last movement
+        unique_id: lax_runways_last_movement
+        icon: mdi:airplane-takeoff
+        value_template: >-
+          {%- set m = (value_json.live or []) + (value_json.recent or []) -%}
+          {%- if m -%}{%- set f = m[0] -%}
+          {{ (f.callsign or f.reg or 'Unknown') ~ ' · ' ~ {'takeoff': 'took off', 'landing': 'landed', 'goaround': 'went around'}.get(f.kind, f.kind) ~ ' ' ~ f.runway }}
+          {%- else -%}None yet{%- endif -%}

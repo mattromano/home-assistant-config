@@ -1,0 +1,841 @@
+{
+  "title": "Home",
+  "views": [
+    {
+      "title": "Home",
+      "path": "home",
+      "icon": "mdi:home",
+      "type": "sections",
+      "max_columns": 4,
+      "badges": [
+        {
+          "type": "entity",
+          "entity": "person.matt",
+          "show_name": false,
+          "show_state": true,
+          "show_icon": true,
+          "icon": "mdi:account"
+        },
+        {
+          "type": "entity",
+          "entity": "weather.home",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Outside"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.bedroom_temperature",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Bedroom"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.office_temperature",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Office"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.home_network_status",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Internet",
+          "icon": "mdi:web",
+          "color": "blue"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.home_network_connected_clients",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Online",
+          "icon": "mdi:devices"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.rain_el_segundo_24h",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Rain 24h",
+          "icon": "mdi:weather-pouring"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.lax_movements_today",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "LAX today",
+          "icon": "mdi:airplane"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.f1_next_race",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Next F1",
+          "icon": "mdi:flag-checkered"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.sun_next_setting",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Sunset",
+          "icon": "mdi:weather-sunset-down",
+          "visibility": [
+            {
+              "condition": "state",
+              "entity": "sun.sun",
+              "state": "above_horizon"
+            }
+          ]
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.sun_next_rising",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Sunrise",
+          "icon": "mdi:weather-sunset-up",
+          "visibility": [
+            {
+              "condition": "state",
+              "entity": "sun.sun",
+              "state": "below_horizon"
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Home",
+              "icon": "mdi:home-thermometer",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/room-temps"
+              }
+            },
+            {
+              "type": "weather-forecast",
+              "entity": "weather.home",
+              "forecast_type": "daily",
+              "show_forecast": true,
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.bedroom_temperature",
+              "name": "Bedroom",
+              "icon": "mdi:bed",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.bedroom_humidity",
+              "name": "Bedroom humidity",
+              "icon": "mdi:water-percent",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.office_temperature",
+              "name": "Office",
+              "icon": "mdi:desk",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.office_pressure",
+              "name": "Office pressure",
+              "icon": "mdi:gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "history-graph",
+              "title": "Rooms, last 24 hours",
+              "hours_to_show": 24,
+              "entities": [
+                {
+                  "entity": "sensor.bedroom_temperature",
+                  "name": "Bedroom"
+                },
+                {
+                  "entity": "sensor.office_temperature",
+                  "name": "Office"
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Lights",
+              "icon": "mdi:lightbulb-group"
+            },
+            {
+              "type": "tile",
+              "entity": "light.bedroom_bedroom",
+              "name": "Bedroom",
+              "color": "amber",
+              "features": [
+                {
+                  "type": "light-brightness"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "select.bedroom_bedroom_scene",
+              "name": "Bedroom scene",
+              "icon": "mdi:palette",
+              "hide_state": true,
+              "features": [
+                {
+                  "type": "select-options"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "light.office_office",
+              "name": "Office",
+              "color": "amber",
+              "features": [
+                {
+                  "type": "light-brightness"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "select.office_office_scene",
+              "name": "Office scene",
+              "icon": "mdi:palette",
+              "hide_state": true,
+              "features": [
+                {
+                  "type": "select-options"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "light.living_room_living_room",
+              "name": "Living room",
+              "color": "amber",
+              "features": [
+                {
+                  "type": "light-brightness"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "select.living_room_living_room_scene",
+              "name": "Living room scene",
+              "icon": "mdi:palette",
+              "hide_state": true,
+              "features": [
+                {
+                  "type": "select-options"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "media_player.living_room_tv",
+              "name": "Living room TV",
+              "icon": "mdi:television",
+              "features": [
+                {
+                  "type": "media-player-volume-slider"
+                }
+              ],
+              "features_position": "inline",
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Rain",
+              "icon": "mdi:weather-pouring",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/rain-el-segundo"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.rain_el_segundo_season",
+              "name": "El Segundo season",
+              "icon": "mdi:water",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.rain_el_segundo_24h",
+              "name": "El Segundo 24h",
+              "icon": "mdi:weather-rainy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.rain_stevenson_ranch_season",
+              "name": "Stevenson Ranch season",
+              "icon": "mdi:water",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.rain_stevenson_ranch_percent_of_normal",
+              "name": "Stevenson % of normal",
+              "icon": "mdi:percent",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.rain_el_segundo_rate_15m",
+              "name": "Raining now",
+              "icon": "mdi:weather-pouring",
+              "color": "blue",
+              "visibility": [
+                {
+                  "condition": "numeric_state",
+                  "entity": "sensor.rain_el_segundo_rate_15m",
+                  "above": 0
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.el_segundo_yard_lightning_counter",
+              "name": "Lightning (El Segundo)",
+              "icon": "mdi:flash",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "numeric_state",
+                  "entity": "sensor.el_segundo_yard_lightning_counter",
+                  "above": 0
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.el_segundo_yard_lightning_distance",
+              "name": "Nearest strike",
+              "icon": "mdi:map-marker-distance",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "numeric_state",
+                  "entity": "sensor.el_segundo_yard_lightning_counter",
+                  "above": 0
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.stevenson_ranch_lightning_counter",
+              "name": "Lightning (Stevenson)",
+              "icon": "mdi:flash",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "numeric_state",
+                  "entity": "sensor.stevenson_ranch_lightning_counter",
+                  "above": 0
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "button",
+              "name": "Open rain report",
+              "icon": "mdi:chart-bar",
+              "show_state": false,
+              "icon_height": "24px",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/rain-el-segundo/report"
+              },
+              "layout_options": {
+                "grid_rows": 1
+              },
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Network",
+              "icon": "mdi:router-network",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/home-network"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_status",
+              "name": "Internet",
+              "icon": "mdi:web",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_connected_clients",
+              "name": "Devices online",
+              "icon": "mdi:devices",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_download_speed",
+              "name": "Download",
+              "icon": "mdi:download",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_upload_speed",
+              "name": "Upload",
+              "icon": "mdi:upload",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.eero_office_status",
+              "name": "Office eero",
+              "icon": "mdi:router-wireless",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.eero_family_room_status",
+              "name": "Family Room eero",
+              "icon": "mdi:router-wireless",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_data_this_week",
+              "name": "Data this week",
+              "icon": "mdi:chart-donut",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.home_network_connected_guest_clients",
+              "name": "Guests",
+              "icon": "mdi:account-multiple-outline",
+              "grid_options": {
+                "columns": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Devices",
+              "icon": "mdi:devices",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/home-network"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.4gigpi_wireless_connected",
+              "name": "Office Pi",
+              "icon": "mdi:raspberry-pi",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.8gigapi_wireless_connected",
+              "name": "Bedroom Pi (HA)",
+              "icon": "mdi:raspberry-pi",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.amazon_04cc23ce8_wireless_connected",
+              "name": "Echo Show 5",
+              "icon": "mdi:tablet",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.linux_wireless_connected",
+              "name": "Echo Show 8",
+              "icon": "mdi:tablet",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.hue_bridge_wired_connected",
+              "name": "Hue Bridge",
+              "icon": "mdi:bridge",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.mattpc2_wired_connected",
+              "name": "PC",
+              "icon": "mdi:desktop-tower",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "switch.echo_show_5_camera_armed",
+              "name": "Echo cam armed",
+              "icon": "mdi:cctv",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "switch.echo_show_5_camera_armed",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "update.eero_office_firmware",
+              "name": "Office eero update",
+              "icon": "mdi:update",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "update.eero_office_firmware",
+                  "state": "on"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "update.eero_family_room_firmware",
+              "name": "Family Room eero update",
+              "icon": "mdi:update",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "update.eero_family_room_firmware",
+                  "state": "on"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "LAX runways",
+              "icon": "mdi:airplane",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/lax-runways"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.lax_flow",
+              "name": "Flow",
+              "icon": "mdi:windsock",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.lax_movements_today",
+              "name": "Movements today",
+              "icon": "mdi:airplane",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.lax_go_arounds_today",
+              "name": "Go-arounds today",
+              "icon": "mdi:airplane-alert",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.lax_aircraft_tracked",
+              "name": "Aircraft nearby",
+              "icon": "mdi:radar",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.lax_last_movement",
+              "name": "Latest",
+              "icon": "mdi:airplane-takeoff",
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Formula 1",
+              "icon": "mdi:flag-checkered",
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "/f1-live"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_next_race",
+              "name": "Next race",
+              "icon": "mdi:calendar-clock",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_last_race_results",
+              "name": "Last winner",
+              "icon": "mdi:trophy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.f1_race_week",
+              "name": "Race week",
+              "icon": "mdi:calendar-star",
+              "color": "blue",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "weather.f1_weather",
+              "name": "Track weather",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_session_status",
+              "name": "Session",
+              "icon": "mdi:timer-outline",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.f1_session_status",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_track_status",
+              "name": "Track",
+              "icon": "mdi:flag",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.f1_session_status",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_top_three_p1",
+              "name": "P1",
+              "icon": "mdi:podium-gold",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.f1_session_status",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.f1_session_time_remaining",
+              "name": "Time left",
+              "icon": "mdi:timer-sand",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.f1_session_status",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

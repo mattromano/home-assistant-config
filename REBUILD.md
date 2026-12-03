@@ -87,6 +87,7 @@ cat /mnt/usb1/backups/8gigapi-ssd/STATUS          # when it last ran and whether
 sudo rsync -aHAX $B/home/matt/ /home/matt/
 sudo chown -R matt:matt /home/matt               # a root rsync leaves some folders root-owned; services then fail
 sudo cp -a $B/etc/kitchen-sensor.conf $B/etc/phone-calendar.conf $B/etc/network-views.env /etc/
+sudo cp -a $B/etc/kitchen-ha /etc/                # HA API token used to save dashboards over the websocket
 sudo chown root:matt /etc/phone-calendar.conf && sudo chmod 640 /etc/phone-calendar.conf
 sudo cp -a $B/etc/systemd/system/*.service /etc/systemd/system/
 sudo cp -a $B/usr/local/sbin/ssd-backup.sh /usr/local/sbin/

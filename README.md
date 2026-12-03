@@ -26,6 +26,22 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
   To restore it, paste the JSON into the dashboard's raw configuration editor.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
+## Home dashboard (the default)
+`tools/overview_dashboard_build.py` generates `dashboards/overview.json`: the **Home** dashboard (`/home-glance`,
+sections view), set as the default dashboard in Settings → Dashboards so it opens instead of HA's built-in Overview.
+A strip of badges (presence, outside, room temps, internet, rain 24h, LAX today, next F1, sunset/sunrise) and one
+section per system: Home (forecast, rooms, 24 h chart), Lights (room brightness, scenes, TV), Rain, Network,
+Devices (are the Pis, Echo Shows, Hue Bridge and PC online), LAX runways and Formula 1. Each section heading opens
+that system's own dashboard. Tiles that only matter sometimes (raining now, lightning, eero updates, live F1
+session) are hidden until they apply.
+- `packages/lax_runways.yaml`: LAX sensors from the tracker's `state.json` (port 8771): movements and go-arounds today,
+  flow, aircraft nearby, latest movement. Reload with `rest.reload`.
+- `packages/overview.yaml`: `sensor.home_network_data_this_week` in GB (the eero sensor stays in bytes because the
+  Network dashboard's chart divides it itself).
+- To save: run the script, then send its commands over HA's websocket. The API token is `/etc/kitchen-ha/api_token`
+  on the Pi (root-only).
+- To go back to HA's built-in Overview: Settings → Dashboards → Overview → Set as default.
+
 ## Rain history backfill
 HA's statistics for all 11 rain sensors are backfilled from 2026-09-01 to 2026-12-01 12:00 PST (when HA's own
 recording took over), built from the county's bucket-tip log by `tools/rain_backfill_build.py`. These are hourly

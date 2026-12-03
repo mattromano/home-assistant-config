@@ -1,0 +1,11 @@
+# Helpers for the Home overview dashboard (tools/overview_dashboard_build.py). Reload with template.reload.
+# The eero data sensors stay in bytes because the Network dashboard's charts divide by 1e9 themselves.
+template:
+  - sensor:
+      - name: Home network data this week
+        unique_id: overview_home_network_data_week_gb
+        icon: mdi:chart-donut
+        unit_of_measurement: GB
+        state_class: measurement
+        availability: "{{ has_value('sensor.home_network_data_usage_week') }}"
+        state: "{{ (states('sensor.home_network_data_usage_week') | float / 1e9) | round(1) }}"
