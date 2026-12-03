@@ -5,6 +5,18 @@
       "title": "Home",
       "path": "home",
       "icon": "mdi:home",
+      "type": "panel",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/home/index.html?v=4"
+        }
+      ]
+    },
+    {
+      "title": "Tiles",
+      "path": "tiles",
+      "icon": "mdi:view-grid",
       "type": "sections",
       "max_columns": 4,
       "badges": [

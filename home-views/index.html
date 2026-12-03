@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Home: the 8gigapi's at-a-glance page. Lives in HA's www/home/, shown by the Home dashboard in a full-height frame.
+   Live state comes from the parent Home Assistant page (same origin); rain, LAX and network history from the
+   JSON the Pi's services already publish under /local. Colours: Okabe-Ito-derived blue/amber pair, validated
+   for both themes (dataviz validate_palette.js). Blue = good / rain / online, amber = planes, warmth, attention. */
+:root {
+  --bg: #0f1922; --surface: #15212c; --surface-2: #1b2935; --rule: #243442; --grid: #1f2e3b;
+  --ink: #e6edf2; --muted: #8c9daa; --faint: #5e7080; --night: #0a131b;
+  --blue: #4c9be0; --amber: #c98222; --context: #4d5d6b;
+  --sans: Barlow, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --cond: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #e9eef1; --surface: #ffffff; --surface-2: #f2f5f7; --rule: #d5dee4; --grid: #e3e9ed;
+  --ink: #13212c; --muted: #56687a; --faint: #8797a4; --night: #d6dfe6;
+  --blue: #2f72b8; --amber: #b86e12; --context: #b3c0ca;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font: 15px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 20px 28px 36px; }
+
+/* ---- header ---- */
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 28px; }
+.when h1 { font: 600 30px/1.1 var(--cond); margin: 0; letter-spacing: .2px; }
+.when .clock { font: 500 30px/1.1 var(--cond); color: var(--muted); margin-left: 10px; font-variant-numeric: tabular-nums; }
+.status { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; }
+.status li { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+.status li b { color: var(--ink); font-weight: 600; }
+.status svg { width: 16px; height: 16px; flex: none; }
+.ok { color: var(--blue); } .warn { color: var(--amber); }
+
+/* ---- hero ---- */
+.hero { display: grid; grid-template-columns: minmax(320px, 600px) minmax(300px, 1fr); gap: 20px 36px; margin-top: 18px; align-items: start; }
+.dial { position: relative; container-type: inline-size; }
+.dial svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dial .centre { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.centre .temp { font: 700 min(17cqw, 104px)/0.9 var(--cond); letter-spacing: -1px; }
+.centre .cond { font: 500 clamp(12px, 3.3cqw, 19px)/1.2 var(--cond); margin-top: 4px; max-width: 34cqw; justify-self: center; }
+.centre .sub { color: var(--muted); font-size: clamp(10.5px, 2.4cqw, 14px); margin-top: 6px; line-height: 1.4; max-width: 36cqw; justify-self: center; }
+.key { display: flex; justify-content: center; gap: 18px; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.key i.line { height: 3px; border-radius: 2px; }
+
+.side { display: grid; gap: 16px; }
+.panel { background: var(--surface); border-radius: 16px; padding: 18px 20px; min-width: 0; }
+.panel h2, .mod h2 { font: 600 22px/1.15 var(--cond); margin: 0; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.open { background: none; border: 0; padding: 2px 0; color: var(--muted); font-size: 13px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.open:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+.room { display: grid; grid-template-columns: 112px 1fr; gap: 4px 16px; align-items: center; padding: 10px 0; }
+.room + .room { border-top: 1px solid var(--rule); }
+.room .name { color: var(--muted); font-size: 14px; }
+.room .big { font: 600 40px/1 var(--cond); font-variant-numeric: tabular-nums; }
+.room .small { color: var(--muted); font-size: 13px; }
+.room svg { width: 100%; height: 56px; display: block; overflow: visible; }
+
+.lights { display: grid; gap: 8px; }
+.light { display: grid; grid-template-columns: auto 1fr 52px; align-items: center; gap: 14px; }
+.switch { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border: 1px solid var(--rule); border-radius: 999px; padding: 6px 14px 6px 8px; cursor: pointer; min-width: 150px; }
+.switch .bulb { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--faint); }
+.switch[aria-checked="true"] .bulb { background: var(--amber); color: #1a1206; }
+.switch .bulb svg { width: 16px; height: 16px; }
+.bright { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--amber) var(--p, 0%), var(--rule) var(--p, 0%)); cursor: pointer; }
+.bright::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); }
+.bright::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); }
+.bright:disabled { opacity: .35; cursor: default; }
+.light .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+.tv { color: var(--muted); font-size: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.tv b { color: var(--ink); font-weight: 600; }
+
+/* ---- modules ---- */
+.mods { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
+.mod { background: var(--surface); border-radius: 16px; padding: 18px 20px 20px; min-width: 0; }
+.span7 { grid-column: span 7; } .span5 { grid-column: span 5; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 14px; }
+.fact .v { font: 600 30px/1.05 var(--cond); font-variant-numeric: tabular-nums; }
+.fact .v small { font: 500 17px var(--cond); color: var(--muted); margin-left: 2px; }
+.fact .l { color: var(--muted); font-size: 13px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart-title { font-size: 14px; color: var(--muted); margin: 14px 0 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.legend i.line { height: 3px; }
+.axis text, svg .lab { fill: var(--muted); font: 12px var(--sans); }
+.dial svg .lab { font-size: 17px; }
+.devices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 14px; }
+.dev { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.dev .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dev .dot.on { background: var(--blue); } .dev .dot.off { border: 2px solid var(--amber); }
+.dev .st { color: var(--muted); margin-left: auto; font-size: 13px; }
+.flights { margin-top: 12px; display: grid; }
+.flight { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
+.flight .logo { width: 64px; height: 28px; object-fit: contain; background: #fff; border-radius: 6px; padding: 3px 5px; }
+.flight .logo.none { display: grid; place-items: center; background: var(--surface-2); border-radius: 6px; color: var(--muted); font: 600 12px var(--cond); }
+.flight .who { min-width: 0; }
+.flight .who b { font-weight: 600; }
+.flight .who div { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flight .t { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.flight .t b { color: var(--ink); font: 600 16px var(--cond); display: block; }
+.race-name { font: 600 30px/1.05 var(--cond); }
+.countdown { font: 600 46px/1 var(--cond); font-variant-numeric: tabular-nums; margin: 10px 0 2px; }
+.countdown small { font: 500 20px var(--cond); color: var(--muted); margin: 0 10px 0 3px; }
+.weekend { display: flex; gap: 22px; color: var(--muted); font-size: 14px; margin: 10px 0 4px; flex-wrap: wrap; }
+.weekend b { color: var(--ink); font-weight: 600; display: block; }
+.podium { color: var(--muted); font-size: 14px; margin-top: 12px; }
+.podium b { color: var(--ink); font-weight: 600; }
+.err { color: var(--muted); font-size: 14px; }
+footer { margin-top: 22px; color: var(--faint); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.banner { background: var(--surface); border-left: 3px solid var(--amber); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; display: none; }
+
+/* tooltip */
+.tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; max-width: 240px; opacity: 0; transition: opacity .08s; }
+.tip b { font-weight: 600; }
+.hit { fill: transparent; cursor: default; }
+.hit:hover + .hl, .hl.on { opacity: 1; }
+
+@media (max-width: 1060px) {
+  .hero { grid-template-columns: 1fr; }
+  .dial { max-width: 560px; margin: 0 auto; width: 100%; }
+  .span7, .span5 { grid-column: span 12; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 14px 14px 28px; }
+  .when h1, .when .clock { font-size: 25px; }
+  .room { grid-template-columns: 92px 1fr; }
+  .switch { min-width: 128px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sweep { animation: sweep 900ms cubic-bezier(.2,.7,.2,1) both; transform-origin: 300px 300px; }
+  @keyframes sweep { from { opacity: 0; transform: rotate(-24deg) scale(.96); } to { opacity: 1; transform: none; } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner" id="banner">Open this page from the Home dashboard in Home Assistant. It reads live lights, rooms and devices from there.</div>
+  <header>
+    <div class="when"><h1 id="date">&nbsp;</h1></div>
+    <ul class="status" id="status"></ul>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="dial" id="dial" aria-label="Next 24 hours: chance of rain and temperature">
+        <svg id="dialsvg" viewBox="-40 -40 680 680" role="img"></svg>
+        <div class="centre" id="centre"></div>
+      </div>
+      <div class="key"><span><i style="background:var(--blue)"></i>Chance of rain, outer ring</span><span><i class="line" style="background:var(--amber)"></i>Temperature, inner ring</span></div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div class="head"><h2>Rooms</h2><button class="open" data-go="/room-temps">Room temps</button></div>
+        <div id="rooms"></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h2>Lights</h2><button class="open" data-go="/home-glance/tiles">Scenes and more</button></div>
+        <div class="lights" id="lights"></div>
+        <div class="tv" id="tv"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mods">
+    <article class="mod span7" id="rain">
+      <div class="head"><h2>Rain in El Segundo</h2><button class="open" data-go="/rain-el-segundo/report">Rain report</button></div>
+      <div class="body"></div>
+    </article>
+    <article class="mod span5" id="lax">
+      <div class="head"><h2>LAX runways</h2><button class="open" data-go="/lax-runways">Runway tracker</button></div>
+      <div class="body"></div>
+    </article>
+    <article class="mod span7" id="net">
+      <div class="head"><h2>Network</h2><button class="open" data-go="/home-network">Network dashboard</button></div>
+      <div class="body"></div>
+    </article>
+    <article class="mod span5" id="f1">
+      <div class="head"><h2>Formula 1</h2><button class="open" data-go="/f1-live">F1 live</button></div>
+      <div class="body"></div>
+    </article>
+  </section>
+  <footer id="foot"></footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+"use strict";
+const TZ = "America/Los_Angeles", HOUR = 3600e3, DAY = 24 * HOUR, NS = "http://www.w3.org/2000/svg";
+const $ = (s, r = document) => r.querySelector(s);
+const feeds = { rain: null, lax: null, net: null };
+const fetched = {};
+let history24 = null;
+
+// ---------- time (everything shown in Pacific, wherever the viewer is) ----------
+const fmt = (o) => new Intl.DateTimeFormat("en-US", Object.assign({ timeZone: TZ }, o));
+const F = {
+  time: fmt({ hour: "numeric", minute: "2-digit" }), hour: fmt({ hour: "numeric" }),
+  day: fmt({ weekday: "long", month: "long", day: "numeric" }), wd: fmt({ weekday: "short" }),
+  md: fmt({ month: "short", day: "numeric" }), wdtime: fmt({ weekday: "long", hour: "numeric", minute: "2-digit" }),
+  parts: fmt({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }),
+};
+const tLower = (d) => F.time.format(d).replace(" AM", " am").replace(" PM", " pm");
+const hourLabel = (d) => { const h = F.hour.format(d); return h === "12 AM" ? "Midnight" : h === "12 PM" ? "Noon" : h.replace(" AM", " am").replace(" PM", " pm"); };
+function tzOffset(ms) {
+  const p = Object.fromEntries(F.parts.formatToParts(new Date(ms)).map((x) => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
+}
+// "2026-12-03T15:00" in Pacific (the Pi's feeds) -> epoch ms
+function pac(s) {
+  const [d, t = "00:00:00"] = s.split("T"); const [Y, M, D] = d.split("-").map(Number); const [h, m, sec = 0] = t.split(":").map(Number);
+  const guess = Date.UTC(Y, M - 1, D, h, m, sec); return guess - tzOffset(guess);
+}
+const pacHour = (ms) => +Object.fromEntries(F.parts.formatToParts(new Date(ms)).map((x) => [x.type, x.value])).hour;
+function ago(ms) {
+  const h = (Date.now() - ms) / HOUR;
+  if (h < 1) return Math.max(1, Math.round(h * 60)) + " min ago";
+  if (h < 48) return Math.round(h) + " hours ago";
+  return Math.round(h / 24) + " days ago";
+}
+function until(ms) {
+  let s = Math.max(0, (ms - Date.now()) / 1000);
+  const d = Math.floor(s / 86400); s -= d * 86400; const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60);
+  return { d, h, m };
+}
+
+// ---------- Home Assistant (the parent page) ----------
+function hassEl() { try { return window.parent !== window ? window.parent.document.querySelector("home-assistant") : null; } catch (e) { return null; } }
+const hass = () => { const el = hassEl(); return el && el.hass ? el.hass : null; };
+const st = (id) => { const h = hass(); return h ? h.states[id] : undefined; };
+const val = (id) => { const s = st(id); return s && s.state !== "unavailable" && s.state !== "unknown" ? s.state : null; };
+const num = (id) => { const v = parseFloat(val(id)); return Number.isFinite(v) ? v : null; };
+const attr = (id, a) => { const s = st(id); return s ? s.attributes[a] : undefined; };
+function go(path) {
+  try { const w = window.parent; w.history.pushState(null, "", path); w.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
+  catch (e) { window.open(path, "_top"); }
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); });
+
+// ---------- helpers ----------
+function s(tag, attrs = {}, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n); return n;
+}
+function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; }
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const r1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
+const r2 = (x) => (Math.round(x * 100) / 100).toFixed(2);
+function safe(target, fn) {
+  try { fn(); } catch (e) {
+    console.error(e);
+    const box = typeof target === "string" ? $(target) : target;
+    if (box) box.innerHTML = `<p class="err">This section couldn't be drawn (${esc(e.message)}). The rest of the page still updates.</p>`;
+  }
+}
+const tip = $("#tip");
+function showTip(e, html) {
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const pad = 14, w = tip.offsetWidth, ht = tip.offsetHeight;
+  let x = e.clientX + pad, y = e.clientY + pad;
+  if (x + w > innerWidth - 4) x = e.clientX - w - pad;
+  if (y + ht > innerHeight - 4) y = e.clientY - ht - pad;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => { tip.style.opacity = 0; };
+const ICON = {
+  home: '<path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z" fill="currentColor"/>',
+  away: '<path d="M12 2a6 6 0 0 0-6 6c0 4.5 6 13 6 13s6-8.5 6-13a6 6 0 0 0-6-6zm0 8.5A2.5 2.5 0 1 1 12 5.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/>',
+  web: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  dev: '<rect x="3" y="5" width="13" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="17" y="8" width="4" height="11" rx="1" fill="currentColor"/><path d="M7 19h6" stroke="currentColor" stroke-width="2"/>',
+  upd: '<path d="M12 3v11m0 0-4-4m4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" fill="currentColor"/>',
+};
+const icon = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${ICON[k]}</svg>`;
+
+// ---------- header ----------
+const KEY_DEVICES = [
+  ["binary_sensor.4gigpi_wireless_connected", "Office Pi"], ["binary_sensor.8gigapi_wireless_connected", "Bedroom Pi"],
+  ["binary_sensor.amazon_04cc23ce8_wireless_connected", "Echo Show 5"], ["binary_sensor.linux_wireless_connected", "Echo Show 8"],
+  ["binary_sensor.hue_bridge_wired_connected", "Hue Bridge"], ["binary_sensor.mattpc2_wired_connected", "PC"]];
+function renderHeader() {
+  const now = new Date();
+  $("#date").innerHTML = `${esc(F.day.format(now))}<span class="clock">${esc(tLower(now))}</span>`;
+  const items = [];
+  if (hass()) {
+    const home = val("person.matt") === "home";
+    items.push(`<li>${icon(home ? "home" : "away", home ? "ok" : "")}<b>${home ? "Home" : "Away"}</b></li>`);
+    const net = val("sensor.home_network_status"), down = num("sensor.home_network_download_speed");
+    const up = net === "connected";
+    items.push(`<li>${icon("web", up ? "ok" : "warn")}<span>Internet <b>${up ? "connected" : esc(net || "unknown")}</b>${down ? `, ${r1(down / 1000)} Gb/s` : ""}</span></li>`);
+    const online = KEY_DEVICES.filter(([e]) => val(e) === "on").length;
+    items.push(`<li>${icon("dev", online === KEY_DEVICES.length ? "ok" : "warn")}<span><b>${online} of ${KEY_DEVICES.length}</b> key devices online</span></li>`);
+    const upd = ["update.eero_office_firmware", "update.eero_family_room_firmware"].filter((e) => val(e) === "on").length;
+    if (upd) items.push(`<li>${icon("upd", "warn")}<span><b>${upd}</b> eero update${upd > 1 ? "s" : ""} ready</span></li>`);
+  }
+  $("#status").innerHTML = items.join("");
+}
+
+// ---------- the 24-hour dial ----------
+const C = 300, R = { inner: 150, tMin: 160, tMax: 202, gap: 212, pMin: 216, pMax: 268, label: 292 };
+const ang = (t, now) => ((t - now) / DAY) * 2 * Math.PI;
+const pt = (r, a) => [C + r * Math.sin(a), C - r * Math.cos(a)];
+function sector(r0, r1, a0, a1) {
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  const [x0, y0] = pt(r1, a0), [x1, y1] = pt(r1, a1), [x2, y2] = pt(r0, a1), [x3, y3] = pt(r0, a0);
+  return `M${x0},${y0}A${r1},${r1} 0 ${large} 1 ${x1},${y1}L${x2},${y2}A${r0},${r0} 0 ${large} 0 ${x3},${y3}Z`;
+}
+function nightSpans(now) {
+  const rise = Date.parse(attr("sun.sun", "next_rising") || ""), set = Date.parse(attr("sun.sun", "next_setting") || "");
+  if (!rise || !set) return [];
+  const spans = [];
+  if (set < rise) spans.push([set, rise], [set + DAY, rise + DAY]); // daytime now
+  else spans.push([now, rise], [set, rise + DAY]);                  // night now
+  return spans.map(([a, b]) => [Math.max(a, now), Math.min(b, now + DAY)]).filter(([a, b]) => b > a);
+}
+function smooth(P) {
+  let d = `M${P[0][0]},${P[0][1]}`;
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
+    d += `C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+let dialDrawn = false;
+function renderDial() {
+  const svg = $("#dialsvg"); svg.innerHTML = "";
+  const now = Date.now(), rain = feeds.rain;
+  const hours = (rain && rain.forecast && rain.forecast.hours || []).map((x) => Object.assign({ ms: pac(x.t) }, x))
+    .filter((x) => x.ms + HOUR > now && x.ms < now + DAY);
+  const g = s("g", { class: dialDrawn ? "" : "sweep" }, svg); dialDrawn = true;
+  // night
+  for (const [a, b] of nightSpans(now)) s("path", { d: sector(R.inner, R.pMax, ang(a, now), ang(b, now)), fill: "var(--night)" }, g);
+  // ring guides
+  for (const r of [R.inner, R.gap, R.pMax]) s("circle", { cx: C, cy: C, r, fill: "none", stroke: "var(--rule)", "stroke-width": 1 }, g);
+  s("circle", { cx: C, cy: C, r: (R.pMin + R.pMax) / 2, fill: "none", stroke: "var(--grid)", "stroke-width": 1, "stroke-dasharray": "2 4" }, g);
+  // rain chance bars, one per hour, 1.2deg gaps
+  const gap = (1.2 * Math.PI) / 180;
+  for (const x of hours) {
+    const a0 = ang(Math.max(x.ms, now), now) + gap / 2, a1 = ang(Math.min(x.ms + HOUR, now + DAY), now) - gap / 2;
+    if (a1 <= a0 || !x.pop) continue;
+    s("path", { d: sector(R.pMin, R.pMin + (x.pop / 100) * (R.pMax - R.pMin), a0, a1), fill: "var(--blue)" }, g);
+  }
+  // temperature trace
+  const temps = hours.filter((x) => Number.isFinite(x.temp));
+  if (temps.length > 1) {
+    const lo = Math.min(...temps.map((x) => x.temp)), hi = Math.max(...temps.map((x) => x.temp)), span = Math.max(hi - lo, 4);
+    const rT = (t) => R.tMin + ((t - lo) / span) * (R.tMax - R.tMin);
+    const pts = temps.map((x) => { const t = Math.min(Math.max(x.ms + HOUR / 2, now), now + DAY); return [pt(rT(x.temp), ang(t, now)), x]; });
+    s("path", { d: smooth(pts.map(([p]) => p)), fill: "none", stroke: "var(--amber)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+    const hiP = pts.find(([, x]) => x.temp === hi), loP = pts.find(([, x]) => x.temp === lo);
+    for (const [[p, x], word] of [[hiP, "High"], [loP, "Low"]]) {
+      s("circle", { cx: p[0], cy: p[1], r: 5, fill: "var(--amber)", stroke: "var(--bg)", "stroke-width": 2 }, g);
+      const a = ang(x.ms + HOUR / 2, now), inward = pt(R.tMin - 24, a), nearNow = Math.abs(Math.sin(a)) < 0.25 && Math.cos(a) > 0;
+      const tx = s("text", { x: inward[0] + (nearNow ? 10 : 0), y: inward[1] + 6, "text-anchor": nearNow ? "start" : "middle", class: "lab" }, g); tx.textContent = `${word} ${x.temp}°`;
+    }
+  }
+  // hour labels every 3 clock hours, sunrise and sunset ticks
+  for (let t = Math.ceil(now / HOUR) * HOUR; t < now + DAY; t += HOUR) {
+    if (pacHour(t) % 3) continue;
+    const a = ang(t, now); if (a < 0.2 || a > 2 * Math.PI - 0.12) continue;
+    const [x, y] = pt(R.label, a);
+    s("line", { x1: pt(R.pMax, a)[0], y1: pt(R.pMax, a)[1], x2: pt(R.pMax + 7, a)[0], y2: pt(R.pMax + 7, a)[1], stroke: "var(--faint)" }, g);
+    const tx = s("text", { x, y: y + 4, "text-anchor": "middle", class: "lab" }, g); tx.textContent = hourLabel(t);
+  }
+  const sunTimes = [["next_setting", "Sunset"], ["next_rising", "Sunrise"]].map(([k, w]) => [Date.parse(attr("sun.sun", k) || ""), w]).filter(([t]) => t && t < now + DAY);
+  for (const [t, w] of sunTimes) {
+    const a = ang(t, now), [x0, y0] = pt(R.inner - 4, a), [x1, y1] = pt(R.pMax + 10, a);
+    s("line", { x1: x0, y1: y0, x2: x1, y2: y1, stroke: "var(--amber)", "stroke-width": 1.5, "stroke-dasharray": "3 3" }, g);
+    const [lx, ly] = pt(R.pMax + 26, a);
+    const tx = s("text", { x: lx, y: ly + 4, "text-anchor": Math.sin(a) > 0.2 ? "start" : Math.sin(a) < -0.2 ? "end" : "middle", class: "lab", style: "fill:var(--ink)" }, g);
+    tx.textContent = `${w} ${tLower(t)}`;
+  }
+  // now marker
+  s("line", { x1: C, y1: C - R.inner + 2, x2: C, y2: C - R.pMax - 16, stroke: "var(--ink)", "stroke-width": 2, "stroke-linecap": "round" }, g);
+  const nl = s("text", { x: C, y: C - R.pMax - 24, "text-anchor": "middle", class: "lab", style: "fill:var(--ink);font-weight:600" }, g); nl.textContent = "Now";
+  const pl = s("text", { x: C + 6, y: C - (R.pMin + R.pMax) / 2 + 4, class: "lab", style: "font-size:13px" }, g); pl.textContent = "50%";
+  // hover targets per hour
+  for (const x of hours) {
+    const a0 = ang(Math.max(x.ms, now), now), a1 = ang(Math.min(x.ms + HOUR, now + DAY), now);
+    if (a1 <= a0) continue;
+    const hl = s("path", { d: sector(R.inner, R.pMax, a0, a1), fill: "var(--ink)", opacity: 0, style: "pointer-events:none" }, svg);
+    const hit = s("path", { d: sector(R.inner - 10, R.pMax + 14, a0, a1), class: "hit" }, svg);
+    hit.addEventListener("mousemove", (e) => { hl.setAttribute("opacity", 0.08); showTip(e, `<b>${esc(hourLabel(x.ms))}</b><br>${x.pop ?? 0}% chance of rain<br>${x.temp}°F<br>${esc(x.text || "")}`); });
+    hit.addEventListener("mouseleave", () => { hl.setAttribute("opacity", 0); hideTip(); });
+  }
+  // centre: current NWS hour, so it matches the trace
+  const cur = hours[0];
+  const qpf = (rain && rain.forecast && rain.forecast.qpf || []).filter((q) => { const t = pac(q.start); return t + q.hours * HOUR > now && t < now + DAY; });
+  const rainNext = qpf.reduce((a, q) => a + (q.in || 0), 0);
+  const maxPop = Math.max(0, ...hours.map((x) => x.pop || 0));
+  $("#centre").innerHTML = cur
+    ? `<div class="temp">${cur.temp}°</div><div class="cond">${esc(cur.text)}</div>
+       <div class="sub">${rainNext >= 0.01 ? `${r2(rainNext)} in of rain expected<br>in the next 24 hours` : maxPop ? `Up to ${maxPop}% chance of rain<br>in the next 24 hours` : "No rain in the next 24 hours"}</div>`
+    : `<div class="cond">Forecast not loaded yet</div>`;
+}
+
+// ---------- rooms ----------
+const ROOMS = [
+  { name: "Bedroom", t: "sensor.bedroom_temperature", x: "sensor.bedroom_humidity", xf: (v) => `${Math.round(v)}% humidity` },
+  { name: "Office", t: "sensor.office_temperature", x: "sensor.office_pressure", xf: (v) => `${r2(v)} inHg` },
+];
+async function loadHistory() {
+  const H = hass(); if (!H) return;
+  const start = new Date(Date.now() - DAY).toISOString();
+  const res = await H.callWS({ type: "history/history_during_period", start_time: start, entity_ids: ROOMS.map((r) => r.t), minimal_response: true, no_attributes: true });
+  history24 = {};
+  for (const r of ROOMS) history24[r.t] = (res[r.t] || []).map((p) => [(p.lu || p.lc) * 1000, parseFloat(p.s)]).filter(([, v]) => Number.isFinite(v));
+  safe("#rooms", renderRooms);
+}
+function spark(svg, pts, now) {
+  const W = 300, Hh = 56; svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`); svg.setAttribute("preserveAspectRatio", "none"); svg.innerHTML = "";
+  if (pts.length < 2) return;
+  const lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1])), span = Math.max(hi - lo, 1);
+  const X = (t) => ((t - (now - DAY)) / DAY) * W, Y = (v) => Hh - 8 - ((v - lo) / span) * (Hh - 16);
+  let d = "", prev = null;
+  for (const [t, v] of pts) { const x = Math.max(0, X(t)); d += prev === null ? `M${x},${Y(v)}` : `H${x}V${Y(v)}`; prev = v; }
+  d += `H${W}`;
+  s("path", { d, fill: "none", stroke: "var(--muted)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }, svg);
+  const hit = s("rect", { x: 0, y: 0, width: W, height: Hh, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (e) => {
+    const b = svg.getBoundingClientRect(), t = now - DAY + ((e.clientX - b.left) / b.width) * DAY;
+    let v = pts[0][1]; for (const p of pts) { if (p[0] <= t) v = p[1]; else break; }
+    showTip(e, `<b>${esc(tLower(t))}</b><br>${r1(v)}°F`);
+  });
+  hit.addEventListener("mouseleave", hideTip);
+}
+function renderRooms() {
+  const box = $("#rooms"), now = Date.now();
+  box.innerHTML = ROOMS.map((r, i) => {
+    const t = num(r.t), x = num(r.x), pts = history24 && history24[r.t] || [];
+    const lo = pts.length ? Math.min(...pts.map((p) => p[1])) : null, hi = pts.length ? Math.max(...pts.map((p) => p[1])) : null;
+    return `<div class="room"><div><div class="name">${r.name}</div><div class="big">${t === null ? "—" : r1(t) + "°"}</div>
+      <div class="small">${x === null ? "" : esc(r.xf(x))}</div></div>
+      <div><svg id="sp${i}" aria-label="${r.name} temperature, last 24 hours"></svg>
+      <div class="small">${lo === null ? "Last 24 hours" : `Last 24 hours, ${r1(lo)}° to ${r1(hi)}°`}</div></div></div>`;
+  }).join("");
+  ROOMS.forEach((r, i) => spark($("#sp" + i), history24 && history24[r.t] || [], now));
+}
+
+// ---------- lights ----------
+const LIGHTS = [["light.bedroom_bedroom", "Bedroom"], ["light.office_office", "Office"], ["light.living_room_living_room", "Living room"]];
+let dragging = false;
+function renderLights() {
+  if (dragging) return;
+  const box = $("#lights");
+  box.innerHTML = LIGHTS.map(([id, name]) => {
+    const on = val(id) === "on", b = attr(id, "brightness"), pct = on && b ? Math.round((b / 255) * 100) : 0, na = val(id) === null;
+    return `<div class="light"><button class="switch" role="switch" aria-checked="${on}" data-light="${id}" ${na ? "disabled" : ""}>
+      <span class="bulb">${icon("bulb")}</span><span>${name}</span></button>
+      <input class="bright" type="range" min="1" max="100" value="${pct || 1}" style="--p:${pct}%" data-bright="${id}" aria-label="${name} brightness" ${on ? "" : "disabled"}>
+      <span class="pct">${na ? "Offline" : on ? pct + "%" : "Off"}</span></div>`;
+  }).join("");
+  const tv = val("media_player.living_room_tv"), title = attr("media_player.living_room_tv", "media_title");
+  $("#tv").innerHTML = `Living room TV <b>${tv === null ? "unavailable" : tv === "off" ? "off" : esc(tv)}</b>${title ? `, ${esc(title)}` : ""}`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-light]"); if (!b || !hass()) return;
+  b.setAttribute("aria-checked", b.getAttribute("aria-checked") !== "true");
+  hass().callService("light", "toggle", { entity_id: b.dataset.light });
+});
+document.addEventListener("input", (e) => { const r = e.target.closest("[data-bright]"); if (!r) return; dragging = true; r.style.setProperty("--p", r.value + "%"); r.parentNode.querySelector(".pct").textContent = r.value + "%"; });
+document.addEventListener("change", (e) => {
+  const r = e.target.closest("[data-bright]"); if (!r || !hass()) return;
+  hass().callService("light", "turn_on", { entity_id: r.dataset.bright, brightness_pct: +r.value }).finally(() => { dragging = false; });
+});
+
+// ---------- rain ----------
+function renderRain() {
+  const box = $("#rain .body"), d = feeds.rain;
+  if (!d) { box.innerHTML = `<p class="err">Waiting for the rain feed.</p>`; return; }
+  const wy = String(d.waterYear), lastWy = String(d.waterYear - 1);
+  const thisS = d.race[wy] || [], lastS = d.race[lastWy] || [];
+  const day = thisS.length - 1, lastByNow = lastS[Math.min(day, lastS.length - 1)] ?? 0, lastTotal = lastS[lastS.length - 1] ?? 0;
+  const storm = d.storms[d.storms.length - 1];
+  const sr = num("sensor.rain_stevenson_ranch_season"), srPct = num("sensor.rain_stevenson_ranch_percent_of_normal");
+  const qpf48 = (d.forecast.qpf || []).filter((q) => pac(q.start) + q.hours * HOUR > Date.now() && pac(q.start) < Date.now() + 2 * DAY).reduce((a, q) => a + (q.in || 0), 0);
+  box.innerHTML = `<div class="facts">
+    <div class="fact"><div class="v">${r2(d.now.season)}<small>in</small></div><div class="l">This season, since Oct 1</div></div>
+    <div class="fact"><div class="v">${r2(lastByNow)}<small>in</small></div><div class="l">Last season by this date</div></div>
+    <div class="fact"><div class="v">${d.lastTip ? esc(ago(pac(d.lastTip)).replace(" ago", "")) : "—"}</div><div class="l">Since the last drop</div></div>
+    ${sr === null ? "" : `<div class="fact"><div class="v">${srPct === null ? r2(sr) + "<small>in</small>" : Math.round(srPct) + "<small>%</small>"}</div><div class="l">Stevenson Ranch, of a normal season</div></div>`}
+  </div>
+  <div class="legend"><span><i class="line" style="background:var(--blue)"></i>This season</span><span><i class="line" style="background:var(--context)"></i>Last season, ${r2(lastTotal)} in total</span></div>
+  <div class="chart" id="racechart"></div>
+  <div class="chart-title">Rain per day, last 30 days${storm ? `. Last storm: ${r2(storm.total)} in, ${esc(F.md.format(pac(storm.start)))} to ${esc(F.md.format(pac(storm.end)))}` : ""}.
+    ${qpf48 >= 0.01 ? ` NWS expects ${r2(qpf48)} in over the next 2 days.` : " NWS expects no measurable rain in the next 2 days."}</div>
+  <div class="chart" id="dailychart"></div>`;
+  drawRace($("#racechart"), thisS, lastS, wy);
+  drawDaily($("#dailychart"), d.days.slice(-30));
+}
+const cw = (box) => Math.max(280, Math.round(box.clientWidth || 700));
+function drawRace(box, thisS, lastS, wy) {
+  const W = cw(box), H = 210, L = 34, Rr = 84, T = 10, B = 26;
+  const days = Math.max(212, thisS.length + 14);
+  const max = Math.max(1, ...lastS.slice(0, days), ...thisS) * 1.08;
+  const X = (i) => L + (i / (days - 1)) * (W - L - Rr), Y = (v) => T + (1 - v / max) * (H - T - B);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cumulative rain this season and last season" }, box);
+  const ax = s("g", { class: "axis" }, svg);
+  const step = max > 12 ? 4 : max > 6 ? 2 : 1;
+  for (let v = 0; v <= max; v += step) {
+    s("line", { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }, ax);
+    const t = s("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, ax); t.textContent = v + (v ? "" : " in");
+  }
+  const start = pac(`${+wy - 1}-10-01T12:00`);
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(start + i * DAY); if (dt.getUTCDate() !== 1 && i) continue;
+    if (W < 460 && dt.getUTCMonth() % 2 === 1) continue;
+    const t = s("text", { x: X(i), y: H - 6, "text-anchor": i ? "middle" : "start" }, ax); t.textContent = fmt({ month: "short" }).format(dt);
+  }
+  const line = (arr, col, w) => s("path", { d: arr.slice(0, days).map((v, i) => `${i ? "L" : "M"}${X(i)},${Y(v)}`).join(""), fill: "none", stroke: col, "stroke-width": w, "stroke-linejoin": "round" }, svg);
+  line(lastS, "var(--context)", 2); line(thisS, "var(--blue)", 2.5);
+  const li = thisS.length - 1, last = thisS[li] ?? 0;
+  s("circle", { cx: X(li), cy: Y(last), r: 4.5, fill: "var(--blue)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+  const lt = s("text", { x: X(li) + 8, y: Y(last) - 8, class: "lab", style: "fill:var(--ink);font-weight:600" }, svg); lt.textContent = `${r2(last)} in today`;
+  const le = Math.min(days, lastS.length) - 1;
+  const lx = s("text", { x: X(le) + 6, y: Y(lastS[le]) + 4, class: "lab" }, svg); lx.textContent = "Last season";
+  // crosshair
+  const cross = s("line", { y1: T, y2: H - B, stroke: "var(--faint)", opacity: 0 }, svg);
+  const hit = s("rect", { x: L, y: T, width: W - L - Rr, height: H - T - B, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (e) => {
+    const b = svg.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W;
+    const i = Math.max(0, Math.min(days - 1, Math.round(((x - L) / (W - L - Rr)) * (days - 1))));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("opacity", 1);
+    showTip(e, `<b>${esc(F.md.format(start + i * DAY))}</b><br>This season: ${i < thisS.length ? r2(thisS[i]) + " in" : "not yet"}<br>Last season: ${i < lastS.length ? r2(lastS[i]) + " in" : "—"}`);
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
+}
+function drawDaily(box, days) {
+  const W = cw(box), H = 110, L = 34, Rr = 8, T = 8, B = 22;
+  const max = Math.max(0.25, ...days.map((d) => d[1])) * 1.1;
+  const bw = (W - L - Rr) / days.length;
+  const Y = (v) => T + (1 - v / max) * (H - T - B);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Rain per day, last 30 days" }, box);
+  const ax = s("g", { class: "axis" }, svg);
+  s("line", { x1: L, x2: W - Rr, y1: Y(0), y2: Y(0), stroke: "var(--rule)" }, ax);
+  const mt = s("text", { x: L - 8, y: Y(max / 1.1) + 4, "text-anchor": "end" }, ax); mt.textContent = r2(max / 1.1);
+  days.forEach(([d, v], i) => {
+    const x = L + i * bw + 1, w = Math.max(1, bw - 2);
+    if (v > 0) {
+      const y = Y(v), hgt = Y(0) - y, rr = Math.min(4, w / 2, hgt);
+      s("path", { d: `M${x},${Y(0)}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${Y(0)}Z`, fill: "var(--blue)" }, svg);
+    }
+    if (i % 7 === days.length % 7 || i === days.length - 1) { const t = s("text", { x: x + w / 2, y: H - 5, "text-anchor": "middle" }, ax); t.textContent = i === days.length - 1 ? "Today" : F.md.format(pac(d + "T12:00")); }
+    const hit = s("rect", { x: L + i * bw, y: T, width: bw, height: H - T - B, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${esc(fmt({ weekday: "short", month: "short", day: "numeric" }).format(pac(d + "T12:00")))}</b><br>${v ? r2(v) + " in" : "Dry"}`));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+}
+
+// ---------- LAX ----------
+function renderLax() {
+  const box = $("#lax .body"), d = feeds.lax;
+  if (!d) { box.innerHTML = `<p class="err">Waiting for the runway tracker.</p>`; return; }
+  const by = d.today.byRunway || {}, c = (k) => by[k] || 0;
+  const west = d.flow !== "east";
+  const live = (d.live || []).length;
+  box.innerHTML = `<div class="facts">
+    <div class="fact"><div class="v">${d.today.total}</div><div class="l">Movements today</div></div>
+    <div class="fact"><div class="v">${d.today.goArounds ?? 0}</div><div class="l">Go-arounds</div></div>
+    <div class="fact"><div class="v">${d.today.heavies ?? 0}</div><div class="l">Heavy jets</div></div>
+    <div class="fact"><div class="v">${(d.status.feed && d.status.feed.aircraft) ?? "—"}</div><div class="l">Aircraft nearby now</div></div>
+  </div><div class="chart" id="runways"></div>
+  <div class="chart-title">Busiest airlines today</div><div class="chart" id="airlines"></div>
+  <div class="flights" id="flights"></div>`;
+  drawRunways($("#runways"), west, c, live);
+  drawBars($("#airlines"), (d.today.byAirline || []).slice(0, 6), "var(--amber)", (v) => v + (v === 1 ? " flight" : " flights"));
+  const recent = (d.live || []).concat(d.recent || []).slice(0, 5);
+  const KIND = { takeoff: "Took off", landing: "Landed", goaround: "Went around" };
+  $("#flights").innerHTML = recent.map((f) => {
+    const iata = f.airline && f.airline.iata, name = (f.airline && f.airline.name) || (f.aircraft && f.aircraft.registered_owner) || "Private";
+    const logo = iata ? `<img class="logo" src="https://pics.avs.io/240/96/${esc(iata)}.png" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;logo none&quot;>${esc(iata)}</div>'">` : `<div class="logo none">${esc((f.type || "").slice(0, 4))}</div>`;
+    const route = f.route && (f.route.destination || f.route.dest) ? `, to ${esc(f.route.destination?.city || f.route.dest?.city || f.route.destination || "")}` : "";
+    return `<div class="flight">${logo}<div class="who"><b>${esc(name)}</b> ${esc(f.flightIata || f.callsign || "")}
+      <div>${esc(f.typeName || f.type || "")}${route}</div></div>
+      <div class="t"><b>${esc(f.runway || "")}</b>${esc(KIND[f.kind] || f.kind)} ${esc(tLower(pac(f.start)))}</div></div>`;
+  }).join("");
+}
+function drawRunways(box, west, c, live) {
+  // LAX south complex, north up. Runways run roughly east-west; 25R/7L is the northern of the pair.
+  const W = cw(box), H = 150;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `LAX south runways, ${west ? "west" : "east"} flow` }, box);
+  const oW = Math.round(W * 0.1);
+  s("path", { d: `M0,0H${oW}Q${oW - 10},75 ${oW},150H0Z`, fill: "var(--blue)", opacity: 0.12 }, svg);
+  const oc = s("text", { x: oW / 2 - 18, y: 80, class: "lab", transform: `rotate(-90 ${oW / 2 + 4} 80)`, style: "font-size:11px" }, svg); oc.textContent = "Pacific";
+  const rws = [{ y: 52, w: "7L", e: "25R", tk: c("25R takeoff"), ga: c("25R goaround"), ld: c("7L landing") },
+               { y: 106, w: "7R", e: "25L", tk: c("25L takeoff"), ga: c("25L goaround"), ld: c("7R landing") }];
+  for (const r of rws) {
+    const x0 = oW + 46, x1 = W - 46;
+    s("rect", { x: x0, y: r.y - 7, width: x1 - x0, height: 14, rx: 3, fill: "var(--surface-2)", stroke: "var(--rule)" }, svg);
+    s("line", { x1: x0 + 12, x2: x1 - 12, y1: r.y, y2: r.y, stroke: "var(--faint)", "stroke-dasharray": "10 8" }, svg);
+    const a = s("text", { x: x0 - 8, y: r.y + 5, "text-anchor": "end", style: "font:600 16px var(--cond);fill:var(--ink)" }, svg); a.textContent = r.w;
+    const b = s("text", { x: x1 + 8, y: r.y + 5, style: "font:600 16px var(--cond);fill:var(--ink)" }, svg); b.textContent = r.e;
+    const n = west ? r.tk : r.ld;
+    const parts = [west ? `${n} take${n === 1 ? "off" : "offs"} heading west` : `${n} landing${n === 1 ? "" : "s"} from the east`];
+    if (r.ga) parts.push(`${r.ga} go-around${r.ga === 1 ? "" : "s"}`);
+    const lab = s("text", { x: (x0 + x1) / 2, y: r.y - 14, "text-anchor": "middle", class: "lab" }, svg); lab.textContent = parts.join(", ");
+    // flow arrow, amber, drawn along the runway in the direction of travel
+    const ax0 = west ? x1 - 24 : x0 + 24, ax1 = west ? x0 + 24 : x1 - 24, dir = west ? -1 : 1;
+    s("path", { d: `M${ax0},${r.y}H${ax1}m${-dir * 12},-7l${dir * 12},7l${-dir * 12},7`, fill: "none", stroke: "var(--amber)", "stroke-width": 2.5, "stroke-linecap": "round", "stroke-linejoin": "round" }, svg);
+  }
+  const f = s("text", { x: W - 4, y: H - 6, "text-anchor": "end", class: "lab" }, svg);
+  f.textContent = west ? "West flow, the normal pattern" : "East flow, over the ocean";
+}
+function drawBars(box, rows, col, label) {
+  if (!rows.length) { box.innerHTML = `<p class="err">Nothing yet today.</p>`; return; }
+  const W = cw(box), rowH = 26, L = Math.min(170, Math.round(W * 0.36)), H = rows.length * rowH;
+  const max = Math.max(...rows.map((r) => r[1]));
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" }, box);
+  rows.forEach(([name, v], i) => {
+    const y = i * rowH, w = Math.max(3, (v / max) * (W - L - 84));
+    const t = s("text", { x: 0, y: y + 17, class: "lab", style: "fill:var(--ink);font-size:13px" }, svg); t.textContent = name;
+    s("path", { d: `M${L},${y + 6}H${L + w - 4}Q${L + w},${y + 6} ${L + w},${y + 10}V${y + 16}Q${L + w},${y + 20} ${L + w - 4},${y + 20}H${L}Z`, fill: col }, svg);
+    const n = s("text", { x: L + w + 8, y: y + 17, class: "lab" }, svg); n.textContent = label(v);
+  });
+}
+
+// ---------- network ----------
+function renderNet() {
+  const box = $("#net .body"), d = feeds.net;
+  const sp = d && d.speed && d.speed[d.speed.length - 1];
+  const clients = num("sensor.home_network_connected_clients"), week = num("sensor.home_network_data_this_week");
+  box.innerHTML = `<div class="facts">
+    <div class="fact"><div class="v">${clients ?? "—"}</div><div class="l">Devices online</div></div>
+    <div class="fact"><div class="v">${sp ? r1(sp.down / 1000) : "—"}<small>Gb/s</small></div><div class="l">Download, last speed test</div></div>
+    <div class="fact"><div class="v">${sp ? r1(sp.up / 1000) : "—"}<small>Gb/s</small></div><div class="l">Upload</div></div>
+    <div class="fact"><div class="v">${week === null ? "—" : Math.round(week)}<small>GB</small></div><div class="l">Used this week</div></div>
+  </div>
+  <div class="legend"><span><i style="background:var(--blue)"></i>Downloaded</span><span><i style="background:var(--amber)"></i>Uploaded</span></div>
+  <div class="chart" id="netchart">${d ? "" : '<p class="err">Waiting for the network history.</p>'}</div>
+  <div class="devices">${KEY_DEVICES.map(([e, n]) => { const on = val(e) === "on"; return `<div class="dev"><span class="dot ${on ? "on" : "off"}"></span>${n}<span class="st">${val(e) === null ? "Unknown" : on ? "Online" : "Offline"}</span></div>`; }).join("")}</div>`;
+  if (d) drawNet($("#netchart"), d.days.slice(-30));
+}
+function drawNet(box, days) {
+  const W = cw(box), H = 170, L = 40, Rr = 8, T = 10, B = 24, gap = 2;
+  const max = Math.max(1, ...days.map((x) => (x.down + x.up) / 1e9)) * 1.08;
+  const bw = (W - L - Rr) / days.length, Y = (v) => T + (1 - v / max) * (H - T - B);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Data used per day, last 30 days" }, box);
+  const ax = s("g", { class: "axis" }, svg);
+  const step = max > 200 ? 100 : max > 80 ? 50 : max > 30 ? 20 : 10;
+  for (let v = 0; v <= max; v += step) { s("line", { x1: L, x2: W - Rr, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }, ax); const t = s("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, ax); t.textContent = v + (v ? "" : " GB"); }
+  days.forEach((x, i) => {
+    const dn = x.down / 1e9, up = x.up / 1e9, bx = L + i * bw + 1, w = Math.max(1, bw - 2);
+    const yd = Y(dn), yu = Y(dn + up);
+    s("rect", { x: bx, y: yd, width: w, height: Math.max(0, Y(0) - yd), fill: "var(--blue)" }, svg);
+    if (Y(0) - yd > 0 && yd - yu > gap) {
+      const top = yu, hgt = yd - yu - gap, rr = Math.min(3, w / 2, hgt);
+      s("path", { d: `M${bx},${top + hgt}V${top + rr}Q${bx},${top} ${bx + rr},${top}H${bx + w - rr}Q${bx + w},${top} ${bx + w},${top + rr}V${top + hgt}Z`, fill: "var(--amber)" }, svg);
+    }
+    if (i % 7 === (days.length - 1) % 7) { const t = s("text", { x: bx + w / 2, y: H - 6, "text-anchor": "middle" }, ax); t.textContent = i === days.length - 1 ? "Today" : F.md.format(pac(x.d + "T12:00")); }
+    const hit = s("rect", { x: L + i * bw, y: T, width: bw, height: H - T - B, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${esc(fmt({ weekday: "short", month: "short", day: "numeric" }).format(pac(x.d + "T12:00")))}</b><br>Downloaded ${r1(dn)} GB<br>Uploaded ${r1(up)} GB`));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+}
+
+// ---------- F1 ----------
+function renderF1() {
+  const box = $("#f1 .body"), id = "sensor.f1_next_race";
+  const startIso = val(id);
+  if (!startIso) { box.innerHTML = `<p class="err">${hass() ? "No race scheduled." : "Open from Home Assistant to see F1."}</p>`; return; }
+  const start = Date.parse(startIso), u = until(start), a = (k) => attr(id, k);
+  const d0 = (x) => x ? fmt({ weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.parse(x + "T12:00Z")) : null;
+  const sessions = [["Practice", a("first_practice_date")], [a("sprint_date") ? "Sprint" : "Qualifying", a("sprint_date") || a("qualifying_date")], ["Race", a("race_date")]].filter(([, x]) => x);
+  const stand = (attr("sensor.f1_driver_standings", "driver_standings") || []).slice(0, 5)
+    .map((x) => [`${x.Driver.givenName.split(" ")[0][0]}. ${x.Driver.familyName}`, +x.points]);
+  const res = (attr("sensor.f1_last_race_results", "results") || []).slice(0, 3);
+  const raceWeek = val("binary_sensor.f1_race_week") === "on";
+  box.innerHTML = `<div class="race-name">${esc(a("race_name") || "Next race")}</div>
+    <div class="l" style="color:var(--muted)">${esc(a("circuit_name") || "")}${a("circuit_locality") ? ", " + esc(a("circuit_locality")) : ""}${a("round") ? `. Round ${esc(a("round"))}` : ""}</div>
+    <div class="countdown" aria-label="Time until lights out">${u.d}<small>days</small>${u.h}<small>hours</small>${u.m}<small>min</small></div>
+    <div class="l" style="color:var(--muted)">Lights out ${esc(F.wdtime.format(start).replace(" AM", " am").replace(" PM", " pm"))} here${raceWeek ? ". It's race week." : ""}</div>
+    <div class="weekend">${sessions.map(([n, x]) => `<div><b>${n}</b>${esc(d0(x))}</div>`).join("")}</div>
+    <div class="chart-title">Drivers' championship</div><div class="chart" id="standings"></div>
+    ${res.length ? `<div class="podium">Last time out, ${esc(attr("sensor.f1_last_race_results", "race_name") || "")}: ${res.map((r, i) => `<b>${i + 1}. ${esc(r.driver.familyName)}</b>`).join(", ")}</div>` : ""}`;
+  drawBars($("#standings"), stand, "var(--blue)", (v) => v + " pts");
+}
+
+// ---------- footer, loading, refresh ----------
+function renderFoot() {
+  const f = [];
+  if (feeds.rain) f.push(`Rain gauge checked ${tLower(pac(feeds.rain.generated))}`);
+  if (feeds.lax) f.push(`Runway tracker ${tLower(pac(feeds.lax.generated))}`);
+  if (feeds.net) f.push(`Network history ${tLower(feeds.net.collected_at * 1000)}`);
+  if (fetched.err) f.push(fetched.err);
+  $("#foot").innerHTML = f.map((x) => `<span>${esc(x)}</span>`).join("");
+}
+async function getJSON(url) { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+async function loadFeeds() {
+  const jobs = [["rain", "/local/rain/data.json"], ["lax", "/local/lax/state.json"], ["net", "/local/network/data.json"]];
+  const fails = [];
+  await Promise.all(jobs.map(async ([k, u]) => { try { feeds[k] = await getJSON(u); } catch (e) { fails.push(k); } }));
+  fetched.err = fails.length ? `Couldn't refresh: ${fails.join(", ")}` : "";
+  renderSlow();
+}
+function applyTheme() {
+  const H = hass(); const dark = H && H.themes ? H.themes.darkMode : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+function renderFast() {
+  applyTheme();
+  $("#banner").style.display = hass() ? "none" : "block";
+  safe("#status", renderHeader); safe("#lights", renderLights); safe("#f1 .body", renderF1);
+}
+function renderSlow() { safe("#rooms", renderRooms); safe("#dial", renderDial); safe("#rain .body", renderRain); safe("#lax .body", renderLax); safe("#net .body", renderNet); renderFoot(); }
+
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(renderSlow, 200); });
+renderFast(); loadFeeds();
+setTimeout(() => { renderFast(); loadHistory().catch(console.error); }, 600);
+setInterval(renderFast, 5000);
+setInterval(loadFeeds, 60000);
+setInterval(() => loadHistory().catch(console.error), 300000);
+</script>
+</body>
+</html>

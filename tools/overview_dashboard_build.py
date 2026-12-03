@@ -173,8 +173,14 @@ f1 = {"type": "grid", "cards": [
     half(tile("sensor.f1_session_time_remaining", "Time left", "mdi:timer-sand", visibility=when_available(SESSION))),
 ]}
 
-cfg = {"title": "Home", "views": [{
-    "title": "Home", "path": "home", "icon": "mdi:home", "type": "sections", "max_columns": 4,
+# The main view is the home-views page (home-views/index.html, served from www/home/) in one full-height frame.
+# Bump PAGE_VERSION after editing it: HA's /local caches files for 31 days.
+PAGE_VERSION = 4
+page = {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel",
+        "cards": [{"type": "iframe", "url": f"/local/home/index.html?v={PAGE_VERSION}"}]}
+
+cfg = {"title": "Home", "views": [page, {
+    "title": "Tiles", "path": "tiles", "icon": "mdi:view-grid", "type": "sections", "max_columns": 4,
     "badges": badges,
     "sections": [home, lights, rain, network, devices, lax, f1]}]}
 

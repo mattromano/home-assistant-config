@@ -27,9 +27,24 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
 ## Home dashboard (the default)
-`tools/overview_dashboard_build.py` generates `dashboards/overview.json`: the **Home** dashboard (`/home-glance`,
-sections view), set as the default dashboard in Settings → Dashboards so it opens instead of HA's built-in Overview.
-A strip of badges (presence, outside, room temps, internet, rain 24h, LAX today, next F1, sunset/sunrise) and one
+`tools/overview_dashboard_build.py` generates `dashboards/overview.json`: the **Home** dashboard (`/home-glance`),
+set as the default dashboard in Settings → Dashboards so it opens instead of HA's built-in Overview.
+
+Its main tab is **`home-views/index.html`**, one full-height page served from `www/home/` (no service; copy the file
+to `/mnt/usb1/homeassistant/config/www/home/index.html`, then bump `PAGE_VERSION` in the build script and re-save,
+since HA's `/local` caches for 31 days). It reads live state from the parent HA page (same origin, `home-assistant`
+element's `hass`: states, history, light services), and history from the JSON the Pi's services already publish:
+`/local/rain/data.json`, `/local/lax/state.json`, `/local/network/data.json`. One feed failing only blanks its section.
+- A 24-hour dial (rolling from now): NWS hourly chance of rain as the outer ring, temperature as the inner ring,
+  night shaded from `sun.sun`, sunrise/sunset marked. Hover an hour for details.
+- Rooms with 24 h history, lights (tap to toggle, drag for brightness), rain season race against last season and
+  30 days of daily rain, LAX south-runway diagram with the active flow, busiest airlines and latest departures
+  (logos from pics.avs.io), 30 days of network use, key devices online, and the F1 countdown and standings.
+- Times are always shown in Pacific. Colours: blue `#4c9be0` / amber `#c98222` on the dark surface (light theme
+  `#2f72b8` / `#b86e12`), checked with the dataviz palette validator. Fonts: Barlow / Barlow Condensed from Google
+  Fonts, with system fallbacks. Section links navigate the HA page itself.
+
+The **Tiles** tab (`/home-glance/tiles`) keeps the native card version: a strip of badges (presence, outside, room temps, internet, rain 24h, LAX today, next F1, sunset/sunrise) and one
 section per system: Home (forecast, rooms, 24 h chart), Lights (room brightness, scenes, TV), Rain, Network,
 Devices (are the Pis, Echo Shows, Hue Bridge and PC online), LAX runways and Formula 1. Each section heading opens
 that system's own dashboard. Tiles that only matter sometimes (raining now, lightning, eero updates, live F1
