@@ -16,7 +16,8 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
     MMI and magnitude only when two independent sensors agree (agree.py): the Sense HAT at >= alert_local_g and the
     Quake Node phone (alert_remote_dev) at >= alert_remote_mg, each for alert_local_secs seconds in a row, overlapping
     in time, with peaks within alert_agree_ratio of each other. Shaking on one sensor alone is still logged as a
-    shake but never alerts. The phone posts every 10 s, so confirmation waits up to alert_confirm_wait s. It becomes "confirmed"
+    shake but never alerts. The phone posts every 10 s, so confirmation waits up to alert_confirm_wait s. If the phone
+    has sent nothing for alert_remote_offline_s, the Sense HAT alerts alone (agree: {"fallback": ...}). It becomes "confirmed"
     when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
     M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
 HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
@@ -39,7 +40,8 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
        "alert_remote_dev": "office-phone", "alert_remote_mg": 5.0, "alert_agree_ratio": 3.0, "alert_agree_skew": 2,
-       "alert_confirm_wait": 30, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
+       # alert_remote_offline_s: no phone rows for this long -> the Sense HAT alerts alone
+       "alert_confirm_wait": 30, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -346,12 +348,21 @@ def confirm_loop():
                               CFG["alert_local_g"] * 1000, CFG["alert_remote_mg"], CFG["alert_local_secs"],
                               CFG["alert_agree_ratio"], CFG["alert_agree_skew"])
             done = False
+            offline = time.time() - got > CFG["alert_remote_offline_s"]
             if res:
                 local_alert(c["start"], res["a_peak_mg"] / 1000, res["end"] - res["start"] + 1, res)
                 done = True
+            elif offline:
+                # No second sensor to ask: fall back to the Sense HAT alone (its own 3 s rule already held).
+                pk = max((p for t, p in a if t >= c["start"]), default=0.0)
+                end = max((t for t, p in a if t >= c["start"] and p >= CFG["alert_local_g"] * 1000), default=c["start"])
+                log("local shaking:", CFG["alert_remote_dev"], "offline, alerting on the Sense HAT alone")
+                local_alert(c["start"], pk / 1000, end - c["start"] + 1,
+                            {"fallback": "single sensor", "dev": CFG["alert_remote_dev"],
+                             "dev_age_s": round(time.time() - got) if got else None})
+                done = True
             elif time.time() - c["since"] > CFG["alert_confirm_wait"]:
-                why = "offline" if time.time() - got > 60 else "did not agree"
-                log("local shaking not alerted:", CFG["alert_remote_dev"], why, {"start": c["start"]})
+                log("local shaking not alerted:", CFG["alert_remote_dev"], "did not agree", {"start": c["start"]})
                 done = True
             if done:
                 with LOCK: PENDING[:] = [x for x in PENDING if x["start"] != c["start"]]
