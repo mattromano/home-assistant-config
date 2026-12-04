@@ -9,6 +9,7 @@ WorkingDirectory=/home/matt/lax-spotter
 ExecStart=/usr/bin/python3 /home/matt/lax-spotter/lax_spotter.py
 Environment=SPOTTER_STATE_DIR=/mnt/usb1/lax-spotter
 Environment=HA_URL=http://localhost:8123
+Environment=SPOTTER_WWW_DIR=/mnt/usb1/homeassistant/config/www/lax-spotter
 # The HA long-lived token stays root-only; systemd hands the service a private copy.
 LoadCredential=ha_token:/etc/kitchen-ha/api_token
 Restart=always

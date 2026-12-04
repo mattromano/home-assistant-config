@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("SPOTTER_CONFIG", os.path.join(HERE, "config.json"))
 STATE_DIR = os.environ.get("SPOTTER_STATE_DIR", "/mnt/usb1/lax-spotter")
+WWW_DIR = os.environ.get("SPOTTER_WWW_DIR", "")      # HA www/lax-spotter: state.json for the LAX dashboard's VIP view
 HA_URL = os.environ.get("HA_URL", "http://localhost:8123").rstrip("/")
 DRY_RUN = os.environ.get("SPOTTER_DRY_RUN") == "1"     # print alerts instead of calling Home Assistant
 TZ = ZoneInfo("America/Los_Angeles")
@@ -237,6 +238,7 @@ class Spotter:
         except Exception: self.sent = {}
         self.recent = {}          # hex -> {"landing": ts, "takeoff": ts} of our own runway alerts (rollout guard)
         self.prev_gs = {}         # hex -> (gs, ts)
+        self.live = {}            # hex -> latest snapshot of a special aircraft near LA, for the dashboard
 
     def due(self, key, cooldown_s, now):
         last = self.sent.get(key)
@@ -266,6 +268,8 @@ class Spotter:
             precise = bool(pos and pos[2])
             alt = alt_of(a)
             rate = a.get("baro_rate", a.get("geom_rate"))
+            if dist is not None and dist <= (vip["radius_nm"] if level == "vip" else 20):
+                self.snapshot(a, level, label, hid, pos, dist, alt, now)
             # --- emergency squawks near LAX ---
             if level == "squawk":
                 if precise and dist <= cfg["squawks"].get("_radius_nm", 25) and self.due(hid + ":sq" + a["squawk"], 3600, now):
@@ -310,6 +314,49 @@ class Spotter:
                 out.append(self.alert(a, level, label, "landed", dist, None, now, hid + ":landed"))
         if len(self.prev_gs) > 300: self.prev_gs = {h: v for h, v in self.prev_gs.items() if now - v[1] < 120}
         return [o for o in out if o]
+
+    def snapshot(self, a, level, label, hid, pos, dist, alt, now):
+        prev = self.live.get(hid, {})
+        if prev.get("precise") and not pos[2] and now - prev.get("ts", 0) < 60: return   # keep a fresh exact fix over a rough one
+        trk, rate = a.get("track", a.get("true_heading")), a.get("baro_rate", a.get("geom_rate"))
+        phase = "ground" if alt == 0 else "descending" if rate is not None and rate < -300 else "climbing" if rate is not None and rate > 300 else "level"
+        inbound = pos[2] and alt not in (None, 0) and trk is not None and ang(trk, bearing(pos[:2], LAX)) <= 60 and phase != "climbing"
+        eta_m = eta_minutes(a, "approach", dist, None) if inbound else None
+        pdp = predeparture(a, self.cfg) if pos[2] else None
+        if pdp: eta_m = eta_minutes(a, "predepart", dist, pdp)
+        lr = likely_runway(a) if inbound else None
+        self.live[hid] = {"ts": now, "hex": hid, "level": level, "label": label, "callsign": (a.get("flight") or "").strip(),
+                          "reg": a.get("r"), "type": a.get("t"), "desc": a.get("desc"), "lat": pos[0], "lon": pos[1],
+                          "precise": pos[2], "source": a.get("type"), "alt": alt, "gs": a.get("gs"), "track": trk, "rate": rate,
+                          "phase": phase, "dist_nm": round(dist, 1), "inbound": bool(inbound),
+                          "eta_min": None if eta_m is None else round(eta_m, 1),
+                          "eta_at": None if eta_m is None else datetime.fromtimestamp(now + eta_m * 60, TZ).isoformat(timespec="seconds"),
+                          "eta_kind": "takeoff" if pdp else "touchdown" if eta_m is not None else None,
+                          "runway": (pdp[0] if pdp else (lr[0] if lr else None)), "runway_sure": bool(pdp or (lr and lr[1])),
+                          "squawk": a.get("squawk"), "globe": f"https://globe.adsb.fi/?icao={hid}"}
+
+    def write_state(self, status):
+        if not WWW_DIR: return
+        now = time.time()
+        self.live = {h: v for h, v in self.live.items() if now - v["ts"] < 300}
+        order = {"vip": 0, "squawk": 1, "vipsoft": 2, "military": 3, "rare": 4}
+        live = sorted(self.live.values(), key=lambda v: (order.get(v["level"], 9), v["dist_nm"]))
+        recent = []
+        try:
+            with open(self.log_path, encoding="utf-8") as f: lines = f.readlines()[-60:]
+            recent = [json.loads(l) for l in reversed(lines)]
+        except Exception: pass
+        watch = real(self.cfg["vip"]["hex"])
+        st = {"generated": datetime.now(TZ).isoformat(timespec="seconds"), "status": status,
+              "live": [dict(v, seen_s=round(now - v["ts"])) for v in live],
+              "recent": [{k: r.get(k) for k in ("at", "hex", "callsign", "reg", "type", "desc", "level", "label", "kind", "runway",
+                                                 "alt", "gs", "dist_nm", "eta_min", "title", "message", "globe")} for r in recent],
+              "watchlist": [{"hex": h, "label": v} for h, v in watch.items()],
+              "callsigns": self.cfg["vip"]["callsign_prefixes"]}
+        os.makedirs(WWW_DIR, exist_ok=True)
+        tmp = os.path.join(WWW_DIR, "state.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f: json.dump(st, f, separators=(",", ":"))
+        os.replace(tmp, os.path.join(WWW_DIR, "state.json"))
 
     def alert(self, a, level, label, kind, dist, rw, now, key):
         hx = (a.get("hex") or "").lower().lstrip("~")
@@ -446,6 +493,7 @@ def main():
                           "adsb_lol_used_today": feeds.lol_used, "alerts_logged": os.path.exists(sp.log_path)}
                 with open(os.path.join(STATE_DIR, "status.json.tmp"), "w") as f: json.dump(status, f)
                 os.replace(os.path.join(STATE_DIR, "status.json.tmp"), os.path.join(STATE_DIR, "status.json"))
+                sp.write_state(status)
             if t0 - t_hex >= HEX_S:
                 time.sleep(1.2); t_hex = t0
                 hx = feeds.get("adsb.fi", "/hex/" + watchlist(cfg))

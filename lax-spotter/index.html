@@ -1,0 +1,142 @@
+<!doctype html>
+<title>LAX VIP &amp; special aircraft</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VIP & special aircraft near LAX, fed by state.json from the lax-spotter service (same look as ../lax/index.html).
+   URL params: theme=light|dark, skin=ha uses Home Assistant's neutrals. */
+:root {
+  --bg: #f5f7f9; --surface: #ffffff; --surface-2: #edf1f4; --ink: #0e1822; --ink-2: #455260; --muted: #6c7884;
+  --rule: #d4dbe2; --grid: #e3e8ed; --vip: #b3261e; --vip-soft: rgba(179,38,30,.12); --up: #c96a00; --up-soft: rgba(201,106,0,.13);
+  --down: #1b7f8c; --down-soft: rgba(27,127,140,.13); --accent: #2a78d6;
+  --display: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif; --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1318; --surface: #151c23; --surface-2: #1c252e; --ink: #eef2f5; --ink-2: #b6c0ca; --muted: #85919c;
+  --rule: #2b3640; --grid: #222c35; --vip: #ff6b5e; --vip-soft: rgba(255,107,94,.16); --up: #f0a028; --up-soft: rgba(240,160,40,.16);
+  --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --accent: #3987e5; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e1318; --surface: #151c23; --surface-2: #1c252e; --ink: #eef2f5; --ink-2: #b6c0ca; --muted: #85919c;
+  --rule: #2b3640; --grid: #222c35; --vip: #ff6b5e; --vip-soft: rgba(255,107,94,.16); --up: #f0a028; --up-soft: rgba(240,160,40,.16);
+  --down: #3cc0cf; --down-soft: rgba(60,192,207,.15); --accent: #3987e5; color-scheme: dark; }
+:root[data-skin="ha"] { --bg: #fafafa; --surface: #ffffff; --surface-2: #f2f2f2; --rule: #e0e0e0; --grid: #ececec; }
+@media (prefers-color-scheme: dark) { :root[data-skin="ha"]:not([data-theme="light"]) { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; } }
+:root[data-skin="ha"][data-theme="dark"] { --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --rule: #2c2c2c; --grid: #262626; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.45; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-right, 0px)) 32px max(16px, env(safe-area-inset-left, 0px));
+        display: flex; flex-direction: column; gap: 16px; }
+.eyebrow { font-family: var(--mono); font-size: 11.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--display); font-weight: 700; font-size: clamp(26px, 4vw, 36px); line-height: 1.05; margin: 4px 0 2px; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 20px; margin: 0 0 8px; }
+.sub { color: var(--ink-2); font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; min-width: 0; }
+:root[data-skin="ha"] .card { border-color: transparent; }
+.pad { padding: 14px 16px; }
+
+.live { padding: 18px 20px 18px 26px; display: flex; flex-direction: column; gap: 12px; position: relative; overflow: hidden; }
+.live::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--kind, var(--rule)); }
+.live.vip { --kind: var(--vip); } .live.squawk { --kind: var(--vip); } .live.military, .live.vipsoft { --kind: var(--down); } .live.rare { --kind: var(--up); }
+.top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.fl { font-family: var(--display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1; }
+.lbl { font-family: var(--display); font-weight: 600; font-size: 20px; color: var(--kind); }
+.type { color: var(--ink-2); }
+.eta { font-family: var(--display); font-weight: 600; font-size: 22px; }
+.eta b { font-family: var(--mono); font-weight: 500; }
+.facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.fact { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.fact .k { font-size: 12px; color: var(--muted); }
+.fact .v { font-family: var(--mono); font-size: 19px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); }
+.chip.hot { background: var(--vip-soft); }
+a { color: var(--accent); }
+.idle { padding: 22px 20px; display: flex; flex-direction: column; gap: 6px; }
+.idle .big { font-family: var(--display); font-size: 24px; font-weight: 600; }
+@media (max-width: 720px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--grid); font-size: 14px; }
+.row:first-child { border-top: 0; }
+.row .t { font-family: var(--mono); font-size: 12.5px; color: var(--muted); padding-top: 2px; }
+.row .ti { font-weight: 600; }
+.row .m { color: var(--ink-2); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.watch { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--ink-2); }
+.watch code { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+.foot { color: var(--muted); font-size: 12.5px; }
+</style>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">LAX spotter · all runways</div>
+    <h1>VIP &amp; special aircraft</h1>
+    <div class="sub">Air Force One and government jets, military, emergencies and rare types near LAX. ETAs and runways are estimates from ADS-B, not ATC.</div>
+  </header>
+  <section id="live"></section>
+  <div class="grid2">
+    <section class="card pad"><h2>Recent alerts</h2><div class="rows" id="recent"></div></section>
+    <section class="card pad"><h2>Watching for</h2><div class="watch" id="watch"></div></section>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+const Q = new URLSearchParams(location.search);
+if (Q.get("theme")) document.documentElement.setAttribute("data-theme", Q.get("theme"));
+if (Q.get("skin") === "ha") document.documentElement.setAttribute("data-skin", "ha");
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const clock = iso => new Date(iso).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const day = iso => { const d = new Date(iso), t = new Date(); return d.toDateString() === t.toDateString() ? clock(iso) : d.toLocaleDateString([], {month: "short", day: "numeric"}) + " " + clock(iso); };
+const LEVEL = {vip: "VIP", vipsoft: "Gov / VIP type", squawk: "Emergency", military: "Military", rare: "Rare type"};
+let S = null;
+
+function etaLine(v) {
+  if (!v.eta_at) return v.phase === "ground" ? "On the ground" : v.phase === "climbing" ? "Climbing away" : v.inbound === false && v.phase ? `Not heading for LAX (${v.phase})` : "";
+  const m = (new Date(v.eta_at) - Date.now()) / 60000;
+  const what = v.eta_kind === "takeoff" ? "Takeoff" : "Touchdown";
+  const left = m < 1 ? "any moment" : `in <b>~${Math.round(m)} min</b>`;
+  return `${what} ${left} · about ${clock(v.eta_at)}`;
+}
+function card(v) {
+  const name = v.callsign || v.reg || v.hex.toUpperCase();
+  const label = v.level === "military" ? `Military ${v.type || ""}` : v.label;
+  const rw = v.runway ? (v.runway_sure ? v.runway.replace(/^lined up with /, "") : v.runway) : "—";
+  const chips = [LEVEL[v.level] || v.level, v.precise ? null : "position hidden / rough", v.source, v.squawk && /^7[567]00$/.test(v.squawk) ? "squawk " + v.squawk : null]
+    .filter(Boolean).map((c, i) => `<span class="chip${i === 0 && (v.level === "vip" || v.level === "squawk") ? " hot" : ""}">${esc(c)}</span>`).join("");
+  return `<article class="card live ${esc(v.level)}">
+    <div class="top"><span class="fl">${esc(name)}</span><span class="lbl">${esc(label)}</span></div>
+    <div class="type"><b>${esc(v.desc || v.type || "Unknown type")}</b>${v.reg && v.reg !== name ? " · " + esc(v.reg) : ""}</div>
+    <div class="eta">${etaLine(v)}</div>
+    <div class="facts">
+      <div class="fact"><div class="k">From LAX</div><div class="v">${v.dist_nm} nm</div></div>
+      <div class="fact"><div class="k">Altitude</div><div class="v">${v.alt === 0 ? "ground" : v.alt == null ? "—" : v.alt.toLocaleString() + " ft"}</div></div>
+      <div class="fact"><div class="k">Speed</div><div class="v">${v.gs ? Math.round(v.gs) + " kt" : "—"}</div></div>
+      <div class="fact"><div class="k">Runway</div><div class="v" title="${esc(v.runway || "")}">${esc(rw)}</div></div>
+      <div class="fact"><div class="k">Seen</div><div class="v">${v.seen_s < 15 ? "now" : v.seen_s + " s ago"}</div></div>
+    </div>
+    <div class="chips">${chips} <a href="${esc(v.globe)}" target="_blank" rel="noopener">globe.adsb.fi ↗</a></div>
+  </article>`;
+}
+function render() {
+  if (!S) return;
+  $("#live").innerHTML = S.live.length ? `<div style="display:flex;flex-direction:column;gap:12px">${S.live.map(card).join("")}</div>`
+    : `<div class="card idle"><div class="big">Nothing special near LAX right now</div><div class="sub">VIP jets show up here from about 60 nm out; military, emergencies and rare types from about 20 nm.</div></div>`;
+  $("#recent").innerHTML = S.recent.length ? S.recent.slice(0, 25).map(r => `<div class="row"><div class="t">${esc(day(r.at))}</div>
+      <div><div class="ti">${esc(r.title)}</div><div class="m">${esc(r.message).replace(/\n/g, "<br>")}</div></div></div>`).join("")
+    : `<div class="sub">No alerts yet.</div>`;
+  $("#watch").innerHTML = S.watchlist.map(w => `<div><code>${esc(w.hex)}</code> ${esc(w.label)}</div>`).join("")
+    + `<div style="margin-top:6px">Callsigns: ${S.callsigns.map(c => `<code>${esc(c)}</code>`).join(" ")}</div>
+       <div style="margin-top:6px">Plus military on any LAX runway, squawk 7500/7600/7700, rare types, and 25L/25R departures taxiing out.</div>`;
+  const age = (Date.now() - new Date(S.generated)) / 1000;
+  $("#foot").textContent = `Updated ${clock(S.generated)}${age > 60 ? ` (stale: ${Math.round(age / 60)} min old)` : ""} · ${S.status?.radius_aircraft ?? "?"} aircraft within 16 nm · source adsb.fi`;
+}
+async function load() {
+  try { S = await (await fetch("state.json?t=" + Date.now(), {cache: "no-store"})).json(); render(); }
+  catch (e) { $("#foot").textContent = "Couldn't load state.json: " + e; }
+}
+load(); setInterval(load, 5000); setInterval(render, 15000);
+</script>

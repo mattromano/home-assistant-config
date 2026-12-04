@@ -4,7 +4,8 @@
 #   tar cf - lax-spotter | ssh matt@192.168.4.98 'tar xf - && sh ~/lax-spotter/install.sh'
 # State (dedupe, sightings log) lives on the USB drive, not the SD card.
 set -e
-sudo mkdir -p /mnt/usb1/lax-spotter; sudo chown matt:matt /mnt/usb1/lax-spotter
+for d in /mnt/usb1/lax-spotter /mnt/usb1/homeassistant/config/www/lax-spotter; do sudo mkdir -p "$d"; sudo chown matt:matt "$d"; done
+install -m 644 "$HOME/lax-spotter/index.html" /mnt/usb1/homeassistant/config/www/lax-spotter/index.html
 sudo install -m 644 "$HOME/lax-spotter/lax-spotter.service" /etc/systemd/system/lax-spotter.service
 sudo systemctl daemon-reload
 sudo systemctl enable lax-spotter >/dev/null 2>&1

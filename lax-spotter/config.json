@@ -8,7 +8,7 @@
     "hex": {
       "adfdf8": "VC-25A 82-8000 (Air Force One)",
       "adfdf9": "VC-25A 92-9000 (Air Force One)",
-      "af83f3": "747-8 25-33000 (Air Force One, seen 2026-12-04 as AF1 via MLAT)",
+      "af83f3": "Air Force One (747-8 25-33000)",
       "_hex_note": "adfdf8/adfdf9 are the widely published VC-25A hexes; adfeb7 was confirmed (SAM954 seen on adsb.fi 2026-12-03). adfeb9 was confirmed 2026-12-04 (SAM024 = 99-0003); adfeb8 and adfeba are inferred from the sequence; registration, callsign and military+desc matching back them up.",
       "adfeb7": "C-32A 98-0001 (Air Force Two / SAM)",
       "adfeb8": "C-32A 98-0002 (SAM)",
