@@ -75,11 +75,11 @@ logbook:
     entities:
       - automation.onn_fast_adb_polling
 
-# Govee TV strip: the old Home Assistant on .37 sits next to the TV and relays
-# colors to the strip over Bluetooth (its automation "Govee TV strip - from new Home Assistant").
+# Govee TV strip: tvpi (the old Pi 3 on .37, next to the TV) relays colors to the strip
+# over Bluetooth; the 8gigapi is out of range. See tvpi/ and packages/tvpi.yaml.
 rest_command:
   govee_strip:
-    url: http://192.168.4.37:8123/api/webhook/govee-strip-0d64bb1158c9fe5d35b594fc
+    url: http://192.168.4.37:8099/govee
     method: POST
     content_type: application/json
     payload: '{"args": "{{ args }}"}'

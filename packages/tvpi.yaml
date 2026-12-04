@@ -1,0 +1,20 @@
+# tvpi (the old Pi 3 next to the TV, 192.168.4.37): a plain Raspberry Pi OS box running tvpi/tvpi_relay.py.
+# It relays the Govee TV strip over Bluetooth (rest_command.govee_strip in configuration.yaml posts to it)
+# and reads the living-room AM2302 sensor wired to its GPIO. Reload with rest.reload.
+rest:
+  - resource: http://192.168.4.37:8099/climate
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: Living room temperature
+        unique_id: tvpi_living_room_temperature
+        device_class: temperature
+        unit_of_measurement: "°C"
+        value_template: "{{ value_json.temperature_c }}"
+        state_class: measurement
+      - name: Living room humidity
+        unique_id: tvpi_living_room_humidity
+        device_class: humidity
+        unit_of_measurement: "%"
+        value_template: "{{ value_json.humidity }}"
+        state_class: measurement

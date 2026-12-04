@@ -1,0 +1,16 @@
+[Unit]
+Description=tvpi relay: Govee TV strip over Bluetooth + living-room DHT22, over HTTP for the 8gigapi
+After=network-online.target bluetooth.target
+Wants=network-online.target bluetooth.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/tvpi
+# GOVEE_MAC lives here, not in the (public) repo
+EnvironmentFile=/etc/tvpi-relay.env
+ExecStart=/home/matt/tvpi/venv/bin/python /home/matt/tvpi/tvpi_relay.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
