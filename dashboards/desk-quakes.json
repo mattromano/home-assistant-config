@@ -9,7 +9,19 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/quakes/index.html?v=2"
+          "url": "/local/quakes/index.html?v=3"
+        }
+      ]
+    },
+    {
+      "title": "Noise",
+      "path": "noise",
+      "type": "panel",
+      "icon": "mdi:volume-high",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/quakes/noise.html?v=1"
         }
       ]
     }
