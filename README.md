@@ -165,14 +165,28 @@ LAX section and `sensor.lax_go_arounds_today` / `sensor.lax_go_arounds_typical_b
 `tools/network_dashboard_build.py` generates `dashboards/home-network.json` (the **Network** sidebar dashboard,
 `/home-network`, sections view) and the websocket commands that set it up: register the card, create the dashboard,
 save the config. All data comes from the **eero** integration.
-- Sections: Internet (status, public IP, clients, speed gauges, Run speed test, 30-day speed-test chart), eeros
-  (status, clients, firmware, devices per eero, data used this week), Key devices (Echo Shows, Pis, Hue, PC, and a
+- The **History** tab (below) opens first. The **Network** tab is the live view.
+- Sections: **Data used this week, by device** (full width), Internet (status, public IP, clients, speed gauges, Run
+  speed test, 30-day speed-test chart), eeros (status, clients, firmware, devices per eero), Key devices (Echo Shows, Pis, Hue, PC, and a
   24 h Wi-Fi signal chart with weak/fair bands), All devices (online first, then by signal), Controls (guest network,
   guest QR, eero restarts, each behind a confirmation).
 - Colours are colour-blind safe (Okabe-Ito): blue = good/online, orange = weak/offline. Don't use red vs green.
 - eero client entities are named after each device's first hostname, not its eero nickname. The Show 5 is
   `amazon_04cc23ce8`, the Show 8 is `linux`, the Office Pi is `4gigpi`, and `android_3c66…` is the Chromecast.
   The `KEY` and `NICK` tables in the script map them to readable names. eero's IP sensor can lag behind a DHCP change.
+- **Data used this week, by device**: `network-views/network-usage-card.js`, a small custom card (no dependencies)
+  installed to `www/network/` by `network-views/install.sh` and registered as `/local/network/network-usage-card.js?v=1`.
+  It finds every `sensor.*_data_usage_week` client sensor itself and draws download and upload bars per device,
+  biggest first, with the whole-network total; tap a row for its history. Display names: `USAGE_NAMES` in the build script.
+  The sensors come from the eero integration's options: Activity, Clients, `data_usage_week` (one extra eero API call
+  per poll). That option only shows when the client filter lists at least one device, so the wireless filter
+  excludes `d4:94:a9:1d:f0:4c` (an offline random MAC). New client sensors get long ids with the network name in them;
+  rename them to `sensor.<base>_data_usage_week` to match the other client entities.
+  The per-eero `data_usage_week` sensors only count each eero unit's own traffic, so they aren't charted.
+- **Local fix to the eero integration** (v1.8.1, not committed, lost on a HACS update): in
+  `custom_components/eero/api/__init__.py` `define_period()`, the week start is
+  `now - relativedelta(days=(now.weekday() + 1) % 7)`. Without `% 7`, on Sundays it asks for the previous
+  (finished) week, so the weekly sensors freeze all Sunday and jump on Monday.
 - **ApexCharts card** v2.2.3 (RomRider/apexcharts-card release asset `apexcharts-card.js`,
   sha256 `346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718`) in `www/apexcharts-card/`,
   registered as the Lovelace module `/local/apexcharts-card/apexcharts-card.js?v=2.2.3`.
