@@ -12,7 +12,11 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
   - USGS check (thread, every 5 min): quakes in the LA box from the USGS feed. Once the shaking should have
     arrived, it measures our waveform at the predicted P/S arrival times against the minute before, saves the
     verdict to quakes.json and sends it to the desk-quake webhook.
-HTTP on :8768: /status, /quakes, /quakes/latest, /wave?t=<epoch>&before=10&after=40
+  - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking (>= alert_local_g in
+    alert_local_secs separate seconds) raises "detected" with an estimated MMI and magnitude, then becomes "confirmed"
+    when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
+    M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
+HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
 Config: config.json beside this file (webhook URLs, home location, thresholds). Stdlib + numpy + scipy.
 """
 import collections, glob, json, math, os, struct, sys, threading, time, urllib.parse, urllib.request
@@ -26,7 +30,8 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "shake_ratio": 4.0, "shake_min_g": 0.003, "shake_min_dur": 2.0, "wave_days": 10, "quake_max_km": 200,
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
-       "webhook_knock": "", "webhook_shake": "", "webhook_quake": ""}
+       "webhook_knock": "", "webhook_shake": "", "webhook_quake": "",
+       "alert_local_g": 0.005, "alert_local_secs": 3, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -97,6 +102,13 @@ def wave_read(t1, t2):
     t = np.concatenate(ts); x = np.concatenate(xs).astype(float) * LSB
     k = (t >= t1) & (t <= t2)
     return t[k], x[k]
+
+
+def data_start():
+    """Epoch of the oldest waveform we still have (recording start, or the retention edge)."""
+    fs = sorted(glob.glob(os.path.join(WAVE, "*.bin")))
+    if not fs: return START
+    with open(fs[0], "rb") as f: return struct.unpack("<dH", f.read(10))[0]
 
 
 def wave_prune():
@@ -170,9 +182,12 @@ def main_loop():
                 influx_q.append(f"seis peak={s_peak:.5f},rms={rms:.5f},ratio={ratio:.2f} {sec*1000}")
                 loud = ratio >= CFG["shake_ratio"] and s_peak >= CFG["shake_min_g"]
                 if shake is None and loud:
-                    shake = {"start": sec, "peak_g": s_peak, "max_ratio": ratio}; calm = 0
-                elif shake is not None:
+                    shake = {"start": sec, "peak_g": 0.0, "max_ratio": 0.0, "loud": 0}; calm = 0
+                if shake is not None:
                     shake["peak_g"] = max(shake["peak_g"], s_peak); shake["max_ratio"] = max(shake["max_ratio"], ratio)
+                    shake["loud"] += s_peak >= CFG["alert_local_g"]
+                    if not shake.get("alerted") and shake["loud"] >= CFG["alert_local_secs"]:
+                        shake["alerted"] = True; local_alert(shake["start"], shake["peak_g"], sec - shake["start"] + 1)
                     calm = calm + 1 if ratio < 2 else 0
                     if calm >= 2:
                         dur = sec - shake["start"] - calm + 1
@@ -180,6 +195,7 @@ def main_loop():
                             ev = {"time": shake["start"], "dur_s": dur, "peak_g": round(shake["peak_g"], 4),
                                   "peak_mg": round(shake["peak_g"] * 1000, 1), "max_ratio": round(shake["max_ratio"], 1)}
                             log("shake", ev); STATE["last_shake"] = ev; post(CFG["webhook_shake"], ev)
+                            threading.Thread(target=shake_done, args=(ev, bool(shake.get("alerted"))), daemon=True).start()
                             influx_q.append(f"shake dur={dur}i,peak={ev['peak_g']} {shake['start']*1000}")
                             led(COL["shake"]); led_off = now + 2
                         shake = None
@@ -197,12 +213,98 @@ def main_loop():
 
 # ---------- USGS: did we feel it? ----------
 VP, VS = 6.0, 3.5        # km/s, typical crust
+CALIB = os.path.join(HERE, "calib.json")
+ALERT_FILE = os.path.join(HERE, "alert.json")
+LOCK = threading.Lock()
+ALERT = json.load(open(ALERT_FILE)) if os.path.exists(ALERT_FILE) else {}
+QS = {}                  # id -> checked quake (quakes.json)
+SHAKES = os.path.join(HERE, "shakes.json")
+MMI_TEXT = ["", "Not felt", "Weak", "Weak", "Light", "Moderate", "Strong", "Very strong", "Severe", "Violent", "Extreme"]
 
 
 def km(a, b):
     p = math.pi / 180
     h = math.sin((b[0] - a[0]) * p / 2) ** 2 + math.cos(a[0] * p) * math.cos(b[0] * p) * math.sin((b[1] - a[1]) * p / 2) ** 2
     return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def est_mmi(peak_g):
+    """Worden et al. (2012), California: MMI from peak ground acceleration. Our peak is the 1-15 Hz shaking at the desk."""
+    lg = math.log10(max(peak_g, 1e-6) * 980.665)
+    m = 1.78 + 1.55 * lg if lg <= 1.57 else -1.60 + 3.70 * lg
+    m = max(1.0, min(10.0, m))
+    return round(m, 1), MMI_TEXT[int(round(m))]
+
+
+def calib():
+    c = {"a": -3.74, "b": 0.9, "n": 0, "points": []}
+    if os.path.exists(CALIB): c.update(json.load(open(CALIB)))
+    return c
+
+
+def est_mag(peak_g, r_km):
+    """log10(peak g) = a + b*M - log10(R): a starts as a guess (M3 at 15 km -> ~6 mg) and is fitted to our USGS matches."""
+    c = calib()
+    return round((math.log10(max(peak_g, 1e-6)) + math.log10(max(r_km, 1)) - c["a"]) / c["b"], 1)
+
+
+def refit(q):
+    c = calib()
+    pts = [p for p in c["points"] if p["id"] != q["id"]]
+    pts.append({"id": q["id"], "mag": q["mag"], "r": math.hypot(q["dist_km"], q["depth_km"]), "peak_g": q["peak_mg"] / 1000})
+    c["points"] = pts[-200:]
+    ys = [math.log10(p["peak_g"]) + math.log10(p["r"]) for p in c["points"]]; ms = [p["mag"] for p in c["points"]]
+    if len(ms) >= 8 and max(ms) - min(ms) >= 1.0:              # enough spread: fit the slope too
+        b, a = np.polyfit(ms, ys, 1); c["b"] = float(min(1.3, max(0.6, b)))
+    c["a"] = float(np.median([y - c["b"] * m for y, m in zip(ys, ms)])) if ms else c["a"]
+    c["n"] = len(ms)
+    json.dump(c, open(CALIB, "w"))
+
+
+def assumed_km():
+    """Distance to assume for a local detection: the median of recent felt quakes (the aftershock zone), else 15 km."""
+    felt = [math.hypot(q["dist_km"], q["depth_km"]) for q in sorted(QS.values(), key=lambda q: -q["time"])
+            if q.get("verdict") in ("felt", "faint")][:10]
+    return round(float(np.median(felt)), 1) if felt else 15.0
+
+
+def envelope(t1, t2, ref, step=0.1):
+    """Peak 1-15 Hz shaking (mg) per `step` s between t1 and t2, times relative to ref."""
+    t, x = wave_read(t1, t2); fs = FS / DEC
+    if len(t) < fs * 5: return None
+    sos = signal.butter(2, [1.0, 15.0], "bandpass", fs=fs, output="sos")
+    m = np.sqrt((signal.sosfiltfilt(sos, x, axis=0) ** 2).sum(axis=1)) * 1000
+    k = ((t - t1) / step).astype(int); out = np.zeros(k.max() + 1); np.maximum.at(out, k, m)
+    return {"t0": round(t1 - ref, 2), "dt": step, "mg": out.round(2).tolist()}
+
+
+def set_alert(a):
+    global ALERT
+    with LOCK:
+        a["rev"] = ALERT.get("rev", 0) + 1 if ALERT.get("id") == a["id"] else 1
+        ALERT = a
+        json.dump(ALERT, open(ALERT_FILE + ".tmp", "w")); os.replace(ALERT_FILE + ".tmp", ALERT_FILE)
+    log("alert", a["status"], a["id"], a.get("usgs", {}).get("mag"))
+
+
+def local_alert(start, peak_g, dur):
+    r = assumed_km(); mmi, txt = est_mmi(peak_g)
+    set_alert({"id": f"local-{start}", "kind": "local", "status": "detected", "time": start,
+               "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r},
+               "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur}})
+
+
+def shake_done(ev, alerted):
+    """After a shake ends: keep its trace, and finish the alert's numbers."""
+    time.sleep(3)
+    tr = envelope(ev["time"] - 10, ev["time"] + ev["dur_s"] + 10, ev["time"])
+    sh = json.load(open(SHAKES)) if os.path.exists(SHAKES) else []
+    sh.insert(0, dict(ev, trace=tr)); json.dump(sh[:300], open(SHAKES, "w"))
+    if alerted and ALERT.get("id") == f"local-{ev['time']}" and ALERT["status"] == "detected":
+        a = dict(ALERT); r = a["est"]["assumed_km"]; mmi, txt = est_mmi(ev["peak_g"])
+        a["est"] = {"mmi": mmi, "mmi_text": txt, "mag": est_mag(ev["peak_g"], r), "assumed_km": r}
+        a["measured"] = {"peak_mg": ev["peak_mg"], "dur_s": ev["dur_s"]}; a["trace"] = tr
+        set_alert(a)
 
 
 def analyse(q):
@@ -213,53 +315,132 @@ def analyse(q):
     if len(t) < fs * 60: return {"verdict": "no data"}
     sos = signal.butter(2, [1.0, 15.0], "bandpass", fs=fs, output="sos")
     m = np.sqrt((signal.sosfiltfilt(sos, x, axis=0) ** 2).sum(axis=1))
-    noise = m[(t >= tp - 80) & (t < tp - 10)]; sig = m[(t >= tp - 2) & (t <= ts + 15 + d / 10)]
+    win = (t >= tp - 2) & (t <= ts + 15 + d / 10)
+    noise = m[(t >= tp - 80) & (t < tp - 10)]; sig = m[win]
     if len(noise) < fs * 30 or len(sig) < fs * 5: return {"verdict": "gap"}
-    n99 = float(np.percentile(noise, 99)); peak = float(sig.max()); tpk = float(t[(t >= tp - 2) & (t <= ts + 15 + d / 10)][sig.argmax()])
+    n99 = float(np.percentile(noise, 99)); peak = float(sig.max()); tpk = float(t[win][sig.argmax()])
     snr = peak / n99 if n99 > 0 else 0
     verdict = "felt" if snr >= 3 else "faint" if snr >= 2 else "not felt"
+    mmi, txt = est_mmi(peak)
     return {"verdict": verdict, "peak_mg": round(peak * 1000, 2), "noise_mg": round(n99 * 1000, 2), "snr": round(snr, 1),
-            "peak_after_origin_s": round(tpk - q["time"], 1), "p_s": round(d / VP, 1), "s_s": round(d / VS, 1)}
+            "peak_after_origin_s": round(tpk - q["time"], 1), "p_s": round(d / VP, 1), "s_s": round(d / VS, 1),
+            "our_mmi": mmi, "our_mag": est_mag(peak, d), "trace": envelope(q["time"] - 20, ts + 40, q["time"])}
+
+
+def usgs_fields(q):
+    return {k: q.get(k) for k in ("id", "mag", "place", "dist_km", "depth_km", "time", "mmi", "cdi", "felt", "url",
+                                  "verdict", "peak_mg", "noise_mg", "snr", "our_mmi", "our_mag")}
+
+
+def quake_alert(q):
+    """A checked USGS quake: confirm a local alert it explains, or raise its own if the desk felt it."""
+    with LOCK: a = dict(ALERT)
+    d = math.hypot(q["dist_km"], q["depth_km"]); arrive = q["time"] + d / VS
+    if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and abs(a["time"] - arrive) <= 90:
+        a["status"] = "confirmed"; a["usgs"] = usgs_fields(q)
+        if not a.get("trace"): a["trace"] = q.get("trace")
+        set_alert(a); return
+    big = q["mag"] >= CFG["alert_felt_mag"] and q["dist_km"] <= CFG["alert_felt_km"]
+    if (q.get("verdict") == "felt" or big) and time.time() - q["time"] < CFG["alert_hours"] * 3600:
+        if a.get("id") == q["id"]: return
+        mmi, txt = est_mmi(q.get("peak_mg", 0) / 1000) if q.get("peak_mg") else (None, None)
+        set_alert({"id": q["id"], "kind": "usgs", "status": "confirmed", "time": q["time"],
+                   "est": {"mmi": mmi, "mmi_text": txt, "mag": q.get("our_mag"), "assumed_km": None},
+                   "measured": {"peak_mg": q.get("peak_mg"), "dur_s": None, "snr": q.get("snr")},
+                   "usgs": usgs_fields(q), "trace": q.get("trace")})
+
+
+def feed(url):
+    out = []
+    for f in json.load(urllib.request.urlopen(url, timeout=30))["features"]:
+        p, c = f["properties"], f["geometry"]["coordinates"]
+        if p.get("mag") is None: continue
+        q = {"id": f["id"], "time": p["time"] / 1000, "mag": p["mag"], "place": p["place"], "depth_km": round(c[2], 1),
+             "dist_km": round(km(CFG["home"], (c[1], c[0])), 1), "mmi": p.get("mmi"), "cdi": p.get("cdi"),
+             "felt": p.get("felt"), "url": p.get("url")}
+        b = CFG["usgs_box"]
+        if q["dist_km"] <= CFG["quake_max_km"] or (b[0] <= c[1] <= b[1] and b[2] <= c[0] <= b[3]): out.append(q)
+    return out
+
+
+def save_quakes():
+    keep = sorted(QS.values(), key=lambda q: -q["time"])[:500]
+    json.dump(keep, open(QUAKES + ".tmp", "w")); os.replace(QUAKES + ".tmp", QUAKES)
 
 
 def quake_loop():
-    done = {}
-    if os.path.exists(QUAKES):
-        done = {q["id"]: q for q in json.load(open(QUAKES))}
+    """Every 30 s the USGS real-time feed (last hour, worldwide summary; nothing about us is sent), every 10 min the
+    last 3 days for the LA box (late or revised events). A quake is checked once its shaking has passed."""
+    if os.path.exists(QUAKES): QS.update({q["id"]: q for q in json.load(open(QUAKES))})
+    last_full = 0
     while True:
         try:
-            b = CFG["usgs_box"]
-            url = ("https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&orderby=time"
-                   f"&starttime={time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 3 * 86400))}"
-                   f"&minlatitude={b[0]}&maxlatitude={b[1]}&minlongitude={b[2]}&maxlongitude={b[3]}"
-                   f"&minmagnitude={CFG['quake_min_mag']}")
-            feats = json.load(urllib.request.urlopen(url, timeout=30))["features"]
+            evs = feed("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson")
+            if time.time() - last_full > 600:
+                b = CFG["usgs_box"]
+                evs += feed("https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&orderby=time"
+                            f"&starttime={time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 3 * 86400))}"
+                            f"&minlatitude={b[0]}&maxlatitude={b[1]}&minlongitude={b[2]}&maxlongitude={b[3]}"
+                            f"&minmagnitude={CFG['quake_min_mag']}")
+                last_full = time.time()
             changed = False
-            for f in feats:
-                p, c = f["properties"], f["geometry"]["coordinates"]
-                if f["id"] in done and done[f["id"]].get("verdict") not in (None, "pending"): continue
-                q = {"id": f["id"], "time": p["time"] / 1000, "mag": p["mag"], "place": p["place"],
-                     "depth_km": round(c[2], 1), "dist_km": round(km(CFG["home"], (c[1], c[0])), 1)}
-                if q["dist_km"] > CFG["quake_max_km"]: continue
+            for q in evs:
+                if q["mag"] < CFG["quake_min_mag"] or q["dist_km"] > CFG["quake_max_km"]: continue
+                old = QS.get(q["id"])
+                if old and old.get("verdict"):
+                    if old["mag"] != q["mag"] or old.get("cdi") != q.get("cdi") or old.get("felt") != q.get("felt"):
+                        old.update({k: q[k] for k in ("mag", "place", "mmi", "cdi", "felt")}); changed = True
+                    continue
                 d = math.hypot(q["dist_km"], q["depth_km"])
-                if time.time() < q["time"] + d / VS + 120: continue          # shaking still arriving
-                if q["time"] < START + 120: q["verdict"] = "before start"
+                if time.time() < q["time"] + d / VS + 60: continue      # shaking still arriving
+                if q["time"] < data_start() + 120: q["verdict"] = "before start"
                 else: q.update(analyse(q))
-                done[q["id"]] = q; changed = True
-                log("quake", q)
-                if q["verdict"] not in ("before start",): post(CFG["webhook_quake"], q)
-            if changed:
-                keep = sorted(done.values(), key=lambda q: -q["time"])[:500]
-                json.dump(keep, open(QUAKES + ".tmp", "w")); os.replace(QUAKES + ".tmp", QUAKES)
-                done = {q["id"]: q for q in keep}
+                QS[q["id"]] = q; changed = True
+                log("quake", {k: v for k, v in q.items() if k != "trace"})
+                if q["verdict"] in ("felt", "faint"): refit(q)
+                if q["verdict"] != "before start":
+                    post(CFG["webhook_quake"], {k: v for k, v in q.items() if k != "trace"})
+                    quake_alert(q)
+            with LOCK: a = dict(ALERT)
+            if a.get("kind") == "local" and a["status"] == "detected" and time.time() - a["time"] > 600:
+                a["status"] = "unconfirmed"; set_alert(a)
+            if changed: save_quakes()
         except Exception as e:
             log("usgs check failed:", e)
-        time.sleep(300)
+        time.sleep(30)
+
+
+def page_data():
+    qs = [q for q in sorted(QS.values(), key=lambda q: -q["time"]) if q.get("verdict") != "before start"]
+    sh = json.load(open(SHAKES)) if os.path.exists(SHAKES) else []
+    c = calib()
+    with LOCK: a = dict(ALERT)
+    return {"generated": time.time(), "since": data_start(),
+            "quakes": qs, "shakes": sh[:100], "calib": {k: c[k] for k in ("a", "b", "n")},
+            "assumed_km": assumed_km(), "noise_mg": round(float(np.median(STATE["noise"])) * 1000, 2) if STATE["noise"] else None,
+            "alert": a}
 
 
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def do_POST(self):
+        """POST /alert/test: a sample alert, to check the Echo Shows' card. POST /alert/clear: no alert."""
+        global ALERT
+        if self.path == "/alert/test":
+            now = int(time.time())
+            set_alert({"id": f"test-{now}", "test": True, "kind": "local", "status": "confirmed", "time": now - 20,
+                       "est": {"mmi": 3.4, "mmi_text": "Weak", "mag": 3.3, "assumed_km": 15.0},
+                       "measured": {"peak_mg": 11.2, "dur_s": 7},
+                       "usgs": {"mag": 3.4, "place": "7 km WSW of Manhattan Beach, CA (test)", "dist_km": 10.1,
+                                "depth_km": 12.4, "cdi": 3.1, "felt": 42, "verdict": "felt", "snr": 5.1},
+                       "trace": {"t0": -10, "dt": 0.1, "mg": [round(1.5 + (9.5 * math.exp(-((i - 120) / 25) ** 2) if i > 95 else 0), 2) for i in range(300)]}})
+            self.send({"ok": True, "id": f"test-{now}"})
+        elif self.path == "/alert/clear":
+            with LOCK: ALERT = {}
+            if os.path.exists(ALERT_FILE): os.remove(ALERT_FILE)
+            self.send({"ok": True})
+        else: self.send({"error": "not found"}, 404)
     def send(self, obj, code=200):
         b = json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json")
@@ -275,9 +456,14 @@ class H(BaseHTTPRequestHandler):
                        "uptime_s": int(time.time() - START), "samples": STATE["samples"], "overruns": STATE["overruns"]})
         elif u.path in ("/quakes", "/quakes/latest"):
             qs_ = json.load(open(QUAKES)) if os.path.exists(QUAKES) else []
-            qs_ = [q for q in qs_ if q.get("verdict") not in ("before start",)]
+            qs_ = [{k: v for k, v in q.items() if k != "trace"} for q in qs_ if q.get("verdict") not in ("before start",)]
             if u.path == "/quakes/latest": self.send(qs_[0] if qs_ else {"verdict": "none yet"})
             else: self.send(qs_[: int(qs.get("limit", ["100"])[0])])
+        elif u.path == "/alert":
+            with LOCK: a = dict(ALERT) if ALERT and time.time() - ALERT["time"] < CFG["alert_hours"] * 3600 else {}
+            self.send(a)
+        elif u.path == "/page":
+            self.send(page_data())
         elif u.path == "/wave":
             t = float(qs["t"][0]); t_, x = wave_read(t - float(qs.get("before", ["10"])[0]), t + float(qs.get("after", ["40"])[0]))
             self.send({"fs": FS / DEC, "t0": t_[0] if len(t_) else None, "x": x[:, 0].round(5).tolist(),

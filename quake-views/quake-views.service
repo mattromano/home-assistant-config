@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy desk seismograph data from the Office Pi to HA www/quakes
+[Service]
+Type=oneshot
+User=matt
+ExecStart=/bin/sh /home/matt/quake-views/sync.sh

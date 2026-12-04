@@ -233,6 +233,15 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
   Expect roughly M3+ at ~10-15 km to register (a few mg), M2 to sit in the noise. A desk amplifies footsteps and typing,
   so a floor spot would hear smaller quakes; the knocks need the desk.
+- **Estimates.** Intensity (MMI) from the peak shaking (Worden et al. 2012, California; the desk amplifies, so it
+  reads a little high). Magnitude from `log10(peak g) = a + b*M - log10(distance)`, fitted to the quakes the desk felt
+  (`~/desk-sense/calib.json`; starts as a guess and fits the slope once 8 quakes span a magnitude). A local detection
+  assumes the distance of recent felt quakes (the Manhattan Beach aftershock zone, ~15 km).
+- **Alerts** (`/alert`, read by Kitchen Home 0.8.0's full-screen card on both Echo Shows; see the echo-show-8-unlock
+  repo): shaking at or above 5 mg in 3 separate seconds raises "detected" right away, then "confirmed" when USGS posts a
+  matching quake or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
+  raises a "confirmed" alert by itself. The USGS real-time feed (last hour, worldwide summary) is checked every 30 s.
+  Test: `curl -X POST http://192.168.4.34:8768/alert/test`, then `.../alert/clear`.
 - HA: `sensor.desk_shaking` (peak mg over the last minute, attrs: background, last knock/shake) and
   `sensor.desk_last_quake` (verdict, attrs: mag, place, distance, peak, SNR), REST from `:8768/status` and
   `/quakes/latest`. Also `/quakes` (all checked) and `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz).
@@ -240,6 +249,14 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   (not committed; `config.example.json` shows the shape).
 - Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
   It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
+
+## Quake page (`quake-views/`)
+The **Quakes** sidebar dashboard (`/desk-quakes`, `dashboards/desk-quakes.json`) shows `www/quakes/index.html` full
+height: how many USGS quakes the desk has felt, a size-vs-distance chart of every quake checked (where the detection
+limit is), our magnitude estimate against USGS, each quake's shaking strip with the predicted P and S arrivals and the
+background, and the Pi's own shaking events. `quake-views.timer` on the 8gigapi copies `desk-sense`'s `/page` into
+`www/quakes/data.json` every minute. Install or update: `scp -r quake-views matt@192.168.4.98:~/` then
+`ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'` (bump the `?v=` in the dashboard after editing `index.html`).
 
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
