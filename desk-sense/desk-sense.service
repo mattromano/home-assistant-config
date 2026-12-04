@@ -1,0 +1,15 @@
+[Unit]
+Description=Desk knocks + desk seismograph from the Sense HAT (JSON on :8768)
+After=network-online.target influxdb.service
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/desk-sense
+ExecStart=/usr/bin/python3 /home/pi/desk-sense/desk_sense.py
+Restart=always
+RestartSec=10
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,110 @@
+# Desk knocks and the desk seismograph: the desk-sense service on the Office Pi (4gigpi, 192.168.4.34:8768)
+# reads the Sense HAT's accelerometer and calls the three webhooks below (ids in secrets.yaml).
+#   double knock = toggle the office light; triple knock = next office scene (Concentrate -> Bright -> Dimmed)
+#   desk shaking that lasts >= 2 s = logbook entry, plus a notification if it's strong (>= 10 mg)
+#   every USGS quake within 200 km is checked against the recording; felt ones notify
+input_select:
+  office_knock_scene:
+    name: Office knock scene
+    icon: mdi:gesture-double-tap
+    options: [Concentrate, Bright, Dimmed]
+
+rest:
+  - resource: http://192.168.4.34:8768/status
+    scan_interval: 30
+    timeout: 10
+    sensor:
+      - name: Desk shaking
+        unique_id: desk_sense_minute_peak
+        icon: mdi:pulse
+        unit_of_measurement: mg
+        state_class: measurement
+        value_template: "{{ value_json.minute_peak_mg }}"
+        json_attributes: [noise_mg, last_knock, last_shake, uptime_s, overruns]
+  - resource: http://192.168.4.34:8768/quakes/latest
+    scan_interval: 120
+    timeout: 10
+    sensor:
+      - name: Desk last quake
+        unique_id: desk_sense_last_quake
+        icon: mdi:waveform
+        value_template: "{{ value_json.verdict }}"
+        json_attributes: [mag, place, dist_km, depth_km, time, peak_mg, noise_mg, snr, peak_after_origin_s, p_s, s_s]
+
+automation desk_sense:
+  - id: desk_knock_office
+    alias: Desk knock (office)
+    description: Double knock toggles the office light; triple knock steps through office scenes.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret desk_knock_webhook
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - choose:
+          - conditions: "{{ trigger.json.knocks == 2 }}"
+            sequence:
+              - action: light.toggle
+                target: { entity_id: light.office_office }
+          - conditions: "{{ trigger.json.knocks == 3 }}"
+            sequence:
+              - action: input_select.select_next
+                target: { entity_id: input_select.office_knock_scene }
+                data: { cycle: true }
+              - action: scene.turn_on
+                target:
+                  entity_id: "scene.office_office_{{ states('input_select.office_knock_scene') | lower }}"
+
+  - id: desk_shake_detected
+    alias: Desk seismograph shaking
+    description: The Pi measured shaking that lasted at least 2 s. Logged; strong shaking also notifies.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret desk_shake_webhook
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - action: logbook.log
+        data:
+          name: Desk seismograph
+          entity_id: sensor.desk_shaking
+          message: "shaking for {{ trigger.json.dur_s }} s, peak {{ trigger.json.peak_mg }} mg"
+      - if: "{{ trigger.json.peak_mg | float(0) >= 10 }}"
+        then:
+          - action: script.notify_matt
+            data:
+              title: Shaking at the desk
+              message: >-
+                The office Pi felt {{ trigger.json.dur_s }} s of shaking, peak {{ trigger.json.peak_mg }} mg.
+                If it was a quake, the USGS check follows in a few minutes.
+
+  - id: desk_quake_checked
+    alias: Desk seismograph vs USGS quake
+    description: A USGS quake was checked against the desk recording. Logged; felt ones notify.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret desk_quake_webhook
+        allowed_methods: [POST]
+        local_only: true
+    variables:
+      q: "{{ trigger.json }}"
+      line: >-
+        M{{ q.mag }} {{ q.place }} ({{ q.dist_km }} km away):
+        {% if q.verdict in ['felt', 'faint'] %}{{ q.verdict }}, peak {{ q.peak_mg }} mg ({{ q.snr }}x background)
+        {%- elif q.verdict == 'not felt' %}not felt (background {{ q.noise_mg }} mg)
+        {%- else %}{{ q.verdict }}{% endif %}
+    actions:
+      - action: logbook.log
+        data:
+          name: Desk seismograph
+          entity_id: sensor.desk_last_quake
+          message: "{{ line }}"
+      - if: "{{ q.verdict == 'felt' }}"
+        then:
+          - action: script.notify_matt
+            data:
+              title: Your desk felt a quake
+              message: "{{ line }}"

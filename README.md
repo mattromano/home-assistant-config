@@ -165,14 +165,28 @@ LAX section and `sensor.lax_go_arounds_today` / `sensor.lax_go_arounds_typical_b
 `tools/network_dashboard_build.py` generates `dashboards/home-network.json` (the **Network** sidebar dashboard,
 `/home-network`, sections view) and the websocket commands that set it up: register the card, create the dashboard,
 save the config. All data comes from the **eero** integration.
-- Sections: Internet (status, public IP, clients, speed gauges, Run speed test, 30-day speed-test chart), eeros
-  (status, clients, firmware, devices per eero, data used this week), Key devices (Echo Shows, Pis, Hue, PC, and a
+- The **History** tab (below) opens first. The **Network** tab is the live view.
+- Sections: **Data used this week, by device** (full width), Internet (status, public IP, clients, speed gauges, Run
+  speed test, 30-day speed-test chart), eeros (status, clients, firmware, devices per eero), Key devices (Echo Shows, Pis, Hue, PC, and a
   24 h Wi-Fi signal chart with weak/fair bands), All devices (online first, then by signal), Controls (guest network,
   guest QR, eero restarts, each behind a confirmation).
 - Colours are colour-blind safe (Okabe-Ito): blue = good/online, orange = weak/offline. Don't use red vs green.
 - eero client entities are named after each device's first hostname, not its eero nickname. The Show 5 is
   `amazon_04cc23ce8`, the Show 8 is `linux`, the Office Pi is `4gigpi`, and `android_3c66…` is the Chromecast.
   The `KEY` and `NICK` tables in the script map them to readable names. eero's IP sensor can lag behind a DHCP change.
+- **Data used this week, by device**: `network-views/network-usage-card.js`, a small custom card (no dependencies)
+  installed to `www/network/` by `network-views/install.sh` and registered as `/local/network/network-usage-card.js?v=1`.
+  It finds every `sensor.*_data_usage_week` client sensor itself and draws download and upload bars per device,
+  biggest first, with the whole-network total; tap a row for its history. Display names: `USAGE_NAMES` in the build script.
+  The sensors come from the eero integration's options: Activity, Clients, `data_usage_week` (one extra eero API call
+  per poll). That option only shows when the client filter lists at least one device, so the wireless filter
+  excludes `d4:94:a9:1d:f0:4c` (an offline random MAC). New client sensors get long ids with the network name in them;
+  rename them to `sensor.<base>_data_usage_week` to match the other client entities.
+  The per-eero `data_usage_week` sensors only count each eero unit's own traffic, so they aren't charted.
+- **Local fix to the eero integration** (v1.8.1, not committed, lost on a HACS update): in
+  `custom_components/eero/api/__init__.py` `define_period()`, the week start is
+  `now - relativedelta(days=(now.weekday() + 1) % 7)`. Without `% 7`, on Sundays it asks for the previous
+  (finished) week, so the weekly sensors freeze all Sunday and jump on Monday.
 - **ApexCharts card** v2.2.3 (RomRider/apexcharts-card release asset `apexcharts-card.js`,
   sha256 `346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718`) in `www/apexcharts-card/`,
   registered as the Lovelace module `/local/apexcharts-card/apexcharts-card.js?v=2.2.3`.
@@ -199,6 +213,86 @@ speed tests. Hover any bar or cell for exact numbers.
 - Device names: eero's nickname or hostname, with readable overrides in `RENAME` in `network_views.py`.
 - Install or update: `scp -r network-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/network-views/install.sh'`.
   After editing `index.html`, bump `HISTORY_VERSION` in `tools/network_dashboard_build.py` and re-save the dashboard.
+
+## Desk knocks and desk seismograph (`desk-sense/`, Office Pi)
+A service on the **Office Pi** (4gigpi, `192.168.4.34`, user `pi`, Raspbian 11 32-bit) that reads the Sense HAT's
+LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switched off) and does two things:
+- **Knocks.** A knock is a sharp jolt (>= 0.02 g) that's over within 0.25 s; a bump makes the desk ring for 0.3 s or
+  more. Knocks under 0.7 s apart are grouped. Calibrated on 2026-12-04: knocks peaked 0.03-0.11 g and lasted
+  0.05-0.25 s; bumps peaked 0.15-0.5 g and lasted 0.28-1.1 s. The LED grid flashes what it saw (single: a dim blue row,
+  double: blue, triple: sky blue, bump: dim orange). `packages/desk_sense.yaml`: **double knock toggles
+  `light.office_office`, triple knock steps through Concentrate, Bright, Dimmed** (`input_select.office_knock_scene`).
+- **Seismograph.** The three axes are band-passed to 1-15 Hz (quake shaking; drops gravity and knock clicks). Each
+  second it writes peak, RMS and STA/LTA (this second vs the last ~30 quiet seconds) to InfluxDB (`seismo`, `seis`)
+  and appends the waveform, averaged to 119 Hz, to `~/desk-sense/wave/YYYYMMDD-HH.bin` (about 52 MB a day, kept 10
+  days). Background was about 2-3 mg (1 mg = 0.001 g) with the desk in use. On 2026-12-04 the Pi moved to the office
+  floor, under the bed, and the S7 phone took its old spot; a 10-minute quiet baseline there gave the Pi a median of
+  1.3 mg per second (p99 2.0, max 2.2) and the phone 1.8 mg (p99 3.1, max 4.0). Shaking 4x above background that lasts
+  2 s or more goes to the desk-shake webhook (logbook; a notification at 10 mg or more).
+- **USGS check.** Every 5 minutes it pulls quakes in a fixed LA box from the USGS feed (no home location is sent),
+  keeps those within 200 km, and once the shaking should have arrived it compares the recording at the predicted
+  P/S times (6.0 and 3.5 km/s) with the minute before: **felt** (3x background), **faint** (2x) or **not felt**.
+  Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
+  Expect roughly M3+ at ~10-15 km to register (a few mg), M2 to sit in the noise. A desk amplifies footsteps and typing,
+  so a floor spot would hear smaller quakes; the knocks need the desk.
+- **Estimates.** Intensity (MMI) from the peak shaking (Worden et al. 2012, California; the desk amplifies, so it
+  reads a little high). Magnitude from `log10(peak g) = a + b*M - log10(distance)`, fitted to the quakes the desk felt
+  (`~/desk-sense/calib.json`; starts as a guess and fits the slope once 8 quakes span a magnitude). A local detection
+  assumes the distance of recent felt quakes (the Manhattan Beach aftershock zone, ~15 km).
+- **Second sensor.** The Quake Node app on a spare Galaxy S7 edge (echo-show-8-unlock repo, `app/quake-node`) filters
+  its accelerometer to the same 1-15 Hz and posts per-second rows `[epoch_s, peak_mg, rms_mg, n, screen_on]` to
+  `POST :8768/remote` every 10 s. They are logged to `~/desk-sense/remote/<dev>-YYYYMMDD.jsonl`; `GET /remote` shows
+  the latest rows and how old they are.
+- **Public stations** (`station-relay/`, runs on the 8gigapi). Caltech/USGS strong-motion stations near home stream
+  continuously through SCEDC's public FDSN service, a few seconds behind real time. `station_relay.py` polls the
+  last ~90 s every 10 s, computes the same per-second 1-15 Hz peak/RMS in mg (each channel's own sensitivity; only
+  seconds all three axes cover, no filtering across gaps, 10 s to settle) and posts them to `POST :8768/remote`, one
+  device per station. `station_relay.py backfill N` writes the last N days to day files for `~/desk-sense/remote/`.
+  The station list lives in `station_relay.json` on the 8gigapi (not committed; `station_relay.example.json` shows
+  the shape). Only stations with continuous public data work: triggered-only networks (CSMIP `CE`) have none.
+- **Alerts** (`/alert`, polled every 3 s by Kitchen Home 0.8.0's full-screen card on both Echo Shows; see the
+  echo-show-8-unlock repo). A local alert needs **the Sense HAT and at least one other live sensor to agree**
+  (`agree.py`): the Sense HAT at 3 mg or more for 3 seconds in a row, and another sensor at or above its own threshold
+  for 3 seconds in a row, overlapping in time, with peaks within its allowed ratio. Each sensor in `alert_sensors`
+  has its own `mg`, `ratio` and `skew`: the phone is built in (5 mg, 3x, 2 s); stations are added in the Pi's
+  `config.json`. A bump, footsteps, or someone moving one sensor shakes only that one, so it is still logged as a shake
+  but can't raise the alert. Sensors post every ~10 s, so the Pi waits up to 45 s. A sensor is live while its newest
+  row is under 60 s old; if none is, the Sense HAT's 3 mg / 3 s rule alerts alone (the alert's `agree` says
+  `fallback`). `/status` shows each sensor's age. The alert starts as
+  "detected", then becomes "confirmed" when USGS posts a matching quake the desk felt or faintly saw (within 90 s of
+  the predicted arrival), or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
+  raises a "confirmed" alert by itself. The USGS real-time feed (last hour, worldwide summary) is checked every 30 s.
+  Test: `curl -X POST http://192.168.4.34:8768/alert/test`, then `.../alert/clear`.
+- HA: `sensor.desk_shaking` (peak mg over the last minute, attrs: background, last knock/shake) and
+  `sensor.desk_last_quake` (verdict, attrs: mag, place, distance, peak, SNR), REST from `:8768/status` and
+  `/quakes/latest`. Also `/quakes` (all checked) and `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz).
+- Webhook ids are random and live in `secrets.yaml` (`desk_*_webhook`) and the Pi's `~/desk-sense/config.json`
+  (not committed; `config.example.json` shows the shape).
+- Tests: `python3 desk-sense/test_agree.py` (synthetic cases; pass an Influx `seis` export and a phone `.jsonl` to
+  replay real data too).
+- Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
+  It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
+
+## Quake page (`quake-views/`)
+The **Quakes** sidebar dashboard (`/desk-quakes`, `dashboards/desk-quakes.json`) shows `www/quakes/index.html` full
+height:
+- **Right now:** each sensor's live reading, last-minute peak and typical level, and a chart of the last 10 minutes
+  (peak shaking per second, log scale) with the 3 mg local-alert line. Refreshes every 5 s. A quake shows on every
+  sensor at once; a person nearby shows on one.
+- **Movement history:** per-sensor charts for 24 hours (per minute) or 7 days (per 10 minutes): the loudest second
+  (shaded) and the typical second (line), with USGS quakes marked.
+- How many USGS quakes the Pi has felt, a size-vs-distance chart of every quake checked (where the detection limit
+  is), our magnitude estimate against USGS, each quake's shaking strip with the predicted P and S arrivals, and the
+  Sense HAT Pi's own shaking events.
+
+`collector.py` (the `quake-views` service on the 8gigapi) only reads from the sensors and writes three files beside
+the page:
+- `data.json` every 60 s, from desk-sense `/page`.
+- `live.json` every 5 s, from the Sense HAT Pi's InfluxDB (`seis` per-second peaks) and desk-sense `/remote` (phones).
+- `history.json` every 5 min, from InfluxDB and the phones' `remote/*.jsonl` logs (copied with rsync).
+
+Install or update: `scp -r quake-views matt@192.168.4.98:~/`, then `ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'`.
+Bump the `?v=` in the dashboard after editing `index.html`.
 
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party

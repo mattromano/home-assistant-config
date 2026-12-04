@@ -1,0 +1,12 @@
+[Unit]
+Description=Quakes page data: desk-sense quakes, live and historical sensor shaking -> HA www/quakes
+After=network-online.target
+
+[Service]
+User=matt
+ExecStart=/usr/bin/python3 /home/matt/quake-views/collector.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

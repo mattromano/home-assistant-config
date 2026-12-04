@@ -19,3 +19,9 @@ custom_components/
 www/
 __pycache__/
 *.pyc
+
+# station-relay: real station list and backfilled rows stay local
+station-relay/station_relay.json
+station-relay/backfill/
+station-relay/.venv/
+quake-views/sensors.json
