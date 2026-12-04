@@ -1,0 +1,9 @@
+{
+ "webhook_knock": "http://192.168.4.98:8123/api/webhook/<id from secrets.yaml>",
+ "webhook_shake": "http://192.168.4.98:8123/api/webhook/<id from secrets.yaml>",
+ "webhook_quake": "http://192.168.4.98:8123/api/webhook/<id from secrets.yaml>",
+ "home": [
+  0.0,
+  0.0
+ ]
+}
