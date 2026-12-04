@@ -79,6 +79,13 @@
     "max_from_end_m": 2500
   },
 
+  "takeoff_sync": {
+    "_help": "Hold the takeoff push so it arrives as the plane passes the apartment (its noise peak), not at the start of its roll. delay_s is seconds after the spotter first sees the takeoff, per exact runway (25R, 24L, ...) or default; first seen already airborne -> airborne_head_start_s less. Calibrated from takeoff-detect.jsonl against the kitchen mics (quake-views Noise tab). The predeparture heads-up and landing alerts are never held.",
+    "enabled": true,
+    "delay_s": {"default": 45},
+    "airborne_head_start_s": 20
+  },
+
   "cooldown_min": 20,
   "vip_inbound_cooldown_h": 4
 }
