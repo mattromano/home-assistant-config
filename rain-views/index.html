@@ -129,7 +129,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
 </div></header>
 <nav class="rail" aria-label="Views"><div class="wrap">
   <a href="#storm">Now</a><a href="#rainfall">Rainfall</a><a href="#forecast">Forecast</a><a href="#storms">Storms</a>
-  <a href="#lightning">Lightning</a><a href="#race">Season</a><a href="#calendar">Calendar</a><a href="#intensity">Intensity</a><a href="#clock">Clock</a>
+  <a href="#lightning">Lightning</a><a href="#race">Season</a><a href="#calendar">Calendar</a><a href="#intensity">Intensity</a><a href="#downpours">Downpours</a><a href="#clock">Clock</a>
 </div></nav>
 
 <main class="wrap">
@@ -218,6 +218,18 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
     <div class="vhead"><h2>Storm intensity</h2><span class="eyebrow">depth–duration</span></div>
     <p class="read">For each storm, the most rain that fell within any 15 minutes, 30 minutes, 1 hour and so on up to 24 hours. A steep start means a downpour; a curve that keeps climbing means long steady rain.</p>
     <div class="panel"><div class="chart" id="ddChart"></div><div class="legend" id="ddLegend"></div></div>
+  </section>
+
+  <section class="view" id="downpours">
+    <div class="vhead"><h2>Downpours</h2><span class="eyebrow" id="dpSince"></span></div>
+    <p class="read" id="dpRead"></p>
+    <div class="tiles" id="dpTiles"></div>
+    <div class="panel">
+      <div class="controls"><span class="seg-label">Resolution</span><div class="seg" id="dpRes"></div></div>
+      <div class="sub" id="dpHeatLabel">Rain rate, every rainy day by time of day</div><div class="chart" id="dpHeat"></div>
+      <div class="sw-row" id="dpKey" style="margin-top:6px"></div>
+      <div class="sub" id="dpTopLabel" style="margin-top:16px">Heaviest periods</div><div class="chart" id="dpTop"></div>
+    </div>
   </section>
 
   <section class="view" id="clock">
@@ -640,6 +652,80 @@ function drawDD() {
   for (const [c, t] of items) { const sp = h("span"); const i = h("i"); i.style.background = c; sp.append(i, t); lg.appendChild(sp); }
 }
 
+// ---------- 7b. downpours: rain rate in fixed 15-min / 1-h clock slots ----------
+// Rate bands in in/h (AMS: light < 0.10, moderate 0.10-0.30, heavy > 0.30), the same for both resolutions.
+const RATE_BANDS = [[0, "under 0.10"], [0.1, "0.10"], [0.3, "0.30"], [0.5, "0.50"], [1, "1.00+"]];
+const rateBand = r => { let k = 0; RATE_BANDS.forEach(([v], i) => { if (r >= v) k = i; }); return k + 1; };   // -> --h1..--h5
+const HEAVY = 0.3;
+let dp = Object.assign({ res: 15 }, store.get("dp", {}));
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function dpBins(res) {   // [{t: slot start ms, day, slot, amt, rate}]
+  const m = new Map();
+  for (const [t, i] of TIPS) { const d = new Date(t), slot = Math.floor((d.getHours() * 60 + d.getMinutes()) / res), k = dayKey(d) + "|" + slot;
+    let b = m.get(k); if (!b) { const s0 = new Date(d); s0.setHours(0, slot * res, 0, 0); b = { t: s0.getTime(), day: dayKey(d), slot, amt: 0 }; m.set(k, b); }
+    b.amt += i; }
+  const out = [...m.values()]; out.forEach(b => { b.amt = +b.amt.toFixed(2); b.rate = +(b.amt * 60 / res).toFixed(2); }); return out;
+}
+const slotLabel = (t, res) => `${fdy(new Date(t))}, ${ft(new Date(t))}–${ft(new Date(t + res * MIN))}`;
+const stormOf = t => storms.find(st => t + 15 * MIN >= st.s.getTime() && t <= st.e.getTime());
+function drawDownpours() {
+  const res = dp.res, per = res === 15 ? "15 min" : "hour";
+  seg($("#dpRes"), [{ v: 15, label: "15 min" }, { v: 60, label: "1 hour" }], res, v => { dp.res = v; store.set("dp", dp); drawDownpours(); });
+  const bins = dpBins(res), ranked = [...bins].sort((a, b) => b.rate - a.rate || b.t - a.t);
+  $("#dpSince").textContent = `since ${fdy(P(D.logStart))}`;
+  const heavy = bins.filter(b => b.rate >= HEAVY), top = ranked[0];
+  const byHour = new Array(24).fill(0); heavy.forEach(b => byHour[new Date(b.t).getHours()]++);
+  const pk = byHour.indexOf(Math.max(...byHour)), hl = hr => fh(new Date(2026, 0, 1, hr));
+  const season0 = new Date(D.waterYear, 9, 1).getTime(), sTop = ranked.find(b => b.t >= season0);
+  const r = $("#dpRead"); r.replaceChildren();
+  r.append(`Rain rate in every ${per === "hour" ? "clock hour" : "15-minute slot"} of the log, one row per rainy day, shaded by rate (key below). `,
+    top ? h("b", "", `The heaviest ${per} was ${fdy(new Date(top.t))} at ${ft(new Date(top.t))}`) : "", top ? `: ${f2(top.amt)} in, a rate of ${f2(top.rate)} in/h. ` : "",
+    `Slots are fixed (:00${res === 15 ? ", :15, :30, :45" : ""}), so a burst that straddles two shows split; Intensity has the true peak in any sliding window.`);
+  const tiles = [[`Heaviest ${per}`, top ? `${f2(top.rate)} in/h` : "–", top ? `${f2(top.amt)} in · ${fd(new Date(top.t))} ${new Date(top.t).getFullYear()}, ${ft(new Date(top.t))}` : "no rain yet"],
+    ["Heavy-rain periods", String(heavy.length), `${per === "hour" ? "hours" : "15-min slots"} at 0.30+ in/h`],
+    ["When they hit", heavy.length ? `${hl(pk)}–${hl((pk + 1) % 24)}` : "–", heavy.length ? `${byHour[pk]} of ${heavy.length} heavy periods` : "no heavy rain yet"],
+    ["This season's heaviest", sTop ? `${f2(sTop.rate)} in/h` : "–", sTop ? `${fd(new Date(sTop.t))}, ${ft(new Date(sTop.t))}` : "no rain since Oct 1"]];
+  const tb = $("#dpTiles"); tb.replaceChildren();
+  for (const [k, v, sub] of tiles) { const d = h("div", "tile"); d.append(h("div", "k", k), h("div", "v", v), h("div", "s", sub)); tb.appendChild(d); }
+  // heatmap: rows = rainy days (newest first), columns = slots of the day
+  const host = $("#dpHeat");
+  if (!bins.length) { host.replaceChildren(h("div", "empty", "No rain in the log yet.")); $("#dpTop").replaceChildren(); return; }
+  const days = [...new Set(bins.map(b => b.day))].sort().reverse(), row = days.length > 70 ? 10 : 13, n = 1440 / res;
+  const narrow = (host.clientWidth || 600) < 520, L = narrow ? 58 : 92, R = 6, T = 20, H = T + days.length * row + 22;
+  const [s, w] = svgFor(host, H), x = lin(0, n, L, w - R), cw = (w - L - R) / n, yOf = new Map(days.map((d, i) => [d, T + i * row]));
+  for (let hr = 0; hr <= 24; hr += 3) { const xx = x(hr * 60 / res);
+    el("line", { x1: xx, x2: xx, y1: T - 4, y2: T + days.length * row, class: hr % 6 ? "gridl" : "base" }, s);
+    if (hr < 24 && (!narrow || hr % 6 === 0)) { const lab = hr === 0 ? "midnight" : hr === 12 ? "noon" : hl(hr);
+      txt("text", { x: xx + 2, y: T - 7 }, lab, s); txt("text", { x: xx + 2, y: T + days.length * row + 15 }, lab, s); } }
+  let lastYear = null;
+  days.forEach(dk => { const d = P(dk + "T12:00"), yy = yOf.get(dk), yr = d.getFullYear();
+    el("rect", { x: L, y: yy + 1, width: w - L - R, height: row - 2, fill: css("--surface-2"), rx: 1 }, s);
+    const lab = yr !== lastYear ? (narrow ? `${fd(d)} ’${String(yr).slice(2)}` : fdy(d)) : fd(d); lastYear = yr;
+    txt("text", { x: L - 6, y: yy + row - 3, "text-anchor": "end", style: `font-size:${row > 11 ? 11 : 10}px` }, lab, s); });
+  const topSet = new Set(ranked.slice(0, 10));
+  bins.forEach(b => { const yy = yOf.get(b.day), xx = x(b.slot);
+    const c = el("rect", { x: xx, y: yy + 1, width: Math.max(1.5, cw - (cw > 4 ? 1 : 0)), height: row - 2, fill: css(`--h${rateBand(b.rate)}`), rx: cw > 4 ? 1.5 : 0 }, s);
+    if (topSet.has(b)) c.setAttribute("stroke", css("--bolt")), c.setAttribute("stroke-width", 1.75);
+    hover(c, () => { const st = stormOf(b.t); return [{ key: css(`--h${rateBand(b.rate)}`), v: `${f2(b.rate)} in/h`, k: `${f2(b.amt)} in in ${per === "hour" ? "1 h" : "15 min"}` }, { t: slotLabel(b.t, res), cls: "tk" },
+      ...(st ? [{ t: `Storm total ${f2(st.total)} in`, cls: "tk" }] : [])]; }); });
+  $("#dpHeatLabel").textContent = `Rain rate per ${per} (in/h), every rainy day by time of day · amber outline: the 10 heaviest`;
+  const key = $("#dpKey"); key.replaceChildren(); key.append("light");
+  RATE_BANDS.forEach(([, lab], i) => { const b = h("b"); b.style.background = css(`--h${i + 1}`); b.title = lab + " in/h"; key.appendChild(b); });
+  key.append("heavy (under 0.10 · 0.10 · 0.30 · 0.50 · 1.00+ in/h)");
+  // ranked list
+  const th = $("#dpTop"), list = ranked.slice(0, 10); $("#dpTopLabel").textContent = `The ${list.length} heaviest ${per === "hour" ? "hours" : "15-minute periods"}`;
+  const RW = 30, [ts, tw] = svgFor(th, 8 + list.length * RW), TL = narrow ? 150 : 210, TR = narrow ? 70 : 130;
+  const tx = lin(0, Math.max(...list.map(b => b.rate)), TL, tw - TR);
+  list.forEach((b, i) => { const yy = 4 + i * RW, d = new Date(b.t);
+    txt("text", { x: 0, y: yy + 15, class: "lbl" }, String(i + 1), ts);
+    txt("text", { x: TL - 8, y: yy + 15, "text-anchor": "end", class: "lbl2" }, narrow ? `${fd(d)} ’${String(d.getFullYear()).slice(2)} ${ft(d)}` : `${fdy(d)} · ${ft(d)}`, ts);
+    el("path", { d: `M${TL},${yy + 4}H${tx(b.rate) - 4}Q${tx(b.rate)},${yy + 4} ${tx(b.rate)},${yy + 8}V${yy + 16}Q${tx(b.rate)},${yy + 20} ${tx(b.rate) - 4},${yy + 20}H${TL}Z`, fill: css(`--h${rateBand(b.rate)}`) }, ts);
+    txt("text", { x: tx(b.rate) + 6, y: yy + 15 }, narrow ? `${f2(b.rate)} in/h` : `${f2(b.rate)} in/h · ${f2(b.amt)} in`, ts);
+    hover(el("rect", { x: 0, y: yy, width: tw, height: RW - 4, fill: "transparent" }, ts), () => { const st = stormOf(b.t);
+      return [{ key: css(`--h${rateBand(b.rate)}`), v: `${f2(b.rate)} in/h`, k: `${f2(b.amt)} in` }, { t: slotLabel(b.t, res), cls: "tk" }, ...(st ? [{ t: `Storm total ${f2(st.total)} in`, cls: "tk" }] : [])]; }); });
+  el("line", { x1: TL, x2: TL, y1: 2, y2: 4 + list.length * RW, class: "base" }, ts);
+}
+
 // ---------- 8. rain clock + dry spells ----------
 function drawClock() {
   const hod = D.hod, tot = hod.reduce((a, b) => a + b, 0), peak = hod.indexOf(Math.max(...hod));
@@ -745,7 +831,7 @@ function drawLightning() {
 }
 
 // ---------- render loop ----------
-const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, lightning: drawLightning, calendar: drawCal, intensity: drawDD, clock: drawClock };
+const DRAW = { storm: drawStorm, rainfall: drawRainfall, forecast: drawForecast, storms: () => { drawTimeline(); drawTable(); }, race: drawRace, lightning: drawLightning, calendar: drawCal, intensity: drawDD, downpours: drawDownpours, clock: drawClock };
 function render() { if (!D) return; drawHeader(); for (const id in DRAW) if (shown(id)) { try { DRAW[id](); } catch (e) { console.error(id, e); } } }
 let gauge = Q.get("gauge") || store.get("gauge", DEFAULT_GAUGE), loadTimer = 0;
 async function load(switching) {
