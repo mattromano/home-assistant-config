@@ -13,6 +13,8 @@ Phone alerts when something special shows up at LAX: Air Force One and other gov
 | Military | `dbFlags & 1`, minus helicopters and the types in `military.ignore_types` (the Coast Guard station at LAX flies MH-65s all day) | landing or takeoff on an LAX runway |
 | Rare type | `rare_types` (An-124, Dreamlifter, Beluga, A340s, 747SP/classics, DC-10, …) and `rare_type_callsigns` (747-8I only for DLH / KAL / CCA, because most LAX 747-8s are freighters) | landing or takeoff on an LAX runway |
 
+**About to take off from 25L/25R (deck heads-up):** any of the above on the ground, taxiing east on the parallel taxiway toward the 25L/25R departure end (within 2.5 km) or holding short there, gets an "about to depart 25R" push. At a normal ~11 kt taxi that's a few minutes before the roll. The takeoff push then replaces it. It is tuned on the live 25R queue (eastbound ~100 m north of 25R). A plane stopped mid-taxiway or taxiing west after landing doesn't count. Set it up in `predeparture` in `config.json`: `runways` and `max_from_end_m`, or `"enabled": false`.
+
 Landing alerts fire on the extended centreline, up to about 6 nm out, so you get a couple of minutes' warning. A runway decided more than 3 km out is marked "(likely)", because the parallel corridors overlap that far out. Each aircraft alerts once per movement: `cooldown_min` (20 min) per aircraft and alert kind, and `vip_inbound_cooldown_h` (4 h) for VIP inbound. The dedupe survives restarts.
 
 ### How Air Force One shows up

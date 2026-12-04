@@ -98,5 +98,27 @@ sam = {"hex": "adfeb7", "type": "adsb_icao", "flight": "SAM954  ", "r": "98-0001
        "alt_baro": "ground", "gs": 7.8, "true_heading": 180.0, "category": "A3", "lat": 33.817035, "lon": -118.157315, "seen_pos": 1.986}
 s4 = L.Spotter(cfg); s4.sent = {}
 check("SAM954 at LGB", [(o["kind"], o["dist_nm"]) for o in s4.step([sam], "hex", now)], [("nearby", 14.6)])
+print("-- about to take off (25L/25R)")
+def at(rwname, s_, d, **kw):
+    """A point s_ metres west of rwname's east threshold, d metres off its centreline (negative = north)."""
+    rw = next(r for r in L.RWYS if r.e_name == rwname)
+    x = rw.e[0] + rw.ux * s_ - rw.uy * d; y = rw.e[1] + rw.uy * s_ + rw.ux * d
+    lat, lon = latlon(x, y)
+    a = {"hex": "ae1173", "flight": "TEDDY34 ", "t": "C17", "dbFlags": 1, "desc": "Boeing C-17A Globemaster III",
+         "lat": lat, "lon": lon, "alt_baro": "ground", "gs": 12, "track": 82, "seen_pos": 1}
+    a.update(kw); return a
+# geometry seen live 2026-12-04 13:22: UAL360 eastbound on the taxiway ~106 m north of 25R, s ~1000 m, 11-13 kt
+check("taxiing east to 25R", L.predeparture(at("25R", 1000, -106), cfg), ("25R", 1000, False))
+check("holding short 25R", L.predeparture(at("25R", 150, -90, gs=0, track=None), cfg), ("25R", 150, True))
+check("south side to 25L", L.predeparture(at("25L", 700, 130), cfg)[0], "25L")
+check("parked mid-taxiway", L.predeparture(at("25R", 1500, -106, gs=0), cfg), None)
+check("westbound taxi (just landed)", L.predeparture(at("25R", 2000, -106, track=262, gs=20), cfg), None)
+check("airborne", L.predeparture(at("25R", 1000, -106, alt_baro=500), cfg), None)
+check("too far down the field", L.predeparture(at("25R", 3500, -106), cfg), None)
+s5 = L.Spotter(cfg); s5.sent = {}
+o = s5.step([at("25R", 1000, -106)], "radius", now)
+check("predepart alert", [(x["kind"], x["runway"]) for x in o], [("predepart", "25R")])
+check("predepart deduped", s5.step([at("25R", 300, -60)], "radius", now + 60), [])
+check("United 737 queue quiet", L.Spotter(cfg).step([at("25R", 1000, -106, hex="a1b2c3", flight="UAL1", t="B39M", dbFlags=0, desc="")], "radius", now), [])
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)

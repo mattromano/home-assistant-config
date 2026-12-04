@@ -95,6 +95,31 @@ def classify(a):
         return rw.w_name, "takeoff", beyond
     return None
 
+def predeparture(a, cfg):
+    """(runway, metres to the departure end, holding) for a plane on the ground heading for a 25L/25R takeoff, else None.
+    West-flow departures taxi east on the parallel taxiways (about 100 m north of 25R, or south of 25L) to the east
+    end, hold short, then roll west. Seen live: ~11 kt eastbound, track ~82, 1 km+ out, i.e. a few minutes' warning."""
+    pd = cfg.get("predeparture") or {}
+    if not pd.get("enabled", True) or a.get("alt_baro") != "ground" or a.get("lat") is None: return None
+    if (a.get("seen_pos") or 0) > 30: return None
+    gs = a.get("gs") or 0
+    if gs > 40: return None                        # takeoff roll or rollout: classify() handles those
+    x, y = xy(a["lat"], a["lon"])
+    best = None
+    for rw in RWYS:
+        if rw.e_name not in pd.get("runways", ["25R", "25L"]): continue
+        s_, d = rw.frame(x, y)
+        if -500 <= s_ <= pd.get("max_from_end_m", 2500) and abs(d) <= 320 and (best is None or abs(d) < best[2]):
+            best = (rw.e_name, s_, abs(d))
+    if not best: return None
+    rwy, s_, _ = best
+    trk = a.get("track", a.get("true_heading"))
+    if gs < 3:   # stopped: only counts at the hold-short end, not parked somewhere along the taxiway
+        return (rwy, max(0, round(s_)), True) if s_ <= 600 else None
+    if s_ <= 400 or (trk is not None and ang(trk, HDG_EAST) <= 45):
+        return rwy, max(0, round(s_)), s_ <= 400
+    return None
+
 # ---------------- what is special ----------------
 def load_config():
     with open(CONFIG, encoding="utf-8") as f: return json.load(f)
@@ -219,6 +244,9 @@ class Spotter:
                 out.append(self.alert(a, level, label, "approach", dist, None, now, hid + ":approach"))
             # --- runway movements (every special level) ---
             if not precise or hx.startswith("~"): continue
+            pdp = predeparture(a, cfg)
+            if pdp and now - self.recent.get(hid, {}).get("landing", 0) > 900 and self.due(hid + ":predepart", cool, now)                     and self.due(hid + ":takeoff", cool, now):
+                out.append(self.alert(a, level, label, "predepart", dist, pdp, now, hid + ":predepart"))
             c = classify(a)
             gs = a.get("gs") or 0
             prev, self.prev_gs[hid] = self.prev_gs.get(hid), (gs, now)
@@ -248,23 +276,30 @@ class Spotter:
         elif level == "squawk": head = f"Squawk {label}"
         else: head = label
         runway = None
-        if rw:
+        if rw and kind == "predepart":
+            runway = rw[0]
+            togo = "holding short" if rw[2] else (f"{rw[1] / 1000:.1f} km to the end" if rw[1] >= 1000 else f"{rw[1]} m to the end")
+        elif rw:
             runway = rw[0] if rw[1] < 3000 else f"{rw[0]} (likely)"
         what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
                 "low": "low and descending near LA, likely about to land (position hidden)",
                 "nearby": (f"parked/taxiing {dist:.0f} nm from LAX" if a.get("lat") is not None and dist is not None
                            else "detected near LA (position hidden)"),
                 "approach": f"descending toward LAX, {dist:.0f} nm out" if dist is not None else "on approach",
+                "predepart": f"taxiing to take off from {runway}, {togo}" if kind == "predepart" and not rw[2]
+                             else f"holding short of {runway}, takeoff any minute",
                 "landing": f"on final for {runway}", "takeoff": f"taking off from {runway}",
                 "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
         bits = [f"{name} · {typ}" + (f" ({reg})" if reg and reg != name else ""), what]
         if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
         if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
         if a.get("type") in ("mode_s", "mlat", "tisb_icao", "tisb_trackfile") or not a.get("lat"): bits.append(f"via {a.get('type') or 'Mode S'}")
-        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing"}.get(kind, kind) if kind in ("landing", "takeoff") else "")
+        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing", "predepart": f"about to depart {runway}"}.get(kind, kind)
+                                     if kind in ("landing", "takeoff", "predepart") else "")
         if level == "vip": title = "🇺🇸 " + head + " — " + {"inbound": "inbound", "nearby": "nearby", "approach": "on approach",
                                                             "landing": f"landing {runway}", "takeoff": f"departing {runway}",
-                                                            "landed": "landed", "low": "low, landing soon?"}[kind]
+                                                            "landed": "landed", "low": "low, landing soon?",
+                                                            "predepart": f"about to depart {runway}"}[kind]
         msg = " · ".join(bits[:1]) + "\n" + ", ".join(bits[1:])
         globe = f"https://globe.adsb.fi/?icao={hx}"
         fa = f"https://www.flightaware.com/live/modes/{hx}/redirect"
@@ -284,7 +319,7 @@ def send(cfg, rec, test=False):
     urgent = rec["level"] in ("vip", "squawk")
     data = {"title": rec["title"], "message": rec["message"],
             "data": {"url": rec["globe"], "group": "lax-spotter", "tag": "lax-spotter-" + rec["hex"],
-                     "push": {"interruption-level": "time-sensitive" if urgent or test or rec["kind"] in ("landing", "approach", "takeoff") else "active"},
+                     "push": {"interruption-level": "time-sensitive" if urgent or test or rec["kind"] in ("landing", "approach", "takeoff", "predepart") else "active"},
                      "actions": [{"action": "URI", "title": "globe.adsb.fi", "uri": rec["globe"]},
                                  {"action": "URI", "title": "FlightAware", "uri": rec["flightaware"]}]}}
     for svc in cfg["notify"]:

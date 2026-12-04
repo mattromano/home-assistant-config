@@ -8,7 +8,7 @@
     "hex": {
       "adfdf8": "VC-25A 82-8000 (Air Force One)",
       "adfdf9": "VC-25A 92-9000 (Air Force One)",
-      "_hex_note": "adfdf8/adfdf9 are the widely published VC-25A hexes; adfeb7 was confirmed (SAM954 seen on adsb.fi 2026-12-03). adfeb8-adfeba are inferred from the sequence; registration, callsign and military+desc matching back them up.",
+      "_hex_note": "adfdf8/adfdf9 are the widely published VC-25A hexes; adfeb7 was confirmed (SAM954 seen on adsb.fi 2026-12-03). adfeb9 was confirmed 2026-12-04 (SAM024 = 99-0003); adfeb8 and adfeba are inferred from the sequence; registration, callsign and military+desc matching back them up.",
       "adfeb7": "C-32A 98-0001 (Air Force Two / SAM)",
       "adfeb8": "C-32A 98-0002 (SAM)",
       "adfeb9": "C-32A 99-0003 (SAM)",
@@ -69,6 +69,13 @@
   "rare_type_callsigns": {
     "_help": "Types that are only special for certain operators: type -> callsign prefixes. Here: the passenger 747-8I (most LAX 747-8s are freighters).",
     "B748": ["DLH", "KAL", "CCA"]
+  },
+
+  "predeparture": {
+    "_help": "Heads-up before a special aircraft takes off from these runways: on the ground, taxiing east toward the departure end (within max_from_end_m) or holding short. West flow only, so you can get to the deck.",
+    "enabled": true,
+    "runways": ["25R", "25L"],
+    "max_from_end_m": 2500
   },
 
   "cooldown_min": 20,
