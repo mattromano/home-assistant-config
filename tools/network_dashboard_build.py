@@ -1,11 +1,14 @@
 # Generates dashboards/home-network.json (the Network dashboard, /home-network) and prints the websocket
-# commands that set it up: register the ApexCharts card, create the dashboard if missing, save its config.
+# commands that set it up: register the ApexCharts and network-usage cards, create the dashboard if missing,
+# save its config.
 # Usage: python -I tools/network_dashboard_build.py <repo dir>  > commands.json
 # Data comes from the eero integration. Colours are the Okabe-Ito colour-blind-safe set: blue = good / online,
 # orange = weak / offline. Never use red vs green alone here.
 import json, sys
 
 APEX_URL = "/local/apexcharts-card/apexcharts-card.js?v=2.2.3"
+# network-views/network-usage-card.js, copied to www/network/ by network-views/install.sh. Bump after editing it.
+USAGE_CARD_URL = "/local/network/network-usage-card.js?v=1"
 BLUE, ORANGE, SKY, YELLOW, GREY = "#0072B2", "#E69F00", "#56B4E9", "#F0E442", "#999999"
 
 NET = lambda k: "sensor.home_network_" + k
@@ -88,14 +91,19 @@ eeros["cards"] += [
         {"entity": f"sensor.{b}_connected_clients", "name": n, "color": c, "type": "area", "curve": "stepline",
          "group_by": {"func": "last", "duration": "10min"}} for (n, b), c in zip(EERO.items(), [BLUE, ORANGE])],
         stacked=True, yaxis=[{"min": 0, "decimals": 0}]),
-    apex("Data used this week", "7d", [
-        {"entity": f"sensor.{b}_data_usage_week", "name": n, "color": c, "unit": "GB",
-         "transform": "return x / 1e9;", "float_precision": 1, "group_by": {"func": "last", "duration": "1h"}}
-        for (n, b), c in zip(EERO.items(), [BLUE, ORANGE])] + [
-        {"entity": NET("data_usage_week"), "name": "Whole network", "color": GREY, "unit": "GB",
-         "transform": "return x / 1e9;", "float_precision": 1, "group_by": {"func": "last", "duration": "1h"}}],
-        yaxis=[{"min": 0, "decimals": 0}]),
 ]
+
+# ---- Data used this week, by device (full width, first) ----
+# The eero integration's per-client sensor.<base>_data_usage_week (eero options: activity -> clients ->
+# data_usage_week). The card finds them all itself; these are display names for the entity bases.
+# (The per-eero data_usage_week sensors only count each eero unit's own traffic, so they're not charted.)
+USAGE_NAMES = NICK | {
+    "f63a66d8618d_wireless": "Matt's iPhone", "iphone_wireless": "iPhone (2nd)",
+    "8gigapi_wireless": "Bedroom Pi (HA)", "homeassistant_wireless": "Old HA Pi 3",
+    "android_3c66ec45a87f4773954fa734d6b7147a_wireless": "onn. Google TV", "x02600gwgprv_wireless": "Roku",
+    "a4_c1_e8_0d_4d_1c_wireless": "Nintendo", "rpsd7bympk4_wired": "Dell", "yn00te439812_wireless": "YN00TE439812"}
+usage = {"type": "grid", "column_span": 3, "cards": [
+    {"type": "custom:network-usage-card", "names": USAGE_NAMES, "min_mb": 10, "grid_options": {"columns": "full"}}]}
 
 # ---- Key devices ----
 devices = {"type": "grid", "cards": [heading("Key devices", "mdi:lan-connect")]}
@@ -159,12 +167,14 @@ HISTORY_VERSION = 1
 history = {"title": "History", "path": "history", "type": "panel", "icon": "mdi:chart-timeline-variant",
            "cards": [{"type": "iframe", "url": f"/local/network/index.html?v={HISTORY_VERSION}"}]}
 
-cfg = {"title": "Network", "views": [{"title": "Network", "path": "overview", "type": "sections", "max_columns": 3,
-                                      "sections": [internet, eeros, devices, table, controls]}, history]}
+# History opens first; the live Network view is the second tab.
+cfg = {"title": "Network", "views": [history, {"title": "Network", "path": "overview", "type": "sections", "max_columns": 3,
+                                      "sections": [usage, internet, eeros, devices, table, controls]}]}
 
 json.dump(cfg, open(sys.argv[1] + "/dashboards/home-network.json", "w", newline="\n"), indent=2)
 print(json.dumps([
     {"type": "lovelace/resources/create", "res_type": "module", "url": APEX_URL},
+    {"type": "lovelace/resources/create", "res_type": "module", "url": USAGE_CARD_URL},
     {"type": "lovelace/dashboards/create", "url_path": "home-network", "title": "Network", "icon": "mdi:router-network",
      "show_in_sidebar": True, "require_admin": False, "mode": "storage"},
     {"type": "lovelace/config/save", "url_path": "home-network", "config": cfg},

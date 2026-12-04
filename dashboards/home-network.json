@@ -2,11 +2,54 @@
   "title": "Network",
   "views": [
     {
+      "title": "History",
+      "path": "history",
+      "type": "panel",
+      "icon": "mdi:chart-timeline-variant",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/network/index.html?v=1"
+        }
+      ]
+    },
+    {
       "title": "Network",
       "path": "overview",
       "type": "sections",
       "max_columns": 3,
       "sections": [
+        {
+          "type": "grid",
+          "column_span": 3,
+          "cards": [
+            {
+              "type": "custom:network-usage-card",
+              "names": {
+                "amazon_04cc23ce8_wireless": "Echo Show 5",
+                "linux_wireless": "Echo Show 8",
+                "4gigpi_wireless": "Office Pi",
+                "8gigapi_wireless": "Bedroom Pi (HA)",
+                "hue_bridge_wired": "Hue Bridge",
+                "mattpc2_wired": "PC",
+                "android_3c66ec45a87f4773954fa734d6b7147a_wireless": "onn. Google TV",
+                "lgwebostv_wireless": "LG TV",
+                "matts_macbook_pro_wireless": "MacBook Pro",
+                "iphone_wireless": "iPhone (2nd)",
+                "f63a66d8618d_wireless": "Matt's iPhone",
+                "homeassistant_wireless": "Old HA Pi 3",
+                "x02600gwgprv_wireless": "Roku",
+                "a4_c1_e8_0d_4d_1c_wireless": "Nintendo",
+                "rpsd7bympk4_wired": "Dell",
+                "yn00te439812_wireless": "YN00TE439812"
+              },
+              "min_mb": 10,
+              "grid_options": {
+                "columns": "full"
+              }
+            }
+          ]
+        },
         {
           "type": "grid",
           "cards": [
@@ -196,63 +239,6 @@
                 "columns": "full"
               },
               "stacked": true,
-              "yaxis": [
-                {
-                  "min": 0,
-                  "decimals": 0
-                }
-              ]
-            },
-            {
-              "type": "custom:apexcharts-card",
-              "graph_span": "7d",
-              "header": {
-                "show": true,
-                "title": "Data used this week",
-                "show_states": true,
-                "colorize_states": true
-              },
-              "series": [
-                {
-                  "entity": "sensor.eero_office_data_usage_week",
-                  "name": "Office",
-                  "color": "#0072B2",
-                  "unit": "GB",
-                  "transform": "return x / 1e9;",
-                  "float_precision": 1,
-                  "group_by": {
-                    "func": "last",
-                    "duration": "1h"
-                  }
-                },
-                {
-                  "entity": "sensor.eero_family_room_data_usage_week",
-                  "name": "Family Room",
-                  "color": "#E69F00",
-                  "unit": "GB",
-                  "transform": "return x / 1e9;",
-                  "float_precision": 1,
-                  "group_by": {
-                    "func": "last",
-                    "duration": "1h"
-                  }
-                },
-                {
-                  "entity": "sensor.home_network_data_usage_week",
-                  "name": "Whole network",
-                  "color": "#999999",
-                  "unit": "GB",
-                  "transform": "return x / 1e9;",
-                  "float_precision": 1,
-                  "group_by": {
-                    "func": "last",
-                    "duration": "1h"
-                  }
-                }
-              ],
-              "grid_options": {
-                "columns": "full"
-              },
               "yaxis": [
                 {
                   "min": 0,
@@ -517,18 +503,6 @@
               }
             }
           ]
-        }
-      ]
-    },
-    {
-      "title": "History",
-      "path": "history",
-      "type": "panel",
-      "icon": "mdi:chart-timeline-variant",
-      "cards": [
-        {
-          "type": "iframe",
-          "url": "/local/network/index.html?v=1"
         }
       ]
     }
