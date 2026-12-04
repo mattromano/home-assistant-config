@@ -93,7 +93,12 @@ def wave_read(t1, t2):
         if os.path.exists(fn):
             d = open(fn, "rb").read(); i = 0
             while i + 10 <= len(d):
-                t0, n = struct.unpack_from("<dH", d, i); i += 10
+                t0, n = struct.unpack_from("<dH", d, i)
+                # A record cut short (power pulled mid-write) shifts everything after it: skip ahead
+                # byte by byte until a sane header lines up again.
+                if not (h - 60 <= t0 <= h + 3660 and 0 < n <= 4000) or i + 10 + n * 6 > len(d):
+                    i += 1; continue
+                i += 10
                 blk = np.frombuffer(d, "<i2", n * 3, i).reshape(n, 3); i += n * 6
                 if t0 + n / (FS / DEC) >= t1 and t0 <= t2:
                     ts.append(t0 + np.arange(n) / (FS / DEC)); xs.append(blk)
@@ -336,7 +341,9 @@ def quake_alert(q):
     """A checked USGS quake: confirm a local alert it explains, or raise its own if the desk felt it."""
     with LOCK: a = dict(ALERT)
     d = math.hypot(q["dist_km"], q["depth_km"]); arrive = q["time"] + d / VS
-    if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and abs(a["time"] - arrive) <= 90:
+    # Confirm only with a quake whose arrival the desk actually saw (a far-off M1 at the right moment is chance).
+    seen = q.get("verdict") in ("felt", "faint")
+    if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and seen and abs(a["time"] - arrive) <= 90:
         a["status"] = "confirmed"; a["usgs"] = usgs_fields(q)
         if not a.get("trace"): a["trace"] = q.get("trace")
         set_alert(a); return
