@@ -152,6 +152,28 @@ The user crontab, without the Plex line (Plex isn't installed) and the old hue-w
 ```
 `hue-watch`, `home-claude` and `bin` themselves come from `/home/matt` in a backup.
 
+### 4b. Claude Code server (start coding sessions from your phone)
+
+Set up 2026-12-03. The Pi runs `claude remote-control` all the time, so the Claude app's **Code** tab (or
+claude.ai/code) lists an environment called **8gigapi** where you can start sessions. They run in `~/projects` as
+`matt` with **full permissions** (bypass mode, passwordless sudo, Docker): that was a deliberate choice, because the
+Pi is backed up weekly.
+```
+ssh matt@192.168.4.98 'sudo apt-get install -y tmux gh nodejs npm python3-venv build-essential ripgrep jq; curl -fsSL https://claude.ai/install.sh | bash; mkdir -p ~/projects'
+ssh -t matt@192.168.4.98 ~/.local/bin/claude auth login      # open the link it prints and sign in with the Max account
+```
+In `~/.claude/settings.json`, merge in `"permissions": {"defaultMode": "bypassPermissions"}` and
+`"skipDangerousModePermissionPrompt": true`. Then answer the one-time folder trust prompt, which needs a terminal:
+```
+ssh -t matt@192.168.4.98 'cd ~/projects && ~/.local/bin/claude remote-control'     # answer y, wait for "Connected", Ctrl-C
+scp 8gigapi/claude-remote.service matt@192.168.4.98:/tmp/
+ssh matt@192.168.4.98 'sudo mv /tmp/claude-remote.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now claude-remote'
+```
+The service runs Claude inside tmux. To watch it, `ssh` in and run `tmux attach -t claude`; detach with Ctrl-b d.
+If Claude exits (it gives up after about 10 minutes without network), systemd starts it again 30 seconds later.
+The sign-in lasts about a month. `claude auth status --text` shows when it ends; sign in again as above if the app
+stops showing 8gigapi. Claude Code updates itself.
+
 ### 5. Surfshark VPN (not restored yet)
 
 ```

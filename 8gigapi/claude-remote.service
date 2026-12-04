@@ -1,0 +1,20 @@
+[Unit]
+Description=Claude Code Remote Control server (start sessions from the Claude app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=matt
+WorkingDirectory=/home/matt/projects
+Environment=HOME=/home/matt
+Environment=PATH=/home/matt/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Runs inside tmux so you can watch it: ssh in, then tmux attach -t claude (detach with Ctrl-b d).
+# If Claude exits (e.g. 10+ minutes offline), tmux ends and systemd starts it again.
+ExecStart=/usr/bin/tmux new-session -d -s claude -x 200 -y 50 "/home/matt/.local/bin/claude remote-control --name 8gigapi --permission-mode bypassPermissions"
+ExecStop=/usr/bin/tmux kill-session -t claude
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
