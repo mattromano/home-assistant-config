@@ -225,13 +225,17 @@ function renderLive() {
 function renderHist() {
   if (!HS) return;
   const now = HS.generated, ks = keys().filter(k => HS.sensors[k]), span = range === 'day' ? 86400 : 7 * 86400, step = range === 'day' ? 60 : 600;
-  $('#histsub').textContent = `Typical second in each ${range === 'day' ? 'minute' : '10 minutes'} (median), per device. Hover for the loudest second and peak.`;
+  $('#histsub').textContent = `Typical second in each ${range === 'day' ? 'minute' : '10 minutes'} (median), per device. Hover for the loudest second and peak. Starts when logging began until there's a full ${range === 'day' ? 'day' : 'week'}.`;
+  // Start at the first logged data until there's a full day / week of it, so the chart isn't squashed into a corner.
+  const first = Math.min(...ks.map(k => (HS.sensors[k][range] || [])[0]?.[0] ?? Infinity));
+  const hx0 = isFinite(first) ? Math.max(now - span, first - step) : now - span;
   lines('#hist', ks.map(k => ({k, pts: (HS.sensors[k][range] || []).map(b => [b[0], adj(k, b[1]), b])})),
-    {x0: now - span, x1: now, gap: step * 3, thin: true, rel: mode === 'rel', zero: mode === 'rel',
-     xticks: timeTicks(range === 'day' ? (t => new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric'})) : (t => new Date(t * 1000).toLocaleDateString([], {weekday: 'short'}))),
+    {x0: hx0, x1: now, gap: step * 3, thin: true, rel: mode === 'rel', zero: mode === 'rel',
+     xticks: timeTicks((t, st) => st >= 86400 ? new Date(t * 1000).toLocaleDateString([], {weekday: 'short'})
+       : new Date(t * 1000).toLocaleTimeString([], st >= 3600 ? {hour: 'numeric'} : {hour: 'numeric', minute: '2-digit'})),
      tlab: fmtT, tval: (k, p) => `${fmtDb(p[1], mode === 'rel')} · loudest ${fmtDb(p[2][2])} · peak ${fmtDb(p[2][3])}`});
   legend('#histlg', ks);
-  strip(HS.takeoffs || [], now - span, now, range === 'day' ? 600 : 3600);
+  strip(HS.takeoffs || [], hx0, now, now - hx0 <= 3 * 3600 ? 300 : range === 'day' ? 600 : 3600);
   const tkn = Object.fromEntries(ks.map(k => [k, HS.sensors[k].around?.takeoffs || 0]));
   lines('#around', ks.map(k => ({k, pts: (HS.sensors[k].around?.bins || []).filter(b => b[3] >= 3).map(b => [b[0], b[1], b])})),
     {x0: -60, x1: 180, gap: 10, rel: true, zero: true, marks: [[0, 'takeoff']],
@@ -268,9 +272,11 @@ function strip(tks, x0, x1, step) {
   const b = new Map();
   for (const r of tks) if (r[0] >= x0) { const k = r[0] - r[0] % step; b.set(k, (b.get(k) || 0) + 1); }
   const mx = Math.max(1, ...b.values()), X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
-  const bw = Math.max(1, (W - L - R) * step / (x1 - x0) - 2);
-  let g = `<text x="${L - 6}" y="${T + 10}" text-anchor="end">✈</text><text x="${L}" y="${H - 3}">LAX takeoffs per ${step === 600 ? '10 min' : 'hour'} (busiest ${mx})</text>`;
-  for (const [k, n] of b) { const h = (H - T - B) * n / mx; g += `<rect x="${X(k) + 1}" y="${H - B - h}" width="${bw}" height="${h}" rx="1" fill="var(--mut)" fill-opacity=".6"/>`; }
+  let g = `<text x="${L - 6}" y="${T + 10}" text-anchor="end">✈</text><text x="${L}" y="${H - 3}">LAX takeoffs per ${step === 300 ? '5 min' : step === 600 ? '10 min' : 'hour'} (busiest ${mx})</text>`;
+  for (const [k, n] of b) {
+    const xa = Math.max(L, X(k) + 1), xb = Math.min(W - R, X(k + step) - 1), h = (H - T - B) * n / mx;
+    if (xb > xa) g += `<rect x="${xa}" y="${H - B - h}" width="${xb - xa}" height="${h}" rx="1" fill="var(--mut)" fill-opacity=".6"/>`;
+  }
   svg.innerHTML = g;
   fig.onmousemove = e => {
     const r = fig.getBoundingClientRect(), px = e.clientX - r.left, x = x0 + (px - L) / (W - L - R) * (x1 - x0), k = x - x % step;
