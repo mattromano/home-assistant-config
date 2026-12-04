@@ -224,6 +224,23 @@ LOCK = threading.Lock()
 ALERT = json.load(open(ALERT_FILE)) if os.path.exists(ALERT_FILE) else {}
 QS = {}                  # id -> checked quake (quakes.json)
 SHAKES = os.path.join(HERE, "shakes.json")
+REMOTE_DIR = os.path.join(HERE, "remote")       # other sensors (Quake Node phones): remote/<dev>-YYYYMMDD.jsonl
+REMOTE = {}                                     # dev -> {"model", "rate", "got", "rows": deque of the last 10 min}
+
+
+def remote_add(d):
+    """Rows from another sensor: [epoch_s, peak_mg, rms_mg, n, screen_on] per second."""
+    dev = "".join(c for c in str(d["dev"]) if c.isalnum() or c in "-_")[:40] or "unknown"
+    os.makedirs(REMOTE_DIR, exist_ok=True)
+    by_day = {}
+    for r in d["rows"]: by_day.setdefault(time.strftime("%Y%m%d", time.localtime(r[0])), []).append(r)
+    for day, rs in by_day.items():
+        with open(os.path.join(REMOTE_DIR, f"{dev}-{day}.jsonl"), "a") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rs))
+    with LOCK:
+        e = REMOTE.setdefault(dev, {"rows": collections.deque(maxlen=600)})
+        e.update(model=d.get("model"), rate=d.get("rate"), got=time.time()); e["rows"].extend(d["rows"])
+    return len(d["rows"])
 MMI_TEXT = ["", "Not felt", "Weak", "Weak", "Light", "Moderate", "Strong", "Very strong", "Severe", "Violent", "Extreme"]
 
 
@@ -432,7 +449,8 @@ def page_data():
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
-        """POST /alert/test: a sample alert, to check the Echo Shows' card. POST /alert/clear: no alert."""
+        """POST /alert/test: a sample alert, to check the Echo Shows' card. POST /alert/clear: no alert.
+        POST /remote: per-second rows from another sensor (the Quake Node phone app)."""
         global ALERT
         if self.path == "/alert/test":
             now = int(time.time())
@@ -443,6 +461,12 @@ class H(BaseHTTPRequestHandler):
                                 "depth_km": 12.4, "cdi": 3.1, "felt": 42, "verdict": "felt", "snr": 5.1},
                        "trace": {"t0": -10, "dt": 0.1, "mg": [round(1.5 + (9.5 * math.exp(-((i - 120) / 25) ** 2) if i > 95 else 0), 2) for i in range(300)]}})
             self.send({"ok": True, "id": f"test-{now}"})
+        elif self.path == "/remote":
+            try:
+                d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                self.send({"ok": True, "rows": remote_add(d)})
+            except Exception as e:
+                self.send({"error": str(e)}, 400)
         elif self.path == "/alert/clear":
             with LOCK: ALERT = {}
             if os.path.exists(ALERT_FILE): os.remove(ALERT_FILE)
@@ -455,6 +479,11 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); qs = urllib.parse.parse_qs(u.query)
+        if u.path == "/remote":
+            with LOCK:
+                out = {dev: {"model": e["model"], "rate": e["rate"], "age_s": round(time.time() - e["got"]),
+                             "last_rows": list(e["rows"])[-10:]} for dev, e in REMOTE.items()}
+            return self.send(out)
         if u.path == "/status":
             mn, nz = list(STATE["minute"]), sorted(STATE["noise"])
             self.send({"minute_peak_mg": round(max(mn) * 1000, 2) if mn else None,
