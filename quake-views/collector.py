@@ -8,6 +8,8 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   noise.json   every 5 s   Noise tab: last 10 min of mic loudness per second (rms_db, peak_db) for every device
                            that sends it (Quake Node phone, Kitchen Home on the Echo Shows)
   noise-history.json every 60 s  loudness per minute (24 h) and per 10 min (7 days), and by hour of day
+  Both carry LAX takeoffs (lax-runways' events.jsonl, south runways): noise.json the last 10 min, noise-history.json
+  the last 7 days plus each mic's average loudness around a takeoff (-60..+180 s).
 
 Sensors:
   sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
@@ -50,6 +52,28 @@ NOISE_INFO = {     # where each mic is (Matt, 2026-12-04): the phone and the Sho
     "office-phone": {"name": "S7 edge phone", "place": "Kitchen, beside the Echo Show 8"},
     "kitchen-show8": {"name": "Echo Show 8", "place": "Kitchen, by the sliding door and front door"},
     "office-show5": {"name": "Echo Show 5", "place": "Office, other side of the apartment"}}
+
+
+EVENTS = "/mnt/usb1/lax-runways/events.jsonl"   # every LAX south-runway movement (lax-runways tracker)
+_tk = {"size": -1, "rows": []}
+
+
+def takeoffs(since):
+    """[[epoch_s, runway, callsign, type, military]] for LAX takeoffs after since (the tracker logs local time)."""
+    try:
+        size = os.path.getsize(EVENTS)
+        if size != _tk["size"]:
+            rows = []
+            for line in open(EVENTS):
+                try:
+                    e = json.loads(line)
+                    if e.get("kind") != "takeoff": continue
+                    rows.append([int(time.mktime(time.strptime(e["t"][:19], "%Y-%m-%dT%H:%M:%S"))), e.get("runway"),
+                                 e.get("cs") or e.get("hex"), e.get("type"), bool(e.get("mil"))])
+                except Exception: pass
+            _tk.update(size=size, rows=sorted(rows))
+    except OSError: pass
+    return [r for r in _tk["rows"] if r[0] >= since]
 
 
 def noise_of(r):
@@ -199,7 +223,8 @@ def noise_history():
     for dev, d in noise_live.items():                 # top up with the live rows the archive doesn't have yet
         rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
         rows.extend((t, a, p) for t, (a, p) in sorted(d.items()) if t > last)
-    out = {"generated": now, "sensors": {}}
+    tks = takeoffs(now - 7 * 86400)
+    out = {"generated": now, "sensors": {}, "takeoffs": tks, "around": {"from": -60, "to": 180, "step": 5}}
     for dev, rows in logs.items():
         day = [a for t, a, p in rows if t >= now - 86400]
         hours = {}
@@ -208,8 +233,26 @@ def noise_history():
                                "day": noise_bucket(rows, 60, now - 86400), "week": noise_bucket(rows, 600, now - 7 * 86400),
                                "hours": [[h, pct(v, 10), pct(v, 50), pct(v, 90), len(v)] for h, v in sorted(hours.items())],
                                "stats": {"p10": pct(day, 10), "p50": pct(day, 50), "p90": pct(day, 90), "seconds": len(day),
-                                         "since": rows[0][0] if rows else None}}
+                                         "since": rows[0][0] if rows else None},
+                               "around": around_takeoffs(rows, tks)}
     return out
+
+
+def around_takeoffs(rows, tks, lo=-60, hi=180, step=5):
+    """Each mic's loudness around a takeoff, as dB above its median over the same 7 days: [[offset_s, median, p75, n]]
+    in 5 s bins, using only takeoffs it was logging for. A bump after 0 means the planes are audible there."""
+    if not rows: return {"takeoffs": 0, "bins": []}
+    by = {t: a for t, a, p in rows}
+    base = pct(list(by.values()), 50)
+    bins, used = {}, 0
+    for t0 in (k[0] for k in tks):
+        if t0 + lo not in by and t0 not in by: continue
+        used += 1
+        for off in range(lo, hi):
+            v = by.get(t0 + off)
+            if v is not None: bins.setdefault(off - off % step, []).append(v - base)
+    return {"takeoffs": used,
+            "bins": [[o, round(pct(v, 50), 2), round(pct(v, 75), 2), len(v)] for o, v in sorted(bins.items())]}
 
 
 def main():
@@ -222,7 +265,7 @@ def main():
         write("live.json", {"generated": int(t0), "window_s": LIVE_S,
                             "sensors": {k: {**sensor_info(k), **meta.get(k, {}),
                                             "rows": sorted([t, v] for t, v in d.items())} for k, d in live.items()}})
-        write("noise.json", {"generated": int(t0), "window_s": LIVE_S,
+        write("noise.json", {"generated": int(t0), "window_s": LIVE_S, "takeoffs": takeoffs(t0 - LIVE_S),
                              "sensors": {k: {**NOISE_INFO.get(k, {"name": k, "place": ""}), **noise_meta.get(k, {}),
                                              "rows": sorted([t, a, p] for t, (a, p) in d.items())} for k, d in noise_live.items()}})
         if t0 >= next_noise:

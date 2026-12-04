@@ -315,6 +315,9 @@ apartment. Loudness is uncalibrated dBFS, so the page defaults to "above usual" 
 median). It shows live tiles and the last 10 minutes, 24 h / 7 day history, a by-hour-of-day profile, and how well each
 pair of mics agrees (correlation of per-minute medians). The collector writes `noise.json` (5 s) and
 `noise-history.json` (60 s) from the same desk-sense rows (columns 7 and 8).
+LAX takeoffs (south runways, from lax-runways' `/mnt/usb1/lax-runways/events.jsonl`) are marked on the live chart,
+counted per 10 min / hour under the history chart, and used for "What a takeoff sounds like": each mic's median
+loudness from 60 s before to 180 s after a takeoff (5 s bins, dB above its 7-day median).
 
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
