@@ -2,14 +2,14 @@
   "title": "Quakes",
   "views": [
     {
-      "title": "Desk seismograph",
+      "title": "Quakes and sensors",
       "path": "seismograph",
       "type": "panel",
       "icon": "mdi:waveform",
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/quakes/index.html?v=1"
+          "url": "/local/quakes/index.html?v=2"
         }
       ]
     }
