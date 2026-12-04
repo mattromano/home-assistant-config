@@ -12,8 +12,8 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
   - USGS check (thread, every 5 min): quakes in the LA box from the USGS feed. Once the shaking should have
     arrived, it measures our waveform at the predicted P/S arrival times against the minute before, saves the
     verdict to quakes.json and sends it to the desk-quake webhook.
-  - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking (>= alert_local_g in
-    alert_local_secs separate seconds) raises "detected" with an estimated MMI and magnitude, then becomes "confirmed"
+  - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking (>= alert_local_g for
+    alert_local_secs seconds in a row) raises "detected" with an estimated MMI and magnitude, then becomes "confirmed"
     when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
     M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
 HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
@@ -31,7 +31,7 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
        "webhook_knock": "", "webhook_shake": "", "webhook_quake": "",
-       "alert_local_g": 0.005, "alert_local_secs": 3, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
+       "alert_local_g": 0.003, "alert_local_secs": 3, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -190,7 +190,8 @@ def main_loop():
                     shake = {"start": sec, "peak_g": 0.0, "max_ratio": 0.0, "loud": 0}; calm = 0
                 if shake is not None:
                     shake["peak_g"] = max(shake["peak_g"], s_peak); shake["max_ratio"] = max(shake["max_ratio"], ratio)
-                    shake["loud"] += s_peak >= CFG["alert_local_g"]
+                    # Seconds in a row at or above alert_local_g (a quake shakes steadily; taps and steps come and go)
+                    shake["loud"] = shake["loud"] + 1 if s_peak >= CFG["alert_local_g"] else 0
                     if not shake.get("alerted") and shake["loud"] >= CFG["alert_local_secs"]:
                         shake["alerted"] = True; local_alert(shake["start"], shake["peak_g"], sec - shake["start"] + 1)
                     calm = calm + 1 if ratio < 2 else 0
