@@ -88,7 +88,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content:
 /* ---- modules ---- */
 .mods { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
 .mod { background: var(--surface); border-radius: 16px; padding: 18px 20px 20px; min-width: 0; }
-.span7 { grid-column: span 7; } .span5 { grid-column: span 5; }
+.span7 { grid-column: span 7; } .span5 { grid-column: span 5; } .span12 { grid-column: span 12; }
 .facts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 14px; }
 .fact .v { font: 600 30px/1.05 var(--cond); font-variant-numeric: tabular-nums; }
 .fact .v small { font: 500 17px var(--cond); color: var(--muted); margin-left: 2px; }
@@ -131,6 +131,27 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content:
 .podium { color: var(--muted); font-size: 14px; margin-top: 12px; }
 .podium b { color: var(--ink); font-weight: 600; }
 .err { color: var(--muted); font-size: 14px; }
+/* calendar: amber = happening now, blue = next up (same left-rule cue as the F1 table) */
+.cal-hl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 16px; }
+.hl-item { flex: 1 1 260px; min-width: 0; border-left: 3px solid var(--rule); padding: 2px 0 2px 12px; }
+.hl-item.now { border-left-color: var(--amber); } .hl-item.next { border-left-color: var(--blue); }
+.hl-item .k { font-size: 13px; color: var(--muted); }
+.hl-item.now .k b { color: var(--amber); } .hl-item.next .k b { color: var(--blue); }
+.hl-item .t { font: 600 24px/1.15 var(--cond); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-item .w { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px 24px; align-items: start; }
+.cal-day h3 { font: 600 17px/1.2 var(--cond); margin: 0 0 6px; color: var(--muted); }
+.cal-day.today h3 { color: var(--ink); }
+.ev { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px; padding: 7px 0 7px 9px; border-top: 1px solid var(--rule); border-left: 3px solid transparent; }
+.ev .tm { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.ev .tm b { display: block; color: var(--ink); font-weight: 600; font-size: 14px; }
+.ev .ti { font-weight: 600; overflow-wrap: anywhere; }
+.ev .loc { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev.now { border-left-color: var(--amber); } .ev.next { border-left-color: var(--blue); }
+.ev .tag { font-size: 12px; font-weight: 600; margin-left: 6px; }
+.ev.now .tag { color: var(--amber); } .ev.next .tag { color: var(--blue); }
+.ev.past .ti, .ev.past .tm, .ev.past .tm b, .ev.past .loc { color: var(--faint); }
+.cal-none { color: var(--muted); font-size: 14px; padding: 7px 0 7px 12px; border-top: 1px solid var(--rule); }
 footer { margin-top: 22px; color: var(--faint); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .banner { background: var(--surface); border-left: 3px solid var(--amber); padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; display: none; }
 
@@ -143,13 +164,14 @@ footer { margin-top: 22px; color: var(--faint); font-size: 12.5px; display: flex
 @media (max-width: 1060px) {
   .hero { grid-template-columns: 1fr; }
   .dial { max-width: 560px; margin: 0 auto; width: 100%; }
-  .span7, .span5 { grid-column: span 12; }
+  .span7, .span5, .span12 { grid-column: span 12; }
 }
 @media (max-width: 520px) {
   .wrap { padding: 14px 14px 28px; }
   .when h1, .when .clock { font-size: 25px; }
   .room { grid-template-columns: 92px 1fr; }
   .switch { min-width: 128px; }
+  .cal-days { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .sweep { animation: sweep 900ms cubic-bezier(.2,.7,.2,1) both; transform-origin: 300px 300px; }
@@ -187,6 +209,10 @@ footer { margin-top: 22px; color: var(--faint); font-size: 12.5px; display: flex
   </section>
 
   <section class="mods">
+    <article class="mod span12" id="cal">
+      <div class="head"><h2>Calendar</h2><button class="open" data-go="/calendar">Full calendar</button></div>
+      <div class="body"></div>
+    </article>
     <article class="mod span7" id="rain">
       <div class="head"><h2>Rain in El Segundo</h2><button class="open" data-go="/rain-el-segundo/report">Rain report</button></div>
       <div class="body"></div>
@@ -710,6 +736,72 @@ function renderF1() {
   drawBars($("#standings"), stand, "var(--blue)", (v) => v + " pts");
 }
 
+// ---------- calendar ----------
+// Every calendar.* entity except the F1 schedule (it has its own module). Events come from HA's REST
+// calendar API at runtime; the phone calendar is a Remote Calendar that HA only polls daily, so ask for
+// a refresh first.
+const CAL_SKIP = new Set(["calendar.f1_season_calendar"]), CAL_DAYS = 8;
+const cal = { events: null, err: "", at: 0 };
+const calIds = () => { const H = hass(); return H ? Object.keys(H.states).filter((e) => e.startsWith("calendar.") && !CAL_SKIP.has(e)) : []; };
+const ymd = (ms) => { const p = Object.fromEntries(F.parts.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+function dayStarts() {
+  const [Y, M, D] = ymd(Date.now()).split("-").map(Number);
+  return Array.from({ length: CAL_DAYS + 1 }, (_, i) => pac(new Date(Date.UTC(Y, M - 1, D + i)).toISOString().slice(0, 10)));
+}
+async function loadCal() {
+  const H = hass(), ids = calIds(); if (!H) return;
+  try {
+    if (ids.length) await H.callService("homeassistant", "update_entity", { entity_id: ids }).catch(() => {});
+    const days = dayStarts(), start = new Date(days[0]).toISOString(), end = new Date(days[CAL_DAYS]).toISOString();
+    const lists = await Promise.all(ids.map((id) => H.callApi("GET", `calendars/${id}?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)));
+    cal.events = lists.flat().map((e) => {
+      const allDay = !!(e.start && e.start.date && !e.start.dateTime);
+      const s0 = allDay ? pac(e.start.date) : Date.parse(e.start.dateTime);
+      let e0 = allDay ? pac((e.end && e.end.date) || e.start.date) : Date.parse((e.end && e.end.dateTime) || e.start.dateTime);
+      if (!(e0 > s0)) e0 = allDay ? s0 + DAY : s0 + 60000;
+      return { title: e.summary || "Busy", loc: e.location || "", allDay, s: s0, e: e0 };
+    }).filter((e, i, all) => Number.isFinite(e.s) && all.findIndex((x) => x.title === e.title && x.s === e.s && x.e === e.e) === i).sort((a, b) => (b.allDay - a.allDay) || (a.s - b.s) || a.title.localeCompare(b.title));
+    cal.err = ""; cal.at = Date.now();
+  } catch (e) { console.error(e); cal.err = "Couldn't load the calendar."; }
+  safe("#cal .body", renderCal);
+}
+function renderCal() {
+  const box = $("#cal .body");
+  if (!hass()) { box.innerHTML = `<p class="err">Open from Home Assistant to see the calendar.</p>`; return; }
+  if (!calIds().length) { box.innerHTML = `<p class="err">No calendars in Home Assistant yet.</p>`; return; }
+  if (!cal.events) { box.innerHTML = `<p class="err">${esc(cal.err || "Loading the calendar…")}</p>`; return; }
+  const now = Date.now(), days = dayStarts(), timed = cal.events.filter((e) => !e.allDay);
+  const nowEv = timed.filter((e) => e.s <= now && now < e.e);
+  const nextS = Math.min(...timed.filter((e) => e.s > now).map((e) => e.s));
+  const nextEv = Number.isFinite(nextS) ? timed.filter((e) => e.s === nextS) : [];
+  const inWords = (t) => { const x = until(t); return x.d ? (ymd(t) === ymd(now + DAY) ? "tomorrow " + tLower(t) : esc(F.wd.format(t)) + " " + tLower(t)) : x.h ? `in ${x.h} h ${x.m} min` : `in ${Math.max(1, x.m)} min`; };
+  const sameDay = (t) => ymd(t) === ymd(now);
+  const hl = [];
+  if (nowEv.length) hl.push(`<div class="hl-item now"><div class="k"><b>Now</b></div><div class="t">${esc(nowEv.map((e) => e.title).join(", "))}</div>
+    <div class="w">Until ${esc(sameDay(nowEv[0].e) ? tLower(nowEv[0].e) : F.wd.format(nowEv[0].e) + " " + tLower(nowEv[0].e))}${nowEv[0].loc ? " · " + esc(nowEv[0].loc) : ""}</div></div>`);
+  if (nextEv.length) hl.push(`<div class="hl-item next"><div class="k"><b>Next</b> ${inWords(nextS)}</div><div class="t">${esc(nextEv.map((e) => e.title).join(", "))}</div>
+    <div class="w">${esc(sameDay(nextS) ? tLower(nextS) : F.wd.format(nextS) + " " + tLower(nextS))}${nextEv[0].loc ? " · " + esc(nextEv[0].loc) : ""}</div></div>`);
+  else if (!nowEv.length) hl.push(`<div class="hl-item"><div class="k">Next</div><div class="t">Nothing scheduled</div><div class="w">No timed events in the next ${CAL_DAYS - 1} days</div></div>`);
+  const cols = [];
+  for (let i = 0; i < CAL_DAYS; i++) {
+    const d0 = days[i], d1 = days[i + 1];
+    const evs = cal.events.filter((e) => e.s < d1 && e.e > d0);
+    if (!evs.length && i) continue;
+    const name = i === 0 ? "Today" : i === 1 ? "Tomorrow" : F.wd.format(d0 + 12 * HOUR);
+    const rows = evs.map((e) => {
+      const cls = nowEv.includes(e) ? "now" : nextEv.includes(e) ? "next" : !e.allDay && e.e <= now ? "past" : "";
+      const tag = cls === "now" ? "Now" : cls === "next" ? "Next" : "";
+      const tm = e.allDay ? `<b>All day</b>` : e.s < d0 ? `<b>Cont.</b>until ${esc(tLower(e.e))}` : `<b>${esc(tLower(e.s))}</b>${e.e < d1 ? "to " + esc(tLower(e.e)) : ""}`;
+      return `<div class="ev ${cls}"><div class="tm">${tm}</div><div><div class="ti">${esc(e.title)}${tag ? `<span class="tag">${tag}</span>` : ""}</div>${e.loc ? `<div class="loc">${esc(e.loc)}</div>` : ""}</div></div>`;
+    }).join("");
+    cols.push(`<div class="cal-day${i ? "" : " today"}"><h3>${esc(name)}<span style="font-weight:500;color:var(--faint)"> ${esc(F.md.format(d0 + 12 * HOUR))}</span></h3>${rows || `<div class="cal-none">Nothing on today.</div>`}</div>`);
+  }
+  const empty = !cal.events.length;
+  box.innerHTML = `<div class="cal-hl">${hl.join("")}</div>
+    ${empty ? `<p class="err">Nothing on the calendar for the next ${CAL_DAYS - 1} days.</p>` : `<div class="cal-days">${cols.join("")}</div>`}
+    ${cal.err ? `<p class="err">${esc(cal.err)} Showing events from ${esc(tLower(cal.at))}.</p>` : ""}`;
+}
+
 // ---------- footer, loading, refresh ----------
 function renderFoot() {
   const f = [];
@@ -739,8 +831,10 @@ function renderFast() {
 function renderSlow() { safe("#rooms", renderRooms); safe("#dial", renderDial); safe("#rain .body", renderRain); safe("#lax .body", renderLax); safe("#net .body", renderNet); renderFoot(); }
 
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(renderSlow, 200); });
-renderFast(); loadFeeds();
-setTimeout(() => { renderFast(); loadHistory().catch(console.error); }, 600);
+renderFast(); loadFeeds(); safe("#cal .body", renderCal);
+setTimeout(() => { renderFast(); loadHistory().catch(console.error); loadCal(); }, 600);
+setInterval(loadCal, 300000);
+setInterval(() => safe("#cal .body", renderCal), 60000);
 setInterval(renderFast, 5000);
 setInterval(loadFeeds, 60000);
 setInterval(() => loadHistory().catch(console.error), 300000);
