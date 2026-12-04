@@ -77,8 +77,10 @@ def poll_live():
     # Phones: desk-sense keeps their latest rows
     try:
         for dev, e in get(DESK + "/remote?n=600").items():
+            rows = [r for r in e.get("last_rows", []) if r[1] is not None]   # mic-only devices (Echo Shows) have no shaking
+            if not rows and dev not in live: continue
             d = live.setdefault(dev, {})
-            for r in e.get("last_rows", []): d[int(r[0])] = r[1]
+            for r in rows: d[int(r[0])] = r[1]
             meta[dev] = {"rate": e.get("rate"), "model": e.get("model"), "age_s": e.get("age_s")}
     except Exception as e:
         log("remote:", e)
@@ -110,7 +112,7 @@ def phone_rows(days=7):
             for k in [k for k in day_cache if k[0] == fn]: del day_cache[k]
             day_cache[key] = rows
         out.setdefault(dev, []).extend(day_cache[key])
-    return out
+    return {dev: rows for dev, rows in out.items() if rows}   # mic-only logs have no shaking rows
 
 
 def pct(v, p):
