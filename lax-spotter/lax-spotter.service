@@ -1,0 +1,18 @@
+[Unit]
+Description=LAX spotter: phone alerts for special aircraft (Air Force One, military, emergencies, rare types) on any LAX runway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/lax-spotter
+ExecStart=/usr/bin/python3 /home/matt/lax-spotter/lax_spotter.py
+Environment=SPOTTER_STATE_DIR=/mnt/usb1/lax-spotter
+Environment=HA_URL=http://localhost:8123
+# The HA long-lived token stays root-only; systemd hands the service a private copy.
+LoadCredential=ha_token:/etc/kitchen-ha/api_token
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

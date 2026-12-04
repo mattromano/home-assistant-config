@@ -1,0 +1,76 @@
+{
+  "_help": "What lax-spotter alerts on. Edit, then: sudo systemctl restart lax-spotter (on the 8gigapi). See README.md.",
+
+  "notify": ["mobile_app_matts_iphone"],
+
+  "vip": {
+    "_help": "Government/VIP jets. These alert on proximity (inbound within radius_nm and below max_alt_ft, even with position hidden), then on approach and landing/takeoff at any LAX runway.",
+    "hex": {
+      "adfdf8": "VC-25A 82-8000 (Air Force One)",
+      "adfdf9": "VC-25A 92-9000 (Air Force One)",
+      "_hex_note": "adfdf8/adfdf9 are the widely published VC-25A hexes; adfeb7 was confirmed (SAM954 seen on adsb.fi 2026-12-03). adfeb8-adfeba are inferred from the sequence; registration, callsign and military+desc matching back them up.",
+      "adfeb7": "C-32A 98-0001 (Air Force Two / SAM)",
+      "adfeb8": "C-32A 98-0002 (SAM)",
+      "adfeb9": "C-32A 99-0003 (SAM)",
+      "adfeba": "C-32A 99-0004 (SAM)"
+    },
+    "reg": {
+      "82-8000": "VC-25A (Air Force One)",
+      "92-9000": "VC-25A (Air Force One)",
+      "98-0001": "C-32A (SAM)", "98-0002": "C-32A (SAM)", "99-0003": "C-32A (SAM)", "99-0004": "C-32A (SAM)",
+      "09-0015": "C-32B", "09-0016": "C-32B", "00-9001": "C-32B", "02-4452": "C-32B"
+    },
+    "callsign_prefixes": ["AF1", "AF2", "SAM", "EXEC1F", "EXEC", "VENUS", "SPAR"],
+    "military_desc_words": ["VC-25", "C-32", "C-37", "C-40", "GULFSTREAM", "BOEING 757", "BOEING 737"],
+    "radius_nm": 60,
+    "max_alt_ft": 18000,
+    "approach_nm": 15,
+    "presence_only_deg": 1.5,
+    "presence_only_hex": ["adfdf8", "adfdf9"],
+    "_presence_help": "A hidden-position record (Mode S, no lat/lon) counts as nearby when its rough receiver location (rr_lat/rr_lon) or lastPosition is within presence_only_deg degrees of LAX. Only presence_only_hex (the VC-25As) alert on that alone. Inbound alerts need a hex, reg or callsign match. military_desc_words matches (any military Gulfstream / 737 / 757) only alert at the runways, so Point Mugu and March traffic doesn't page you."
+  },
+
+  "military": {
+    "_help": "Any aircraft with the military flag (dbFlags & 1) that lands on or takes off from an LAX runway. Helicopters and types below are ignored (the Coast Guard air station at LAX flies these all day).",
+    "enabled": true,
+    "ignore_types": ["H60", "MH60", "H65", "MH65", "EC45", "H47", "H53", "H53S", "V22"],
+    "ignore_categories": ["A7"]
+  },
+
+  "squawks": {
+    "7500": "HIJACK (7500)",
+    "7600": "radio failure (7600)",
+    "7700": "EMERGENCY (7700)",
+    "_radius_nm": 25
+  },
+
+  "rare_types": {
+    "_help": "ICAO type designator -> label. Alert when one lands on or takes off from an LAX runway. Common LAX widebodies (B744/B748 freighters, A388, B77W, A35K...) are deliberately left out.",
+    "A124": "Antonov An-124 Ruslan",
+    "A225": "Antonov An-225 Mriya",
+    "AN22": "Antonov An-22",
+    "IL76": "Ilyushin Il-76",
+    "IL96": "Ilyushin Il-96",
+    "BLCF": "Boeing 747 Dreamlifter",
+    "A3ST": "Airbus Beluga",
+    "A337": "Airbus BelugaXL",
+    "SLCH": "Stratolaunch Roc",
+    "CONC": "Concorde",
+    "A342": "Airbus A340-200", "A343": "Airbus A340-300", "A345": "Airbus A340-500", "A346": "Airbus A340-600",
+    "B741": "Boeing 747-100", "B742": "Boeing 747-200", "B743": "Boeing 747-300", "B74S": "Boeing 747SP", "B74R": "Boeing 747SR",
+    "DC10": "McDonnell Douglas DC-10", "L101": "Lockheed L-1011 TriStar", "DC86": "Douglas DC-8", "DC87": "Douglas DC-8",
+    "B701": "Boeing 707", "B703": "Boeing 707", "B720": "Boeing 720", "B712": "Boeing 717",
+    "IL62": "Ilyushin Il-62", "T144": "Tupolev Tu-144", "T204": "Tupolev Tu-204", "SU95": "Sukhoi Superjet",
+    "C919": "COMAC C919", "AJ27": "COMAC ARJ21",
+    "B37M": "Boeing 737 MAX 7", "B3XM": "Boeing 737 MAX 10", "B779": "Boeing 777-9",
+    "CONI": "Lockheed Constellation", "DC3": "Douglas DC-3", "DC6": "Douglas DC-6", "B17": "Boeing B-17", "B29": "Boeing B-29",
+    "U2": "Lockheed U-2", "SR71": "SR-71", "B52": "Boeing B-52", "B1": "Rockwell B-1", "B2": "Northrop B-2"
+  },
+  "rare_type_callsigns": {
+    "_help": "Types that are only special for certain operators: type -> callsign prefixes. Here: the passenger 747-8I (most LAX 747-8s are freighters).",
+    "B748": ["DLH", "KAL", "CCA"]
+  },
+
+  "cooldown_min": 20,
+  "vip_inbound_cooldown_h": 4
+}

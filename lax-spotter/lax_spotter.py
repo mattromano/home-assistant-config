@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""LAX spotter: push alerts to Matt's phone when something special uses any LAX runway.
+
+Special = Air Force One / government VIP jets, military, emergency squawks, rare types (config.json).
+Feeds: adsb.fi open data (radius around LAX every 8 s, a hex watchlist every 20 s, the global /mil list every 60 s),
+adsb.lol only as a capped fallback for the radius poll. Alerts go out through Home Assistant's REST API:
+notify.<service>, event lax_spotter_sighting, and the sensor.lax_spotter_latest state. Stdlib only.
+"""
+import json, math, os, sys, time, urllib.error, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.environ.get("SPOTTER_CONFIG", os.path.join(HERE, "config.json"))
+STATE_DIR = os.environ.get("SPOTTER_STATE_DIR", "/mnt/usb1/lax-spotter")
+HA_URL = os.environ.get("HA_URL", "http://localhost:8123").rstrip("/")
+DRY_RUN = os.environ.get("SPOTTER_DRY_RUN") == "1"     # print alerts instead of calling Home Assistant
+TZ = ZoneInfo("America/Los_Angeles")
+UA = "lax-spotter/0.1"
+LAX = (33.9425, -118.408)
+
+RADIUS_NM = 16
+RADIUS_S, HEX_S, MIL_S = 8, 20, 60
+FEEDS = {"adsb.fi": "https://opendata.adsb.fi/api/v2",
+         "adsb.lol": "https://api.adsb.lol/v2"}
+LOL_DAILY_CAP = 150        # adsb.lol allows 500 a day per IP without a key, and lax-runways shares this IP
+
+def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+# ---------------- geometry (thresholds from OurAirports runways.csv) ----------------
+LAT0, LON0 = 33.9425, -118.408
+def xy(lat, lon):  # metres east/north of LAT0/LON0
+    return ((lon - LON0) * 111320 * math.cos(math.radians(LAT0)), (lat - LAT0) * 110540)
+
+class Runway:
+    def __init__(self, west_name, west, east_name, east):
+        self.w_name, self.e_name = west_name, east_name
+        self.w, self.e = xy(*west), xy(*east)
+        dx, dy = self.w[0] - self.e[0], self.w[1] - self.e[1]
+        self.len = math.hypot(dx, dy); self.ux, self.uy = dx / self.len, dy / self.len
+    def frame(self, x, y):
+        """s: metres from the east (24/25) threshold toward the west end; d: perpendicular offset."""
+        rx, ry = x - self.e[0], y - self.e[1]
+        return rx * self.ux + ry * self.uy, rx * -self.uy + ry * self.ux
+
+RWYS = [Runway("6L", (33.949119, -118.431187), "24R", (33.952112, -118.401954)),
+        Runway("6R", (33.946820, -118.434693), "24L", (33.950470, -118.399063)),
+        Runway("7L", (33.935556, -118.422089), "25R", (33.939881, -118.379794)),
+        Runway("7R", (33.933659, -118.419074), "25L", (33.937371, -118.382700))]
+HDG_WEST, HDG_EAST = 263, 83
+
+def ang(a, b): return abs((a - b + 180) % 360 - 180)
+
+def nm(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 3440.065 * math.asin(math.sqrt(h))
+
+def alt_of(a):
+    v = a.get("alt_baro")
+    return 0 if v == "ground" else v if isinstance(v, (int, float)) else None
+
+def classify(a):
+    """(runway, 'takeoff'|'landing', metres beyond the runway ends) for a plane using an LAX runway now, else None.
+    Same approach as lax-runways/lax_runways.py, extended to the north complex (6L/24R, 6R/24L)."""
+    lat, lon = a.get("lat"), a.get("lon")
+    if lat is None or lon is None or (a.get("seen_pos") or 0) > 20: return None
+    ground = a.get("alt_baro") == "ground"
+    alt = alt_of(a)
+    if alt is None or alt > 3500: return None
+    trk = a.get("track", a.get("true_heading"))
+    gs = a.get("gs") or 0
+    if trk is None or gs < 40: return None
+    rate = a.get("baro_rate", a.get("geom_rate")) or 0
+    x, y = xy(lat, lon)
+    best = None
+    for rw in RWYS:
+        s, d = rw.frame(x, y)
+        beyond = max(0.0, -s, s - rw.len)
+        if beyond > 11000 or abs(d) > 120 + 0.08 * beyond: continue
+        if best is None or abs(d) < best[2]: best = (rw, s, abs(d), beyond)
+    if not best: return None
+    rw, s, _, beyond = best
+    west = ang(trk, HDG_WEST) <= 25; east = ang(trk, HDG_EAST) <= 25
+    if not (west or east): return None
+    if west:
+        if s < 0 and (rate < -200 or (alt < 2500 and gs < 200 and not ground and rate <= 0)):
+            return rw.e_name, "landing", beyond
+        if s >= -300 and (ground and gs > 60 or rate > 200 or (s > rw.len and alt > 0)):
+            return rw.e_name, "takeoff", beyond
+        return None
+    if s > rw.len and (rate < -200 or (alt < 2500 and gs < 200 and not ground and rate <= 0)):
+        return rw.w_name, "landing", beyond
+    if s <= rw.len + 300 and (ground and gs > 60 or rate > 200 or (s < 0 and alt > 0)):
+        return rw.w_name, "takeoff", beyond
+    return None
+
+# ---------------- what is special ----------------
+def load_config():
+    with open(CONFIG, encoding="utf-8") as f: return json.load(f)
+
+def real(d): return {k: v for k, v in d.items() if not k.startswith("_")}
+
+def special(a, cfg):
+    """(level, label) or None. level: vip (strong id), vipsoft (military VIP-ish type), squawk, military, rare."""
+    hx = (a.get("hex") or "").lower().lstrip("~")
+    cs = (a.get("flight") or "").strip().upper()
+    reg = (a.get("r") or "").upper()
+    t = (a.get("t") or "").upper()
+    desc = (a.get("desc") or "").upper()
+    mil = bool((a.get("dbFlags") or 0) & 1)
+    vip = cfg["vip"]
+    sq = a.get("squawk")
+    if sq in real(cfg["squawks"]): return "squawk", cfg["squawks"][sq]
+    if hx in vip["hex"]: return "vip", vip["hex"][hx]
+    if reg in vip["reg"]: return "vip", vip["reg"][reg]
+    for p in vip["callsign_prefixes"]:
+        if cs.startswith(p) and (len(cs) == len(p) or cs[len(p)].isdigit() or p in ("AF1", "AF2", "EXEC1F")):
+            return "vip", {"AF1": "Air Force One", "AF2": "Air Force Two", "EXEC1F": "Executive One Foxtrot"}.get(p, cs)
+    if mil and any(w in desc for w in vip["military_desc_words"]): return "vipsoft", a.get("desc") or t
+    rare = real(cfg["rare_types"])
+    if t in rare: return "rare", rare[t]
+    pref = real(cfg.get("rare_type_callsigns", {})).get(t)
+    if pref and any(cs.startswith(p) for p in pref): return "rare", (a.get("desc") or t) + " (passenger)"
+    m = cfg["military"]
+    if mil and m.get("enabled", True) and t not in m["ignore_types"] and a.get("category") not in m["ignore_categories"]:
+        return "military", "military"
+    return None
+
+def where(a):
+    """(lat, lon, precise) from the best position the record has: live position, lastPosition, or rough receiver area."""
+    if a.get("lat") is not None and (a.get("seen_pos") or 0) <= 60: return a["lat"], a["lon"], True
+    lp = a.get("lastPosition") or {}
+    if lp.get("lat") is not None and lp.get("seen_pos", 9999) < 600: return lp["lat"], lp["lon"], False
+    if a.get("rr_lat") is not None: return a["rr_lat"], a["rr_lon"], False
+    return None
+
+# ---------------- Home Assistant ----------------
+def ha_token():
+    d = os.environ.get("CREDENTIALS_DIRECTORY")
+    path = os.path.join(d, "ha_token") if d else os.environ.get("HA_TOKEN_FILE", "/etc/kitchen-ha/api_token")
+    with open(path, encoding="utf-8") as f: return f.read().strip()
+
+def ha_post(path, body, tries=1):
+    if DRY_RUN:
+        log("DRY", path, json.dumps(body)[:300]); return True
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(HA_URL + path, data=json.dumps(body).encode(), method="POST",
+                                         headers={"Authorization": "Bearer " + ha_token(), "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=15) as r: r.read(); return True
+        except Exception as e:   # never log the request: it carries the token
+            log("HA", path, "failed:", getattr(e, "code", "") or type(e).__name__, f"(try {i + 1}/{tries})")
+            if i + 1 < tries: time.sleep(10)
+    return False
+
+# ---------------- spotter ----------------
+class Spotter:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        os.makedirs(STATE_DIR, exist_ok=True)
+        self.dedup_path = os.path.join(STATE_DIR, "dedup.json")
+        self.log_path = os.path.join(STATE_DIR, "sightings.jsonl")
+        try:
+            with open(self.dedup_path) as f: self.sent = json.load(f)
+        except Exception: self.sent = {}
+        self.recent = {}          # hex -> {"landing": ts, "takeoff": ts} of our own runway alerts (rollout guard)
+        self.prev_gs = {}         # hex -> (gs, ts)
+
+    def due(self, key, cooldown_s, now):
+        last = self.sent.get(key)
+        return last is None or now - last > cooldown_s
+
+    def mark(self, key, now):
+        self.sent[key] = now
+        if len(self.sent) > 400: self.sent = {k: v for k, v in self.sent.items() if now - v < 86400}
+        tmp = self.dedup_path + ".tmp"
+        with open(tmp, "w") as f: json.dump(self.sent, f)
+        os.replace(tmp, self.dedup_path)
+
+    def step(self, ac, source, now=None):
+        now = now or time.time()
+        cfg, vip = self.cfg, self.cfg["vip"]
+        cool = cfg["cooldown_min"] * 60
+        out = []
+        for a in ac:
+            hx = (a.get("hex") or "").lower()
+            if not hx: continue
+            sp = special(a, cfg)
+            if not sp: continue
+            level, label = sp
+            hid = hx.lstrip("~")
+            pos = where(a)
+            dist = nm(LAX, pos[:2]) if pos else None
+            precise = bool(pos and pos[2])
+            alt = alt_of(a)
+            rate = a.get("baro_rate", a.get("geom_rate"))
+            # --- emergency squawks near LAX ---
+            if level == "squawk":
+                if precise and dist <= cfg["squawks"].get("_radius_nm", 25) and self.due(hid + ":sq" + a["squawk"], 3600, now):
+                    out.append(self.alert(a, level, label, "squawk", dist, None, now, hid + ":sq" + a["squawk"]))
+                continue
+            # --- VIP: inbound / hidden presence / approach ---
+            if level == "vip":
+                if precise and dist <= vip["radius_nm"] and (alt is None or alt <= vip["max_alt_ft"]) \
+                        and self.due(hid + ":inbound", vip_cool(cfg), now):
+                    out.append(self.alert(a, level, label, "nearby" if alt == 0 else "inbound", dist, None, now, hid + ":inbound"))
+                elif not precise and hid in vip["presence_only_hex"] and pos \
+                        and abs(pos[0] - LAX[0]) <= vip["presence_only_deg"] and abs(pos[1] - LAX[1]) <= vip["presence_only_deg"] \
+                        and (alt is None or alt <= vip["max_alt_ft"]) and self.due(hid + ":inbound", vip_cool(cfg), now):
+                    out.append(self.alert(a, level, label, "nearby", dist, None, now, hid + ":inbound"))
+                if not precise and hid in vip["presence_only_hex"] and pos and alt is not None and 0 < alt <= 4000                         and abs(pos[0] - LAX[0]) <= vip["presence_only_deg"] and abs(pos[1] - LAX[1]) <= vip["presence_only_deg"]                         and self.due(hid + ":low", cool, now) and self.due(hid + ":landing", cool, now):
+                    out.append(self.alert(a, level, label, "low", dist, None, now, hid + ":low"))
+                if not pos and hid in vip["presence_only_hex"] and self.due(hid + ":nopos-log", 3600, now):
+                    self.mark(hid + ":nopos-log", now); log("VIP", hid, "seen with no position or receiver area at all; not alerting")
+            if level in ("vip", "vipsoft") and precise and dist <= vip["approach_nm"] and alt not in (None, 0) and alt <= 8000 \
+                    and (rate is None or rate < -300) and self.due(hid + ":approach", cool, now) \
+                    and self.due(hid + ":landing", cool, now):
+                out.append(self.alert(a, level, label, "approach", dist, None, now, hid + ":approach"))
+            # --- runway movements (every special level) ---
+            if not precise or hx.startswith("~"): continue
+            c = classify(a)
+            gs = a.get("gs") or 0
+            prev, self.prev_gs[hid] = self.prev_gs.get(hid), (gs, now)
+            if c:
+                rwy, kind, beyond = c
+                if kind == "takeoff":
+                    if now - self.recent.get(hid, {}).get("landing", 0) < 600: continue   # landing rollout, not a takeoff
+                    if alt == 0 and (not prev or now - prev[1] > 30 or gs < prev[0] + 3): continue   # ground roll must be speeding up
+                if self.due(hid + ":" + kind, cool, now):
+                    out.append(self.alert(a, level, label, kind, dist, (rwy, beyond), now, hid + ":" + kind))
+                    self.recent.setdefault(hid, {})[kind] = now
+            # VIP touchdown confirmation
+            if level == "vip" and alt == 0 and dist is not None and dist < 2.5 \
+                    and now - self.recent.get(hid, {}).get("landing", 0) < 900 and self.due(hid + ":landed", cool, now):
+                out.append(self.alert(a, level, label, "landed", dist, None, now, hid + ":landed"))
+        if len(self.prev_gs) > 300: self.prev_gs = {h: v for h, v in self.prev_gs.items() if now - v[1] < 120}
+        return [o for o in out if o]
+
+    def alert(self, a, level, label, kind, dist, rw, now, key):
+        hx = (a.get("hex") or "").lower().lstrip("~")
+        cs = (a.get("flight") or "").strip()
+        reg = a.get("r") or ""
+        typ = a.get("desc") or a.get("t") or "unknown type"
+        alt = alt_of(a)
+        name = cs or reg or hx.upper()
+        if label == "military": head = f"Military {a.get('t') or ''}".strip()
+        elif level == "squawk": head = f"Squawk {label}"
+        else: head = label
+        runway = None
+        if rw:
+            runway = rw[0] if rw[1] < 3000 else f"{rw[0]} (likely)"
+        what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
+                "low": "low and descending near LA, likely about to land (position hidden)",
+                "nearby": (f"parked/taxiing {dist:.0f} nm from LAX" if a.get("lat") is not None and dist is not None
+                           else "detected near LA (position hidden)"),
+                "approach": f"descending toward LAX, {dist:.0f} nm out" if dist is not None else "on approach",
+                "landing": f"on final for {runway}", "takeoff": f"taking off from {runway}",
+                "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
+        bits = [f"{name} · {typ}" + (f" ({reg})" if reg and reg != name else ""), what]
+        if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
+        if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
+        if a.get("type") in ("mode_s", "mlat", "tisb_icao", "tisb_trackfile") or not a.get("lat"): bits.append(f"via {a.get('type') or 'Mode S'}")
+        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing"}.get(kind, kind) if kind in ("landing", "takeoff") else "")
+        if level == "vip": title = "🇺🇸 " + head + " — " + {"inbound": "inbound", "nearby": "nearby", "approach": "on approach",
+                                                            "landing": f"landing {runway}", "takeoff": f"departing {runway}",
+                                                            "landed": "landed", "low": "low, landing soon?"}[kind]
+        msg = " · ".join(bits[:1]) + "\n" + ", ".join(bits[1:])
+        globe = f"https://globe.adsb.fi/?icao={hx}"
+        fa = f"https://www.flightaware.com/live/modes/{hx}/redirect"
+        rec = {"at": datetime.fromtimestamp(now, TZ).isoformat(timespec="seconds"), "ts": now, "hex": hx, "callsign": cs, "reg": reg,
+               "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway,
+               "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
+               "source": a.get("type"), "title": title, "message": msg, "globe": globe, "flightaware": fa}
+        self.mark(key, now)
+        with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
+        log("ALERT", title, "|", msg.replace("\n", " | "))
+        send(self.cfg, rec)
+        return rec
+
+def vip_cool(cfg): return cfg.get("vip_inbound_cooldown_h", 4) * 3600
+
+def send(cfg, rec, test=False):
+    urgent = rec["level"] in ("vip", "squawk")
+    data = {"title": rec["title"], "message": rec["message"],
+            "data": {"url": rec["globe"], "group": "lax-spotter", "tag": "lax-spotter-" + rec["hex"],
+                     "push": {"interruption-level": "time-sensitive" if urgent or test or rec["kind"] in ("landing", "approach", "takeoff") else "active"},
+                     "actions": [{"action": "URI", "title": "globe.adsb.fi", "uri": rec["globe"]},
+                                 {"action": "URI", "title": "FlightAware", "uri": rec["flightaware"]}]}}
+    for svc in cfg["notify"]:
+        ha_post(f"/api/services/notify/{svc}", data, tries=1 if test else 4)   # HA may be restarting: retry ~30 s
+    ha_post("/api/events/lax_spotter_sighting", {k: v for k, v in rec.items() if k != "ts"})
+    set_sensor(rec)
+
+def set_sensor(rec):
+    attrs = {k: v for k, v in rec.items() if k not in ("ts",)}
+    attrs.update({"friendly_name": "LAX spotter latest", "icon": "mdi:airplane-alert"})
+    ha_post("/api/states/sensor.lax_spotter_latest", {"state": (rec["title"] or "")[:250], "attributes": attrs})
+
+# ---------------- feeds ----------------
+class Feeds:
+    def __init__(self):
+        self.backoff = {}
+        self.lol_day, self.lol_used = None, 0
+
+    def get(self, feed, path):
+        if time.time() < self.backoff.get(feed, 0): return None
+        if feed == "adsb.lol":
+            day = time.strftime("%Y-%m-%d")
+            if day != self.lol_day: self.lol_day, self.lol_used = day, 0
+            if self.lol_used >= LOL_DAILY_CAP: return None
+            self.lol_used += 1
+        req = urllib.request.Request(FEEDS[feed] + path, headers={"User-Agent": UA, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r: d = json.load(r)
+        except urllib.error.HTTPError as e:
+            wait = 60 if e.code == 429 else 20
+            try: wait = max(wait, int(e.headers.get("retry-after") or 0))
+            except ValueError: pass
+            self.backoff[feed] = time.time() + wait
+            log(feed, path[:40], "HTTP", e.code, "backing off", wait, "s"); return None
+        except Exception as e:
+            self.backoff[feed] = time.time() + 15
+            log(feed, path[:40], type(e).__name__); return None
+        return d.get("ac") or d.get("aircraft") or []
+
+def main():
+    cfg = load_config()
+    if "--test-notify" in sys.argv:
+        rec = {"title": "🧪 LAX spotter TEST", "level": "test", "kind": "test", "hex": "adfdf8",
+               "message": "Test only, nothing is landing. Alerts will look like this, e.g.\n"
+                          "AF1 · Boeing VC-25A (82-8000) · on final for 25L, 1,800 ft, 150 kt",
+               "globe": "https://globe.adsb.fi/?icao=adfdf8", "flightaware": "https://www.flightaware.com/live/modes/adfdf8/redirect",
+               "at": datetime.now(TZ).isoformat(timespec="seconds")}
+        send(cfg, rec, test=True); return
+    sp = Spotter(cfg)
+    feeds = Feeds()
+    try:   # REST-set states don't survive an HA restart: re-post the latest sighting
+        with open(sp.log_path, encoding="utf-8") as f: last = json.loads(f.readlines()[-1])
+        set_sensor(last)
+    except Exception: pass
+    def watchlist(c): return ",".join(sorted({h.lower() for h in list(real(c["vip"]["hex"])) + c["vip"]["presence_only_hex"]}))
+    radius = f"/lat/{LAX[0]}/lon/{LAX[1]}/dist/{RADIUS_NM}"
+    log("lax-spotter up; watching", len(cfg["vip"]["hex"]), "VIP hexes, radius", RADIUS_NM, "nm")
+    t_hex = t_mil = t_cfg = 0
+    while True:
+        t0 = time.time()
+        try:
+            if t0 - t_cfg > 60:          # pick up config.json edits without a restart
+                try: sp.cfg = cfg = load_config()
+                except Exception as e: log("config.json unreadable, keeping the old one:", e)
+                t_cfg = t0
+            ac = feeds.get("adsb.fi", radius)
+            if ac is None and time.time() > feeds.backoff.get("adsb.lol", 0) and int(t0) % 30 < RADIUS_S:
+                ac = feeds.get("adsb.lol", radius)
+            if ac is not None:
+                sp.step(ac, "radius")
+                status = {"at": datetime.now(TZ).isoformat(timespec="seconds"), "radius_aircraft": len(ac),
+                          "adsb_lol_used_today": feeds.lol_used, "alerts_logged": os.path.exists(sp.log_path)}
+                with open(os.path.join(STATE_DIR, "status.json.tmp"), "w") as f: json.dump(status, f)
+                os.replace(os.path.join(STATE_DIR, "status.json.tmp"), os.path.join(STATE_DIR, "status.json"))
+            if t0 - t_hex >= HEX_S:
+                time.sleep(1.2); t_hex = t0
+                hx = feeds.get("adsb.fi", "/hex/" + watchlist(cfg))
+                if hx: sp.step(hx, "hex")
+            if t0 - t_mil >= MIL_S:
+                time.sleep(1.2); t_mil = t0
+                mil = feeds.get("adsb.fi", "/mil")
+                if mil:   # only bother with the ones somewhere near LA
+                    near = [a for a in mil if (w := where(a)) and abs(w[0] - LAX[0]) < 2 and abs(w[1] - LAX[1]) < 2.5]
+                    sp.step(near, "mil")
+        except Exception as e:
+            log("loop error:", type(e).__name__, e)
+        time.sleep(max(1.0, RADIUS_S - (time.time() - t0)))
+
+if __name__ == "__main__":
+    main()
