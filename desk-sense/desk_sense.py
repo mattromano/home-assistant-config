@@ -12,8 +12,12 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
   - USGS check (thread, every 5 min): quakes in the LA box from the USGS feed. Once the shaking should have
     arrived, it measures our waveform at the predicted P/S arrival times against the minute before, saves the
     verdict to quakes.json and sends it to the desk-quake webhook.
-  - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking (>= alert_local_g in
-    alert_local_secs separate seconds) raises "detected" with an estimated MMI and magnitude, then becomes "confirmed"
+  - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking raises "detected" with an estimated
+    MMI and magnitude only when two independent sensors agree (agree.py): the Sense HAT at >= alert_local_g and the
+    Quake Node phone (alert_remote_dev) at >= alert_remote_mg, each for alert_local_secs seconds in a row, overlapping
+    in time, with peaks within alert_agree_ratio of each other. Shaking on one sensor alone is still logged as a
+    shake but never alerts. The phone posts every 10 s, so confirmation waits up to alert_confirm_wait s. If the phone
+    has sent nothing for alert_remote_offline_s, the Sense HAT alerts alone (agree: {"fallback": ...}). It becomes "confirmed"
     when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
     M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
 HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
@@ -24,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 from scipy import signal
 import lsm
+import agree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_gap": 0.7,
@@ -31,7 +36,12 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
        "webhook_knock": "", "webhook_shake": "", "webhook_quake": "",
-       "alert_local_g": 0.005, "alert_local_secs": 3, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
+       "alert_local_g": 0.003, "alert_local_secs": 3,
+       # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
+       # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
+       "alert_remote_dev": "office-phone", "alert_remote_mg": 5.0, "alert_agree_ratio": 3.0, "alert_agree_skew": 2,
+       # alert_remote_offline_s: no phone rows for this long -> the Sense HAT alerts alone
+       "alert_confirm_wait": 30, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -93,7 +103,12 @@ def wave_read(t1, t2):
         if os.path.exists(fn):
             d = open(fn, "rb").read(); i = 0
             while i + 10 <= len(d):
-                t0, n = struct.unpack_from("<dH", d, i); i += 10
+                t0, n = struct.unpack_from("<dH", d, i)
+                # A record cut short (power pulled mid-write) shifts everything after it: skip ahead
+                # byte by byte until a sane header lines up again.
+                if not (h - 60 <= t0 <= h + 3660 and 0 < n <= 4000) or i + 10 + n * 6 > len(d):
+                    i += 1; continue
+                i += 10
                 blk = np.frombuffer(d, "<i2", n * 3, i).reshape(n, 3); i += n * 6
                 if t0 + n / (FS / DEC) >= t1 and t0 <= t2:
                     ts.append(t0 + np.arange(n) / (FS / DEC)); xs.append(blk)
@@ -119,6 +134,7 @@ def wave_prune():
 
 # ---------- live state for /status ----------
 STATE = {"minute": collections.deque(maxlen=60), "noise": collections.deque(maxlen=600),
+         "secs": collections.deque(maxlen=300),          # (epoch_s, peak_mg), for the two-sensor check
          "last_knock": None, "last_shake": None, "samples": 0, "overruns": 0}
 
 
@@ -178,16 +194,17 @@ def main_loop():
                 rms = math.sqrt(s_sq / s_n); e = rms * rms
                 if lta is None: lta = e
                 ratio = e / lta if lta > 0 else 0
-                STATE["minute"].append(s_peak)
+                STATE["minute"].append(s_peak); STATE["secs"].append((sec, s_peak * 1000))
                 influx_q.append(f"seis peak={s_peak:.5f},rms={rms:.5f},ratio={ratio:.2f} {sec*1000}")
                 loud = ratio >= CFG["shake_ratio"] and s_peak >= CFG["shake_min_g"]
                 if shake is None and loud:
                     shake = {"start": sec, "peak_g": 0.0, "max_ratio": 0.0, "loud": 0}; calm = 0
                 if shake is not None:
                     shake["peak_g"] = max(shake["peak_g"], s_peak); shake["max_ratio"] = max(shake["max_ratio"], ratio)
-                    shake["loud"] += s_peak >= CFG["alert_local_g"]
+                    # Seconds in a row at or above alert_local_g (a quake shakes steadily; taps and steps come and go)
+                    shake["loud"] = shake["loud"] + 1 if s_peak >= CFG["alert_local_g"] else 0
                     if not shake.get("alerted") and shake["loud"] >= CFG["alert_local_secs"]:
-                        shake["alerted"] = True; local_alert(shake["start"], shake["peak_g"], sec - shake["start"] + 1)
+                        shake["alerted"] = True; candidate(shake["start"])
                     calm = calm + 1 if ratio < 2 else 0
                     if calm >= 2:
                         dur = sec - shake["start"] - calm + 1
@@ -219,6 +236,23 @@ LOCK = threading.Lock()
 ALERT = json.load(open(ALERT_FILE)) if os.path.exists(ALERT_FILE) else {}
 QS = {}                  # id -> checked quake (quakes.json)
 SHAKES = os.path.join(HERE, "shakes.json")
+REMOTE_DIR = os.path.join(HERE, "remote")       # other sensors (Quake Node phones): remote/<dev>-YYYYMMDD.jsonl
+REMOTE = {}                                     # dev -> {"model", "rate", "got", "rows": deque of the last 10 min}
+
+
+def remote_add(d):
+    """Rows from another sensor: [epoch_s, peak_mg, rms_mg, n, screen_on] per second."""
+    dev = "".join(c for c in str(d["dev"]) if c.isalnum() or c in "-_")[:40] or "unknown"
+    os.makedirs(REMOTE_DIR, exist_ok=True)
+    by_day = {}
+    for r in d["rows"]: by_day.setdefault(time.strftime("%Y%m%d", time.localtime(r[0])), []).append(r)
+    for day, rs in by_day.items():
+        with open(os.path.join(REMOTE_DIR, f"{dev}-{day}.jsonl"), "a") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rs))
+    with LOCK:
+        e = REMOTE.setdefault(dev, {"rows": collections.deque(maxlen=600)})
+        e.update(model=d.get("model"), rate=d.get("rate"), got=time.time()); e["rows"].extend(d["rows"])
+    return len(d["rows"])
 MMI_TEXT = ["", "Not felt", "Weak", "Weak", "Light", "Moderate", "Strong", "Very strong", "Severe", "Violent", "Extreme"]
 
 
@@ -287,11 +321,59 @@ def set_alert(a):
     log("alert", a["status"], a["id"], a.get("usgs", {}).get("mag"))
 
 
-def local_alert(start, peak_g, dur):
+PENDING = []             # local shaking waiting for the second sensor: {"start", "since"}
+
+
+def candidate(start):
+    """The Sense HAT crossed its alert threshold: wait for the phone to agree before alerting."""
+    with LOCK:
+        if not any(c["start"] == start for c in PENDING): PENDING.append({"start": start, "since": time.time()})
+    log("local shaking, waiting for", CFG["alert_remote_dev"], "to agree")
+
+
+def confirm_loop():
+    """Once a second: does the second sensor agree with any pending local shaking?"""
+    while True:
+        time.sleep(1)
+        with LOCK:
+            pend = list(PENDING)
+            e = REMOTE.get(CFG["alert_remote_dev"])
+            b = [(int(r[0]), float(r[1])) for r in e["rows"]] if e else []
+            got = e["got"] if e else 0
+        if not pend: continue
+        a = list(STATE["secs"])
+        for c in pend:
+            s0 = c["start"] - 10
+            res = agree.check([r for r in a if r[0] >= s0], [r for r in b if r[0] >= s0],
+                              CFG["alert_local_g"] * 1000, CFG["alert_remote_mg"], CFG["alert_local_secs"],
+                              CFG["alert_agree_ratio"], CFG["alert_agree_skew"])
+            done = False
+            offline = time.time() - got > CFG["alert_remote_offline_s"]
+            if res:
+                local_alert(c["start"], res["a_peak_mg"] / 1000, res["end"] - res["start"] + 1, res)
+                done = True
+            elif offline:
+                # No second sensor to ask: fall back to the Sense HAT alone (its own 3 s rule already held).
+                pk = max((p for t, p in a if t >= c["start"]), default=0.0)
+                end = max((t for t, p in a if t >= c["start"] and p >= CFG["alert_local_g"] * 1000), default=c["start"])
+                log("local shaking:", CFG["alert_remote_dev"], "offline, alerting on the Sense HAT alone")
+                local_alert(c["start"], pk / 1000, end - c["start"] + 1,
+                            {"fallback": "single sensor", "dev": CFG["alert_remote_dev"],
+                             "dev_age_s": round(time.time() - got) if got else None})
+                done = True
+            elif time.time() - c["since"] > CFG["alert_confirm_wait"]:
+                log("local shaking not alerted:", CFG["alert_remote_dev"], "did not agree", {"start": c["start"]})
+                done = True
+            if done:
+                with LOCK: PENDING[:] = [x for x in PENDING if x["start"] != c["start"]]
+
+
+def local_alert(start, peak_g, dur, agreed=None):
     r = assumed_km(); mmi, txt = est_mmi(peak_g)
     set_alert({"id": f"local-{start}", "kind": "local", "status": "detected", "time": start,
                "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r},
-               "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur}})
+               "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur},
+               "agree": dict(agreed, dev=CFG["alert_remote_dev"]) if agreed else None})
 
 
 def shake_done(ev, alerted):
@@ -336,7 +418,9 @@ def quake_alert(q):
     """A checked USGS quake: confirm a local alert it explains, or raise its own if the desk felt it."""
     with LOCK: a = dict(ALERT)
     d = math.hypot(q["dist_km"], q["depth_km"]); arrive = q["time"] + d / VS
-    if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and abs(a["time"] - arrive) <= 90:
+    # Confirm only with a quake whose arrival the desk actually saw (a far-off M1 at the right moment is chance).
+    seen = q.get("verdict") in ("felt", "faint")
+    if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and seen and abs(a["time"] - arrive) <= 90:
         a["status"] = "confirmed"; a["usgs"] = usgs_fields(q)
         if not a.get("trace"): a["trace"] = q.get("trace")
         set_alert(a); return
@@ -425,7 +509,8 @@ def page_data():
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
-        """POST /alert/test: a sample alert, to check the Echo Shows' card. POST /alert/clear: no alert."""
+        """POST /alert/test: a sample alert, to check the Echo Shows' card. POST /alert/clear: no alert.
+        POST /remote: per-second rows from another sensor (the Quake Node phone app)."""
         global ALERT
         if self.path == "/alert/test":
             now = int(time.time())
@@ -436,6 +521,12 @@ class H(BaseHTTPRequestHandler):
                                 "depth_km": 12.4, "cdi": 3.1, "felt": 42, "verdict": "felt", "snr": 5.1},
                        "trace": {"t0": -10, "dt": 0.1, "mg": [round(1.5 + (9.5 * math.exp(-((i - 120) / 25) ** 2) if i > 95 else 0), 2) for i in range(300)]}})
             self.send({"ok": True, "id": f"test-{now}"})
+        elif self.path == "/remote":
+            try:
+                d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                self.send({"ok": True, "rows": remote_add(d)})
+            except Exception as e:
+                self.send({"error": str(e)}, 400)
         elif self.path == "/alert/clear":
             with LOCK: ALERT = {}
             if os.path.exists(ALERT_FILE): os.remove(ALERT_FILE)
@@ -448,12 +539,19 @@ class H(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); qs = urllib.parse.parse_qs(u.query)
+        if u.path == "/remote":
+            with LOCK:
+                out = {dev: {"model": e["model"], "rate": e["rate"], "age_s": round(time.time() - e["got"]),
+                             "last_rows": list(e["rows"])[-10:]} for dev, e in REMOTE.items()}
+            return self.send(out)
         if u.path == "/status":
             mn, nz = list(STATE["minute"]), sorted(STATE["noise"])
             self.send({"minute_peak_mg": round(max(mn) * 1000, 2) if mn else None,
                        "noise_mg": round(nz[len(nz) // 2] * 1000, 2) if nz else None,
                        "last_knock": STATE["last_knock"], "last_shake": STATE["last_shake"],
-                       "uptime_s": int(time.time() - START), "samples": STATE["samples"], "overruns": STATE["overruns"]})
+                       "uptime_s": int(time.time() - START),
+                       "alert_pending": len(PENDING), "second_sensor_age_s": (round(time.time() - REMOTE[CFG["alert_remote_dev"]]["got"])
+                                                                               if CFG["alert_remote_dev"] in REMOTE else None), "samples": STATE["samples"], "overruns": STATE["overruns"]})
         elif u.path in ("/quakes", "/quakes/latest"):
             qs_ = json.load(open(QUAKES)) if os.path.exists(QUAKES) else []
             qs_ = [{k: v for k, v in q.items() if k != "trace"} for q in qs_ if q.get("verdict") not in ("before start",)]
@@ -476,6 +574,7 @@ if __name__ == "__main__":
     except Exception as e: log("influx create db:", e)
     threading.Thread(target=influx_loop, daemon=True).start()
     threading.Thread(target=quake_loop, daemon=True).start()
+    threading.Thread(target=confirm_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", CFG["port"]), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log("desk-sense up on :%d" % CFG["port"])

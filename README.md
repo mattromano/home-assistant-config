@@ -225,7 +225,9 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
 - **Seismograph.** The three axes are band-passed to 1-15 Hz (quake shaking; drops gravity and knock clicks). Each
   second it writes peak, RMS and STA/LTA (this second vs the last ~30 quiet seconds) to InfluxDB (`seismo`, `seis`)
   and appends the waveform, averaged to 119 Hz, to `~/desk-sense/wave/YYYYMMDD-HH.bin` (about 52 MB a day, kept 10
-  days). Background is about 2-3 mg (1 mg = 0.001 g) with the desk in use. Shaking 4x above background that lasts
+  days). Background was about 2-3 mg (1 mg = 0.001 g) with the desk in use. On 2026-12-04 the Pi moved to the office
+  floor, under the bed, and the S7 phone took its old spot; a 10-minute quiet baseline there gave the Pi a median of
+  1.3 mg per second (p99 2.0, max 2.2) and the phone 1.8 mg (p99 3.1, max 4.0). Shaking 4x above background that lasts
   2 s or more goes to the desk-shake webhook (logbook; a notification at 10 mg or more).
 - **USGS check.** Every 5 minutes it pulls quakes in a fixed LA box from the USGS feed (no home location is sent),
   keeps those within 200 km, and once the shaking should have arrived it compares the recording at the predicted
@@ -237,9 +239,19 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   reads a little high). Magnitude from `log10(peak g) = a + b*M - log10(distance)`, fitted to the quakes the desk felt
   (`~/desk-sense/calib.json`; starts as a guess and fits the slope once 8 quakes span a magnitude). A local detection
   assumes the distance of recent felt quakes (the Manhattan Beach aftershock zone, ~15 km).
-- **Alerts** (`/alert`, read by Kitchen Home 0.8.0's full-screen card on both Echo Shows; see the echo-show-8-unlock
-  repo): shaking at or above 5 mg in 3 separate seconds raises "detected" right away, then "confirmed" when USGS posts a
-  matching quake or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
+- **Second sensor.** The Quake Node app on a spare Galaxy S7 edge (echo-show-8-unlock repo, `app/quake-node`) filters
+  its accelerometer to the same 1-15 Hz and posts per-second rows `[epoch_s, peak_mg, rms_mg, n, screen_on]` to
+  `POST :8768/remote` every 10 s. They are logged to `~/desk-sense/remote/<dev>-YYYYMMDD.jsonl`; `GET /remote` shows
+  the latest rows and how old they are.
+- **Alerts** (`/alert`, polled every 3 s by Kitchen Home 0.8.0's full-screen card on both Echo Shows; see the
+  echo-show-8-unlock repo). A local alert needs **both sensors to agree** (`agree.py`): the Sense HAT at 3 mg or more
+  and the phone at 5 mg or more (each 1.5x its quiet p99 and above its loudest quiet second), each for 3 seconds in a
+  row, overlapping in time (2 s allowed for clock skew) with peaks within 3x of each other. A bump, footsteps, or
+  someone moving one sensor shakes only that one, so it is still logged as a shake but can't raise the alert. The
+  phone posts every 10 s, so agreement can take up to ~13 s; the Pi waits up to 30 s. If the phone has sent nothing
+  for 60 s, the Sense HAT's 3 mg / 3 s rule alerts alone (the alert's `agree` says `fallback`). The alert starts as
+  "detected", then becomes "confirmed" when USGS posts a matching quake the desk felt or faintly saw (within 90 s of
+  the predicted arrival), or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
   raises a "confirmed" alert by itself. The USGS real-time feed (last hour, worldwide summary) is checked every 30 s.
   Test: `curl -X POST http://192.168.4.34:8768/alert/test`, then `.../alert/clear`.
 - HA: `sensor.desk_shaking` (peak mg over the last minute, attrs: background, last knock/shake) and
@@ -247,6 +259,8 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   `/quakes/latest`. Also `/quakes` (all checked) and `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz).
 - Webhook ids are random and live in `secrets.yaml` (`desk_*_webhook`) and the Pi's `~/desk-sense/config.json`
   (not committed; `config.example.json` shows the shape).
+- Tests: `python3 desk-sense/test_agree.py` (synthetic cases; pass an Influx `seis` export and a phone `.jsonl` to
+  replay real data too).
 - Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
   It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
 
