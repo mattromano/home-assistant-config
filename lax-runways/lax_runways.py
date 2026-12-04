@@ -79,6 +79,10 @@ HEAVY = {"A332", "A333", "A339", "A359", "A35K", "A388", "B762", "B763", "B764",
 
 def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 
+def local_iso(ts):
+    """Unix time -> naive Pacific ISO string (how every timestamp in the log is written)."""
+    return dt.datetime.fromtimestamp(ts, TZ).replace(tzinfo=None).isoformat(timespec="seconds")
+
 def get_json(url, timeout=15):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -265,16 +269,37 @@ def shown(m):
 def fresh_hint(a):
     return {"alt": 0 if a.get("alt_baro") == "ground" else a.get("alt_baro"), "gs": a.get("gs"),
             "rate": a.get("baro_rate", a.get("geom_rate")), "track": a.get("track"), "lat": a.get("lat"), "lon": a.get("lon")}
+FOLLOW_MAX_S = 15 * 60       # an approach that hasn't landed or gone around after 15 minutes is dropped
+
+def event(m):
+    """The compact record of one finished movement, of every kind (go-around stats count landings too)."""
+    e = {"t": m["start"], "kind": m["kind"], "runway": m["runway"], "hex": m["hex"], "cs": m.get("callsign") or None,
+         "type": m.get("type"), "mil": bool(m.get("military"))}
+    if m["kind"] == "goaround": e["from"] = (m.get("goAround") or {}).get("alt"); e["at"] = (m.get("goAround") or {}).get("at")
+    return e
+
 class Tracker:
-    def __init__(self):
-        os.makedirs(STATE_DIR, exist_ok=True)
-        self.cache = Cache()
+    def __init__(self, live=True):
+        """live=False: replaying archived positions (backfill.py). No enrichment, no movements.jsonl; finished
+        movements only go to self.on_event."""
+        self.live = live
+        self.on_event = None        # callback(event dict) for every finished movement
         self.active = {}            # hex -> movement dict
         self.recent = []            # finished movements, newest first (today + some)
         self.seen = {}              # hex -> times seen in the log
         self.prev_gs = {}           # hex -> (ground speed, time) from the previous poll, to tell takeoff rolls from rollouts
         self.status = {}
+        self.ga_stats = None        # goarounds.build(): today's go-arounds against comparable days
+        if not live: return
+        os.makedirs(STATE_DIR, exist_ok=True)
+        self.cache = Cache()
         self.log_path = os.path.join(STATE_DIR, "movements.jsonl")
+        self.events_path = os.path.join(STATE_DIR, "events.jsonl")
+        self.on_event = self.write_event
+        # successful polls per Pacific day, so the go-around stats can skip days with feed outages
+        self.coverage_path = os.path.join(STATE_DIR, "coverage.json")
+        try: self.coverage = json.load(open(self.coverage_path))
+        except Exception: self.coverage = {}
         try:
             for line in open(self.log_path, encoding="utf-8"):
                 m = json.loads(line); self.seen[m["hex"]] = self.seen.get(m["hex"], 0) + 1; self.recent.insert(0, m)
@@ -346,26 +371,53 @@ class Tracker:
         if m["kind"] != "landing" or m.get("touched") or not isinstance(snap["alt"], (int, float)): return
         rate = snap["rate"] or 0
         if rate > 500 and snap["alt"] >= m.get("minAlt", snap["alt"]) + 150 and snap["alt"] < 5000:
-            m["kind"] = "goaround"; m["goAround"] = {"alt": m.get("minAlt"), "at": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds")}
-            log(f"go-around {m.get('callsign')} runway {m['runway']} from {m.get('minAlt')} ft")
+            m["kind"] = "goaround"; m["goAround"] = {"alt": m.get("minAlt"), "at": local_iso(snap["at"])}
+            if self.live: log(f"go-around {m.get('callsign')} runway {m['runway']} from {m.get('minAlt')} ft")
             self.start_enrich(m)
 
+    def polled(self):
+        d = dt.datetime.now(TZ).date().isoformat(); self.coverage[d] = self.coverage.get(d, 0) + 1
+
+    def write_event(self, e):
+        with open(self.events_path, "a", encoding="utf-8") as f: f.write(json.dumps(e) + "\n")
+
+    def finish(self, hx):
+        """Close a movement: record it, and log/show it if it's one of the shown kinds."""
+        m = self.active.pop(hx)
+        if m["kind"] == "takeoff" and not m.get("maxAlt"): return    # never left the ground: a rollout or a blip, not a takeoff
+        if self.on_event: self.on_event(event(m))
+        if not self.live or not shown(m): return                     # 25 landings / 7 takeoffs aren't logged
+        for k in ("first", "votes", "near", "enriching", "touched", "minAlt"): m.pop(k, None)
+        if ROUTES and m["kind"] == "takeoff": ROUTES.follow(m)
+        self.recent.insert(0, m); self.recent = self.recent[:400]
+        self.seen[hx] = self.seen.get(hx, 0) + 1
+        with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(m) + "\n")
+
     def start_enrich(self, m):
-        if shown(m) and not m.get("enriching"):
+        if self.live and shown(m) and not m.get("enriching"):
             m["enriching"] = True
             threading.Thread(target=self.enrich_async, args=(m,), daemon=True).start()
 
-    def step(self, ac):
-        now = time.time()
+    def step(self, ac, now=None):
+        """One snapshot of every aircraft near LAX. now: the snapshot's Unix time (default: the clock)."""
+        now = now or time.time()
         for a in ac:
-            hit = classify(a)
             hx = a.get("hex")
+            # "~" ids are anonymous TIS-B/MLAT tracks, often a second copy of a plane that is already tracked
+            if not hx or hx.startswith("~"): continue
+            hit = classify(a)
             m = self.active.get(hx)
             if not hit:
                 # keep following an approach that stopped looking like a landing: it may be going around
                 if m and m["kind"] == "landing" and a.get("lat") is not None:
                     snap = dict(fresh_hint(a), at=now)
-                    if abs(snap["lat"] - 33.937) < 0.12 and abs(snap["lon"] + 118.40) < 0.14 and snap["alt"] is not None:
+                    if snap["alt"] == 0 or a.get("alt_baro") == "ground":
+                        # on the ground and slowed below classify()'s 40 kt: it landed. Close it now, or a much
+                        # later departure from the same runway would look like this approach climbing away.
+                        m["touched"] = True; m["last"] = snap; self.finish(hx)
+                    elif now - m["first"]["at"] > FOLLOW_MAX_S:
+                        self.finish(hx)
+                    elif abs(snap["lat"] - 33.937) < 0.12 and abs(snap["lon"] + 118.40) < 0.14 and snap["alt"] is not None:
                         m["last"] = snap; self.go_around(m, snap)
                 continue
             rwy, kind, beyond = hit
@@ -386,7 +438,7 @@ class Tracker:
                 m = {"hex": hx, "callsign": (a.get("flight") or "").strip(), "reg": a.get("r"), "type": a.get("t"),
                      "category": a.get("category"), "squawk": a.get("squawk"), "emergency": a.get("emergency"),
                      "military": bool((a.get("dbFlags") or 0) & 1), "runway": rwy, "kind": kind, "typeName": TYPES.get(a.get("t")),
-                     "start": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"), "first": snap}
+                     "start": local_iso(now), "first": snap}
                 self.active[hx] = m
             votes = m.setdefault("votes", {}); votes[rwy] = votes.get(rwy, 0) + 1 / (1 + beyond / 400)
             if beyond < 1500: m["near"] = True
@@ -403,14 +455,7 @@ class Tracker:
         if len(self.prev_gs) > 500: self.prev_gs = {h: v for h, v in self.prev_gs.items() if now - v[1] < 120}
         # close movements not seen in the corridor for 45 s
         for hx in [h for h, m in self.active.items() if now - m["last"]["at"] > 45]:
-            m = self.active.pop(hx)
-            if m["kind"] == "takeoff" and not m.get("maxAlt"): continue   # never left the ground: a rollout or a blip, not a takeoff
-            if not shown(m): continue                                    # 25 landings / 7 takeoffs aren't logged
-            for k in ("first", "votes", "near", "enriching", "touched", "minAlt"): m.pop(k, None)
-            if ROUTES and m["kind"] == "takeoff": ROUTES.follow(m)
-            self.recent.insert(0, m); self.recent = self.recent[:400]
-            self.seen[hx] = self.seen.get(hx, 0) + 1
-            with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(m) + "\n")
+            self.finish(hx)
 
     def enrich_async(self, m):
         try: self.enrich(m)
@@ -442,7 +487,11 @@ class Tracker:
         return {"generated": dt.datetime.now(TZ).replace(tzinfo=None).isoformat(timespec="seconds"),
                 "live": [clean(m) for m in live], "recent": [clean(m) for m in recent[:60]],
                 "today": {"total": len(todays), "byRunway": counts, "byAirline": sorted(airlines.items(), key=lambda kv: -kv[1])[:12],
-                          "heavies": sum(1 for m in todays if m.get("heavy")), "goArounds": sum(1 for m in todays if m["kind"] == "goaround")},
+                          "heavies": sum(1 for m in todays if m.get("heavy")),
+                          # military go-arounds are nearly all C-17 practice approaches: counted on their own
+                          "goArounds": sum(1 for m in todays if m["kind"] == "goaround" and not m.get("military")),
+                          "goAroundsMilitary": sum(1 for m in todays if m["kind"] == "goaround" and m.get("military"))},
+                "goAroundStats": self.ga_stats,
                 "flow": flow, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "no AirLabs key") +
                                               (f" ({BOARDS.error})" if BOARDS and BOARDS.error else ""),
                                               learning=ROUTES.summary() if ROUTES else None)}
@@ -464,10 +513,10 @@ def main():
     shutil.copyfile(os.path.join(HERE, "index.html"), os.path.join(OUT_DIR, "index.html"))
     threading.Thread(target=serve, daemon=True).start()
     global BOARDS, ROUTES
-    sys.path.insert(0, HERE); import routes
+    sys.path.insert(0, HERE); import routes, goarounds
     ROUTES = routes.Routes(STATE_DIR, AIRPORTS, TZ)
     threading.Thread(target=ROUTES.run, daemon=True).start()
-    t = Tracker(); last_save = 0; BOARDS = Boards()
+    t = Tracker(); last_save = 0; last_stats = 0; BOARDS = Boards()
     def board_loop():
         while True: BOARDS.refresh(); time.sleep(300)
     threading.Thread(target=board_loop, daemon=True).start()
@@ -478,7 +527,7 @@ def main():
             if time.time() < backoff.get(name, 0): continue
             try:
                 j = get_json(url); ac = j.get("ac") or j.get("aircraft") or []      # adsb.lol: "ac", adsb.fi: "aircraft"
-                t.step(ac); t.status["feed"] = {"ok": time.strftime("%H:%M:%S"), "aircraft": len(ac), "source": name}
+                t.step(ac); t.polled(); t.status["feed"] = {"ok": time.strftime("%H:%M:%S"), "aircraft": len(ac), "source": name}
                 errors = []; break
             except urllib.error.HTTPError as e:
                 errors.append(f"{name} HTTP {e.code}")
@@ -487,11 +536,20 @@ def main():
                 errors.append(f"{name}: {str(e)[:80]}")
         if errors or not any(time.time() >= backoff.get(n, 0) for n, _ in FEEDS):
             t.status["feed"] = {"error": "; ".join(errors) or "all feeds rate-limited", "at": time.strftime("%H:%M:%S")}
+        if time.time() - last_stats > 300 or (t.ga_stats and t.ga_stats["today"]["goArounds"] + t.ga_stats["today"]["military"]
+                                                != sum(1 for m in t.recent if m["kind"] == "goaround" and m["start"][:10] == dt.datetime.now(TZ).date().isoformat())):
+            try:
+                today = dt.datetime.now(TZ).date().isoformat()
+                t.ga_stats = goarounds.build(STATE_DIR, [m for m in t.recent if m["start"][:10] == today])
+            except Exception:
+                log("go-around stats failed:", traceback.format_exc(limit=2))
+            last_stats = time.time()
         try:
             write_atomic(os.path.join(OUT_DIR, "state.json"), json.dumps(t.state(), separators=(",", ":")))
         except Exception:
             log("state failed:", traceback.format_exc(limit=2))
-        if time.time() - last_save > 60: t.cache.save(); last_save = time.time()
+        if time.time() - last_save > 60:
+            t.cache.save(); write_atomic(t.coverage_path, json.dumps(t.coverage)); last_save = time.time()
         if "--once" in sys.argv: return
         time.sleep(max(1, POLL_S - (time.time() - t0)))
 

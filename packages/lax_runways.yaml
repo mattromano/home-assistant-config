@@ -14,10 +14,19 @@ rest:
       - name: LAX go-arounds today
         unique_id: lax_runways_goarounds_today
         icon: mdi:airplane-alert
-        value_template: >-
-          {{ value_json.today.byRunway.items() | selectattr(0, 'search', 'goaround') | map(attribute=1) | sum }}
+        # airline go-arounds only; military practice approaches are in the attributes
+        value_template: "{{ value_json.today.goArounds | default(0) }}"
+        json_attributes_path: "$.goAroundStats"
+        json_attributes: [today, typical, basis]
         unit_of_measurement: go-arounds
         state_class: total
+      - name: LAX go-arounds typical by now
+        unique_id: lax_runways_goarounds_typical_by_now
+        icon: mdi:chart-bell-curve
+        value_template: "{{ (value_json.goAroundStats.typical or {}).byNow | default(none) }}"
+        availability: "{{ value_json.goAroundStats is defined and value_json.goAroundStats.typical is not none }}"
+        unit_of_measurement: go-arounds
+        state_class: measurement
       - name: LAX flow
         unique_id: lax_runways_flow
         icon: mdi:windsock

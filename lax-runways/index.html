@@ -93,6 +93,24 @@ h2 { font-family: var(--display); font-weight: 600; font-size: 20px; margin: 0 0
 .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .totals .fact .v { font-size: 22px; }
 .empty { color: var(--muted); padding: 10px 0; }
+/* go-around tracker */
+.ga-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+.ga-big { font-family: var(--display); font-weight: 700; font-size: 44px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ga-big small { font-size: 20px; font-weight: 600; color: var(--ink-2); margin-left: 6px; }
+.ga-verdict { font-family: var(--display); font-weight: 600; font-size: 19px; }
+.ga-verdict.high { color: var(--ga); }
+.ga-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 6px; }
+@media (max-width: 720px) { .ga-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ga-note { color: var(--muted); font-size: 13px; }
+.ga-chart { margin-top: 10px; }
+.ga-chart .cap { font-size: 13px; color: var(--ink-2); margin-bottom: 4px; }
+.ga-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.ga-chart text { font: 11px var(--body); fill: var(--muted); }
+.ga-chart .gab { fill: var(--ga); }
+.ga-chart .gab.zero { fill: var(--grid); }
+.ga-chart .gab.today { fill: var(--ga); stroke: var(--ink); stroke-width: 1.5; }
+.ga-chart .avg { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ga-chart .gridl { stroke: var(--grid); }
 footer { color: var(--muted); font-size: 12.5px; }
 body.embed header, body.embed footer { display: none; }
 body.embed .wrap { padding-block: 8px 12px; }
@@ -111,6 +129,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     <section class="card pad"><h2>Recent movements</h2><div class="rows" id="recent"></div></section>
     <section class="card pad"><h2>Today</h2><div class="totals" id="totals"></div><div class="bars" id="airlines"></div></section>
   </div>
+  <section class="card pad" id="goarounds" aria-labelledby="ga-h"><h2 id="ga-h">Go-arounds on the south runways</h2><div id="ga-body"></div></section>
   <footer id="foot"></footer>
 </div>
 
@@ -229,8 +248,75 @@ function render(S) {
   if (!S.today.byAirline.length) al.appendChild(h("div", "empty", "No movements today yet."));
   S.today.byAirline.forEach(([name, n]) => { const b = h("div", "bar"), lab = h("div", "lab"), tr = h("div", "track"), fi = h("div", "fill");
     fi.style.width = (100 * n / mx) + "%"; tr.appendChild(fi); lab.append(h("span", "", name), tr); b.append(lab, h("span", "n", String(n))); al.appendChild(b); });
+  renderGoArounds(S.goAroundStats);
   const fd = S.status.feed || {};
   $("#foot").textContent = `Updated ${ft(P(S.generated))} · ${fd.error ? "feed problem: " + fd.error : (fd.aircraft != null ? fd.aircraft + " aircraft within 9 nm" : "")} · Routes: ${S.status.routes || "none"}${S.status.learning ? ` · learned ${S.status.learning.learned.destinations} destinations, ${S.status.learning.learned.origins} origins, following ${S.status.learning.following} · OpenSky ${S.status.learning.opensky} · FlightAware ${S.status.learning.flightaware}` : ""} · aircraft adsbdb.com · logos pics.avs.io · photos airport-data.com.`;
+}
+
+// ---------- go-around tracker ----------
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+const r1 = x => (Math.round(x * 10) / 10).toString();
+const dayLabel = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const monLabel = m => new Date(m + "-15T12:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+
+function barChart(box, rows, opts) {
+  // rows: [[label, value, tooltip, isToday]]; one bar per row, a dashed average line, value grid at whole numbers
+  const W = Math.max(300, box.clientWidth || 600), H = 150, L = 26, R = 6, T = 8, B = 22;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.label }, box);
+  const mx = Math.max(1, opts.avg || 0, ...rows.map(r => r[1]));
+  const step = mx > 8 ? Math.ceil(mx / 4) : mx > 4 ? 2 : 1;
+  const Y = v => H - B - (v / mx) * (H - T - B);
+  for (let v = 0; v <= mx; v += step) { s("line", { class: "gridl", x1: L, x2: W - R, y1: Y(v), y2: Y(v) }, svg); s("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = opts.fmt ? opts.fmt(v) : v; }
+  const bw = (W - L - R) / rows.length, gap = Math.min(2, bw * 0.25);
+  const every = Math.ceil(rows.length / Math.max(2, Math.floor((W - L - R) / 64)));
+  rows.forEach(([lab, v, tip, today], i) => {
+    const x = L + i * bw + gap / 2, w = Math.max(1, bw - gap), y = Y(Math.max(v, mx * 0.015));
+    const b = s("rect", { class: "gab" + (v ? "" : " zero") + (today ? " today" : ""), x, y, width: w, height: H - B - y, rx: Math.min(3, w / 2) }, svg);
+    s("title", {}, b).textContent = tip;
+    if ((rows.length - 1 - i) % every === 0) s("text", { x: x + w / 2, y: H - 6, "text-anchor": "middle" }, svg).textContent = lab;
+  });
+  if (opts.avg != null) { const l = s("line", { class: "avg", x1: L, x2: W - R, y1: Y(opts.avg), y2: Y(opts.avg) }, svg); s("title", {}, l).textContent = opts.avgTip; }
+}
+
+function renderGoArounds(G) {
+  const body = $("#ga-body"); body.replaceChildren();
+  if (!G) { body.appendChild(h("div", "empty", "Working out today's numbers…")); return; }
+  const t = G.today, ty = G.typical;
+  const head = h("div", "ga-head"), big = h("div", "ga-big", String(t.goArounds));
+  big.appendChild(h("small", "", `go-around${t.goArounds === 1 ? "" : "s"} today`)); head.appendChild(big);
+  if (ty) {
+    const diff = t.goArounds - ty.byNow;
+    const words = t.goArounds === 0 ? "None so far" : ty.pctile >= 90 ? "Unusually many" : ty.pctile >= 70 ? "More than usual" : diff < -0.5 ? "Fewer than usual" : "About normal";
+    head.appendChild(h("div", "ga-verdict" + (ty.pctile >= 70 ? " high" : ""), `${words} for this time of day`));
+  }
+  body.appendChild(head);
+  if (t.military) body.appendChild(h("div", "ga-note", `Plus ${t.military} military practice approach${t.military > 1 ? "es" : ""} (C-17s train here), left out of the comparison.`));
+  if (ty) {
+    const f = h("div", "ga-facts");
+    for (const [k, v] of [["Typical by now", r1(ty.byNow)], ["Typical full day", r1(ty.perDay)], ["Per 1,000 approaches", ty.per1000 == null ? "–" : r1(ty.per1000)], ["Days with fewer by now", ty.pctile + "%"]]) {
+      const x = h("div", "fact"); x.append(h("div", "k", k), h("div", "v", v)); f.appendChild(x); }
+    body.appendChild(f);
+    body.appendChild(h("div", "ga-note", `Compared with ${G.basis.label} (${dayLabel(G.basis.from)} to ${dayLabel(G.basis.to)}${G.basis.label.startsWith("the last") ? "" : `, ${G.basis.days} days`}), about ${ty.approachesPerDay} approaches a day. Airlines worldwide average 1 to 3 go-arounds per 1,000 approaches.`));
+  } else {
+    body.appendChild(h("div", "ga-note", "No baseline yet: the history backfill hasn't finished a full day. The comparison appears once it has."));
+  }
+  const daily = (G.daily || []).slice(-90);
+  const todayIso = (G.updated || "").slice(0, 10);
+  if (daily.length) {
+    const c = h("div", "ga-chart"); c.appendChild(h("div", "cap", `Go-arounds per day${daily.length > 1 ? `, last ${daily.length} days` : ""}. Dashed line: the average.`)); body.appendChild(c);
+    const rows = daily.map(([d, ga, appr, mil]) => [dayLabel(d), ga, `${dayLabel(d)}: ${ga} go-around${ga === 1 ? "" : "s"} in ${appr} approaches${mil ? `, plus ${mil} military` : ""}`, false]);
+    if (!daily.some(r => r[0] === todayIso)) rows.push([dayLabel(todayIso), t.goArounds, `Today so far: ${t.goArounds}`, true]);
+    const avg = daily.reduce((a, r) => a + r[1], 0) / daily.length;
+    barChart(c, rows, { label: "Go-arounds per day", avg, avgTip: `Average ${r1(avg)} a day` });
+  }
+  const months = (G.monthly || []).filter(m => m[3] >= 20);
+  if (months.length >= 3) {
+    const c = h("div", "ga-chart"); c.appendChild(h("div", "cap", "Seasonality: go-arounds per 1,000 approaches, by month (months with 20+ days of data)")); body.appendChild(c);
+    const rows = months.map(([m, ga, appr, n]) => [monLabel(m), appr ? 1000 * ga / appr : 0, `${monLabel(m)}: ${ga} go-arounds in ${appr.toLocaleString()} approaches (${n} days)`, false]);
+    const tg = months.reduce((a, m) => a + m[1], 0), ta = months.reduce((a, m) => a + m[2], 0);
+    barChart(c, rows, { label: "Go-around rate by month", avg: ta ? 1000 * tg / ta : 0, avgTip: "Average over all months", fmt: v => v });
+  }
 }
 
 async function load() {

@@ -135,6 +135,32 @@ centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L
   Echo Shows' live card. Movement log and lookup cache live on the USB drive in `/mnt/usb1/lax-runways`.
 - Install or update: `tar cf - lax-runways | ssh matt@192.168.4.98 'tar xf - && sh ~/lax-runways/install.sh'`.
 
+### Go-around tracker (added 2026-12-03)
+The LAX page's **Go-arounds on the south runways** section compares today's count with comparable days. The Home page's
+LAX section and `sensor.lax_go_arounds_today` / `sensor.lax_go_arounds_typical_by_now` show the same numbers.
+- **Every movement is recorded.** Since 2026-12-03 the tracker writes every finished movement, including the 25L/25R
+  landings it doesn't show, to `/mnt/usb1/lax-runways/events.jsonl`. It also counts successful polls per day in
+  `coverage.json`, so days with feed outages (under 90% coverage) are left out.
+- **Military go-arounds are counted separately.** These are nearly all C-17 practice approaches.
+- **Anonymous `~` tracks are ignored.** They are TIS-B/MLAT copies of planes that are already tracked.
+- **History: `backfill.py`.** It downloads adsb.lol's daily archive, one UTC day per release (about 3.5 GB) from
+  `github.com/adsblol/globe_history_<year>`, ODbL. It keeps the points near LAX, replays them through the same
+  detector at the live 8-second rate, and writes `/mnt/usb1/lax-runways/archive/<utc day>.jsonl`. The download is
+  then deleted. A day takes about 6–10 minutes on the Pi, and the next download overlaps the current scan.
+  `python3 backfill.py 2026-11-01 2026-11-30` backfills a range, `--back 30` the newest 30 days. Re-runs skip days
+  already done. For big ranges, run it on the PC instead: it downloads far faster than the Pi on Wi-Fi, and 8 days
+  at once took about a minute per day. Set `LAX_STATE_DIR` / `LAX_HISTORY_DIR` to local folders and
+  `GITHUB_TOKEN=$(gh auth token)` (anonymous GitHub API calls stop after 60 an hour), then `scp` the `archive/*.jsonl`
+  files to `/mnt/usb1/lax-runways/archive/` on the Pi. The tracker picks them up within 5 minutes. As of 2026-12-03 the
+  archive covers 2026-09-03 to 2026-12-03: about 1 go-around a day, or 2.6 per 1,000 approaches.
+- **Comparing days: `goarounds.py`.** With less than a year of history, today is compared with every complete day.
+  After that, it uses the same ±3 weeks in earlier years plus the last 4 weeks. The comparison uses the count by the
+  same time of day, a typical full day, the rate per 1,000 approaches (worldwide norm: 1–3), and the share of
+  comparable days with fewer go-arounds by now. A monthly rate chart (seasonality) appears once 3 months have
+  20+ days each.
+- **Checked against the live log.** On UTC 2026-12-03 the replay caught both airline go-arounds the live tracker
+  saw (AAL1996 and AAL1663), within seconds of the live times. It also matched 109 of the 110 takeoffs logged live.
+
 ## Network dashboard
 `tools/network_dashboard_build.py` generates `dashboards/home-network.json` (the **Network** sidebar dashboard,
 `/home-network`, sections view) and the websocket commands that set it up: register the card, create the dashboard,

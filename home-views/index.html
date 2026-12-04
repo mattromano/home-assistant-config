@@ -607,7 +607,7 @@ function renderLax() {
   const live = (d.live || []).length;
   box.innerHTML = `<div class="facts">
     <div class="fact"><div class="v">${d.today.total}</div><div class="l">Movements today</div></div>
-    <div class="fact"><div class="v">${d.today.goArounds ?? 0}</div><div class="l">Go-arounds</div></div>
+    <div class="fact"><div class="v">${d.today.goArounds ?? 0}</div><div class="l">Go-arounds${((d.goAroundStats || {}).typical) ? `, typical by now ${Math.round(d.goAroundStats.typical.byNow * 10) / 10}` : ""}</div></div>
     <div class="fact"><div class="v">${d.today.heavies ?? 0}</div><div class="l">Heavy jets</div></div>
     <div class="fact"><div class="v">${(d.status.feed && d.status.feed.aircraft) ?? "—"}</div><div class="l">Aircraft nearby now</div></div>
   </div><div class="chart" id="runways"></div>
