@@ -5,25 +5,29 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   data.json    every 60 s  desk-sense /page: checked USGS quakes, shake events, latest alert
   live.json    every 5 s   last 10 min, per second, peak shaking (mg) for every sensor, plus sensor status
   history.json every 5 min per-minute max/median for 24 h, per-10-min for 7 days, background percentiles
+  noise.json   every 5 s   Noise tab: last 10 min of mic loudness per second (rms_db, peak_db) for every device
+                           that sends it (Quake Node phone, Kitchen Home on the Echo Shows)
+  noise-history.json every 60 s  loudness per minute (24 h) and per 10 min (7 days), and by hour of day
 
 Sensors:
-  sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in its InfluxDB (192.168.4.34:8086, db seismo)
-  <dev>   phones running Quake Node, and public seismic stations relayed by station-relay: desk-sense GET /remote
-          (latest rows) and its remote/<dev>-YYYYMMDD.jsonl logs (copied here with rsync, append-only).
-          Rows: [epoch_s, peak_mg, rms_mg, n, screen_on]. Stations post in batches every ~10 s, more than /remote's last
-          10 rows, so today's logs are re-synced every 30 s to fill the live window.
+  sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
+  <dev>   phones running Quake Node, and public seismic stations relayed by station-relay: desk-sense GET /remote?n=600
+          (its last 10 min, in memory) for live, and its remote/<dev>-YYYYMMDD.jsonl logs from the archive on this Pi's
+          USB disk (archive-sync, every 10 min) for history, topped up with the live rows.
+          Rows: [epoch_s, peak_mg, rms_mg, n, screen_on, ...]; columns 7 and 8, when present, are mic loudness
+          (rms_db, peak_db, dBFS). The Echo Shows send loudness only (peak_mg null): they're kept off the shaking charts.
 Each sensor gets a "group": "local" (the Pi and phones) or "station" (model starts with a network.station code, as
 station-relay sends it). sensors.json beside this file (not committed) may set "name", "place" and "group" per sensor:
   {"<dev>": {"name": "...", "place": "...", "group": "station"}}
 """
-import glob, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import glob, json, os, re, sys, time, urllib.parse, urllib.request
 from collections import deque
 
 PI = "192.168.4.34"
 DESK = f"http://{PI}:8768"
-INFLUX = f"http://{PI}:8086/query"
+INFLUX = "http://localhost:8086/query"          # seismo-influx on this Pi
 OUT = "/mnt/usb1/homeassistant/config/www/quakes"
-CACHE = os.path.expanduser("~/quake-views/remote-cache")
+CACHE = "/mnt/usb1/seismo-archive/remote"      # archive-sync's copy of desk-sense's remote/
 NAMES = {"sense": "Sense HAT Pi", "office-phone": "Office phone"}
 LIVE_S = 600
 STATION_MODEL = re.compile(r"^[A-Z0-9]{1,2}\.[A-Z0-9]+ ")      # "NN.STA instrument", from station-relay
@@ -39,7 +43,19 @@ def sensor_info(k):
 
 live = {}          # sensor -> {epoch_s: peak_mg}
 meta = {}          # sensor -> {"rate":..., "model":..., "age_s":...}
-day_cache = {}     # (file, size) -> parsed rows, for history
+day_cache = {}     # (file, size) -> (shaking rows, loudness rows), for history
+noise_live = {}    # device -> {epoch_s: (rms_db, peak_db)}
+noise_meta = {}    # device -> {"model":..., "age_s":...}
+NOISE_INFO = {     # where each mic is (Matt, 2026-12-04): the phone and the Show 8 are close together in the kitchen
+    "office-phone": {"name": "S7 edge phone", "place": "Kitchen, beside the Echo Show 8"},
+    "kitchen-show8": {"name": "Echo Show 8", "place": "Kitchen, by the sliding door and front door"},
+    "office-show5": {"name": "Echo Show 5", "place": "Office, other side of the apartment"}}
+
+
+def noise_of(r):
+    """(epoch_s, rms_db, peak_db) from a row with mic columns, else None."""
+    try: return (int(r[0]), float(r[7]), float(r[8])) if len(r) > 8 and r[7] is not None and r[8] is not None else None
+    except (TypeError, ValueError): return None
 
 
 def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
@@ -76,18 +92,25 @@ def poll_live():
         log("influx:", e)
     # Phones: desk-sense keeps their latest rows
     try:
-        for dev, e in get(DESK + "/remote").items():
+        for dev, e in get(DESK + "/remote?n=600").items():
+            nz = [x for x in map(noise_of, e.get("last_rows", [])) if x]
+            if nz:
+                nd = noise_live.setdefault(dev, {})
+                for t, a, p in nz: nd[t] = (a, p)
+                noise_meta[dev] = {"model": e.get("model"), "age_s": e.get("age_s")}
+            rows = [r for r in e.get("last_rows", []) if r[1] is not None]   # mic-only devices (Echo Shows) have no shaking
+            if not rows and dev not in live: continue
             d = live.setdefault(dev, {})
-            for r in e.get("last_rows", []): d[int(r[0])] = r[1]
+            for r in rows: d[int(r[0])] = r[1]
             meta[dev] = {"rate": e.get("rate"), "model": e.get("model"), "age_s": e.get("age_s")}
     except Exception as e:
         log("remote:", e)
-    for d in live.values():
+    for d in list(live.values()) + list(noise_live.values()):
         for t in [t for t in d if t < now - LIVE_S]: del d[t]
 
 
 def backfill_phones():
-    """Fill the phones' live window from their log files (desk-sense /remote only returns the last 10 s)."""
+    """Fill the live window from the archived logs too (desk-sense's memory starts empty after a restart)."""
     now = time.time()
     for dev, rows in phone_rows(days=1).items():
         d = live.setdefault(dev, {})
@@ -95,14 +118,8 @@ def backfill_phones():
             if r[0] >= now - LIVE_S: d[int(r[0])] = r[1]
 
 
-def sync_remote(today_only=False):
-    os.makedirs(CACHE, exist_ok=True)
-    only = ["--include", f"*-{time.strftime('%Y%m%d')}.jsonl", "--exclude", "*"] if today_only else []
-    subprocess.run(["rsync", "-a", "--append-verify", "--timeout=60", *only, f"pi@{PI}:desk-sense/remote/", CACHE + "/"],
-                   check=False, capture_output=True)
-
-
-def phone_rows(days=7):
+def archived(days, which):
+    """{dev: rows} from the archived day logs: which 0 = shaking [(t, mg)], 1 = loudness [(t, rms_db, peak_db)]."""
     out = {}
     cut = time.strftime("%Y%m%d", time.localtime(time.time() - days * 86400))
     for fn in sorted(glob.glob(os.path.join(CACHE, "*-*.jsonl"))):
@@ -110,14 +127,21 @@ def phone_rows(days=7):
         if day < cut: continue
         key = (fn, os.path.getsize(fn))
         if key not in day_cache:
-            rows = []
+            rows, nz = [], []
             for line in open(fn):
-                try: r = json.loads(line); rows.append((int(r[0]), float(r[1])))
+                try: r = json.loads(line)
+                except Exception: continue
+                try: rows.append((int(r[0]), float(r[1])))
                 except Exception: pass
+                x = noise_of(r)
+                if x: nz.append(x)
             for k in [k for k in day_cache if k[0] == fn]: del day_cache[k]
-            day_cache[key] = rows
-        out.setdefault(dev, []).extend(day_cache[key])
-    return out
+            day_cache[key] = (rows, nz)
+        out.setdefault(dev, []).extend(day_cache[key][which])
+    return {dev: rows for dev, rows in out.items() if rows}   # mic-only logs have no shaking rows, and vice versa
+
+
+def phone_rows(days=7): return archived(days, 0)
 
 
 def pct(v, p):
@@ -147,8 +171,13 @@ def history():
         h["sensors"]["sense"] = s
     except Exception as e:
         log("influx history:", e)
-    # Phones from their logs
-    for dev, rows in phone_rows(7).items():
+    # Phones and stations from their archived logs (up to 10 min behind), plus the live rows since
+    logs = phone_rows(7)
+    for dev, d in live.items():
+        if dev == "sense": continue
+        rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
+        rows.extend((t, v) for t, v in sorted(d.items()) if t > last)
+    for dev, rows in logs.items():
         day = [v for t, v in rows if t >= now - 86400]
         h["sensors"][dev] = {"day": bucket(rows, 60, now - 86400), "week": bucket(rows, 600, now - 7 * 86400),
                              "stats": {"p50": pct(day, 50), "p99": pct(day, 99), "max": max(day) if day else None, "seconds": len(day)}}
@@ -156,16 +185,50 @@ def history():
     return h
 
 
+def noise_bucket(rows, step, since):
+    """[(t, rms, peak)] -> [[bucket_start, median rms, loudest-second rms, max peak, seconds]]."""
+    b = {}
+    for t, a, p in rows:
+        if t >= since: b.setdefault(t - t % step, []).append((a, p))
+    return [[k, pct([x[0] for x in v], 50), max(x[0] for x in v), max(x[1] for x in v), len(v)] for k, v in sorted(b.items())]
+
+
+def noise_history():
+    now = int(time.time())
+    logs = archived(7, 1)
+    for dev, d in noise_live.items():                 # top up with the live rows the archive doesn't have yet
+        rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
+        rows.extend((t, a, p) for t, (a, p) in sorted(d.items()) if t > last)
+    out = {"generated": now, "sensors": {}}
+    for dev, rows in logs.items():
+        day = [a for t, a, p in rows if t >= now - 86400]
+        hours = {}
+        for t, a, p in rows: hours.setdefault(time.localtime(t).tm_hour, []).append(a)
+        out["sensors"][dev] = {**NOISE_INFO.get(dev, {"name": dev, "place": ""}),
+                               "day": noise_bucket(rows, 60, now - 86400), "week": noise_bucket(rows, 600, now - 7 * 86400),
+                               "hours": [[h, pct(v, 10), pct(v, 50), pct(v, 90), len(v)] for h, v in sorted(hours.items())],
+                               "stats": {"p10": pct(day, 10), "p50": pct(day, 50), "p90": pct(day, 90), "seconds": len(day),
+                                         "since": rows[0][0] if rows else None}}
+    return out
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sync_remote(); backfill_phones()
-    next_page = next_hist = next_fill = 0
+    poll_live(); backfill_phones()
+    next_page = next_hist = next_noise = 0
     while True:
         t0 = time.time()
         poll_live()
         write("live.json", {"generated": int(t0), "window_s": LIVE_S,
                             "sensors": {k: {**sensor_info(k), **meta.get(k, {}),
                                             "rows": sorted([t, v] for t, v in d.items())} for k, d in live.items()}})
+        write("noise.json", {"generated": int(t0), "window_s": LIVE_S,
+                             "sensors": {k: {**NOISE_INFO.get(k, {"name": k, "place": ""}), **noise_meta.get(k, {}),
+                                             "rows": sorted([t, a, p] for t, (a, p) in d.items())} for k, d in noise_live.items()}})
+        if t0 >= next_noise:
+            try: write("noise-history.json", noise_history())
+            except Exception as e: log("noise history:", e)
+            next_noise = t0 + 60
         if t0 >= next_page:
             try:
                 with urllib.request.urlopen(DESK + "/page", timeout=20) as r: data = r.read()
@@ -174,13 +237,9 @@ def main():
             except Exception as e: log("page:", e)
             next_page = t0 + 60
         if t0 >= next_hist:
-            try: sync_remote(); write("history.json", history())
+            try: write("history.json", history())
             except Exception as e: log("history:", e)
             next_hist = t0 + 300
-        elif t0 >= next_fill:           # stations batch more rows than /remote returns: fill from today's logs
-            try: sync_remote(today_only=True); backfill_phones()
-            except Exception as e: log("fill:", e)
-            next_fill = t0 + 30
         time.sleep(max(0.5, 5 - (time.time() - t0)))
 
 

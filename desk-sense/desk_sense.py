@@ -6,8 +6,12 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
     sent to Home Assistant's desk-knock webhook and flashed on the LED grid.
   - Seismograph: the 3 axes band-passed to 1-15 Hz (earthquake shaking; removes gravity and knock clicks).
     Every second: peak and RMS of the shaking vector, and STA/LTA (this second's energy vs the last ~30 s).
-      * per-second stats -> InfluxDB (db "seismo", measurement "seis"), for Grafana
-      * waveforms (raw, averaged down to 119 Hz) -> wave/YYYYMMDD-HH.bin, kept wave_days days
+      * per-second stats -> InfluxDB (db "seismo", measurement "seis"; config "influx", on the 8gigapi). Writes go out
+        every 10 s; a failed batch stays queued (up to influx_buffer_lines, a day of seconds) and is retried.
+      * waveforms (raw, averaged down to 119 Hz) -> wave/YYYYMMDD-HH.bin, kept wave_days days and at most wave_max_mb
+  wave/ and remote/ are RAM folders (tmpfs, see README) to spare the SD card: the 8gigapi's archive-sync copies them
+  to its USB disk every 10 min and clears what's archived and old. A reboot empties them; nothing here waits on that.
+  A full folder never stops detection: the oldest files go first, and a write that still fails is skipped.
       * shaking that stays above the background for >= shake_min_dur s -> desk-shake webhook + orange flash
   - USGS check (thread, every 5 min): quakes in the LA box from the USGS feed. Once the shaking should have
     arrived, it measures our waveform at the predicted P/S arrival times against the minute before, saves the
@@ -22,7 +26,8 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
     Sense HAT alerts alone (agree: {"fallback": ...}). It becomes "confirmed"
     when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
     M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
-HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
+HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40,
+  /remote?n=<rows> (other sensors' latest rows, up to the last 600 s)
 Config: config.json beside this file (webhook URLs, home location, thresholds). Stdlib + numpy + scipy.
 """
 import collections, glob, json, math, os, struct, sys, threading, time, urllib.parse, urllib.request
@@ -34,7 +39,8 @@ import agree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_gap": 0.7,
-       "shake_ratio": 4.0, "shake_min_g": 0.003, "shake_min_dur": 2.0, "wave_days": 10, "quake_max_km": 200,
+       "shake_ratio": 4.0, "shake_min_g": 0.003, "shake_min_dur": 2.0, "wave_days": 10, "wave_max_mb": 150, "remote_max_mb": 40,
+       "influx_buffer_lines": 86400, "quake_max_km": 200,
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
        "webhook_knock": "", "webhook_shake": "", "webhook_quake": "",
@@ -51,6 +57,7 @@ FS = 476.0          # accelerometer output rate
 DEC = 4             # waveform decimation -> 119 Hz
 WAVE = os.path.join(HERE, "wave"); os.makedirs(WAVE, exist_ok=True)
 QUAKES = os.path.join(HERE, "quakes.json")
+FIRST = os.path.join(HERE, "started.json")     # when recording began, for the page (wave/ is trimmed and emptied on reboot)
 LSB = lsm.SCALE     # g per count
 START = time.time()
 
@@ -80,21 +87,71 @@ COL = {1: (0, 40, 90), 2: (0, 114, 178), 3: (86, 180, 233), "bump": (90, 60, 0),
 
 # ---------- InfluxDB (batched, background) ----------
 influx_q = collections.deque(maxlen=20000)
+def influx_create_db():
+    u = urllib.parse.urlparse(CFG["influx"]); db = urllib.parse.parse_qs(u.query).get("db", ["seismo"])[0]
+    q = urllib.parse.urlencode({"q": f'CREATE DATABASE "{db}"'})
+    urllib.request.urlopen(urllib.request.Request(f"{u.scheme}://{u.netloc}/query?{q}", b""), timeout=5).read()
+
+
 def influx_loop():
+    """Every 10 s, send what's queued. A failed write keeps its lines and retries; past influx_buffer_lines the
+    oldest go. InfluxDB overwrites a point with the same time, so a resend after a half-done write is harmless."""
+    pend, failing = [], 0
     while True:
         time.sleep(10)
-        lines = []
-        while influx_q: lines.append(influx_q.popleft())
-        if not lines: continue
-        try: urllib.request.urlopen(urllib.request.Request(CFG["influx"], "\n".join(lines).encode()), timeout=10).read()
-        except Exception as e: log("influx write failed:", e)
+        while influx_q: pend.append(influx_q.popleft())
+        if not pend: continue
+        if len(pend) > CFG["influx_buffer_lines"]:
+            log("influx: dropping", len(pend) - CFG["influx_buffer_lines"], "oldest lines"); pend = pend[-CFG["influx_buffer_lines"]:]
+        sent = 0
+        try:
+            while sent < len(pend):
+                chunk = pend[sent:sent + 5000]
+                urllib.request.urlopen(urllib.request.Request(CFG["influx"], "\n".join(chunk).encode()), timeout=10).read()
+                sent += len(chunk)
+            if failing: log("influx back after", failing, "failed writes")
+            pend, failing = [], 0
+        except Exception as e:
+            pend = pend[sent:]; failing += 1
+            if failing in (1, 10) or failing % 360 == 0: log("influx write failed:", e, "-", len(pend), "lines queued")
+            try: influx_create_db()      # a new server without the database refuses writes (404, or drops the connection)
+            except Exception: pass
 
 
 # ---------- waveform files: per record <d t0><H n><n*3 int16 counts>, 119 Hz ----------
+def trim(folder, pattern, max_mb, keep=None, force=False):
+    """Delete the oldest files (by name) in folder until they add up to max_mb, or (force) the oldest one but keep.
+    Returns how many went."""
+    fs = sorted(glob.glob(os.path.join(folder, pattern)))
+    sizes = {f: os.path.getsize(f) for f in fs if os.path.exists(f)}
+    total, gone = sum(sizes.values()), 0
+    for f in fs:
+        if f == keep or f not in sizes: continue
+        if not force and total <= max_mb * 1e6: break
+        try: os.remove(f); total -= sizes[f]; gone += 1
+        except OSError: pass
+        if force: break
+    return gone
+
+
+def append_file(fn, data, folder, pattern, mode="ab"):
+    """Append; if the folder is full, drop its oldest file and try once more. Never raises (detection goes on)."""
+    for attempt in (0, 1):
+        try:
+            with open(fn, mode) as f: f.write(data)
+            return True
+        except OSError as e:
+            if attempt or not trim(folder, pattern, 0, keep=fn, force=True):
+                log("write failed, skipped:", os.path.basename(fn), e); return False
+            log("folder full: dropped its oldest file for", os.path.basename(fn))
+
+
 def wave_write(t0, arr):
-    fn = os.path.join(WAVE, time.strftime("%Y%m%d-%H", time.localtime(t0)) + ".bin")
-    with open(fn, "ab") as f:
-        f.write(struct.pack("<dH", t0, len(arr)) + arr.astype("<i2").tobytes())
+    try:
+        fn = os.path.join(WAVE, time.strftime("%Y%m%d-%H", time.localtime(t0)) + ".bin")
+        append_file(fn, struct.pack("<dH", t0, len(arr)) + arr.astype("<i2").tobytes(), WAVE, "*.bin")
+    except Exception as e:
+        log("wave write:", e)
 
 
 def wave_read(t1, t2):
@@ -126,13 +183,29 @@ def data_start():
     """Epoch of the oldest waveform we still have (recording start, or the retention edge)."""
     fs = sorted(glob.glob(os.path.join(WAVE, "*.bin")))
     if not fs: return START
-    with open(fs[0], "rb") as f: return struct.unpack("<dH", f.read(10))[0]
+    try:
+        with open(fs[0], "rb") as f: return struct.unpack("<dH", f.read(10))[0]
+    except Exception: return START            # just removed by archive-sync, or empty
+
+
+def recording_since():
+    """When recording first began (started.json, written once): the page's "since", which wave/ can't tell any more."""
+    try: return json.load(open(FIRST))["since"]
+    except Exception: pass
+    t = data_start()
+    try: json.dump({"since": t}, open(FIRST, "w"))
+    except OSError: pass
+    return t
 
 
 def wave_prune():
-    cut = time.strftime("%Y%m%d-%H", time.localtime(time.time() - CFG["wave_days"] * 86400))
-    for fn in glob.glob(os.path.join(WAVE, "*.bin")):
-        if os.path.basename(fn)[:-4] < cut: os.remove(fn)
+    try:
+        cut = time.strftime("%Y%m%d-%H", time.localtime(time.time() - CFG["wave_days"] * 86400))
+        for fn in glob.glob(os.path.join(WAVE, "*.bin")):
+            if os.path.basename(fn)[:-4] < cut: os.remove(fn)
+        trim(WAVE, "*.bin", CFG["wave_max_mb"]); trim(REMOTE_DIR, "*.jsonl", CFG["remote_max_mb"])
+    except Exception as e:
+        log("prune:", e)
 
 
 # ---------- live state for /status ----------
@@ -246,12 +319,13 @@ REMOTE = {}                                     # dev -> {"model", "rate", "got"
 def remote_add(d):
     """Rows from another sensor: [epoch_s, peak_mg, rms_mg, n, screen_on] per second."""
     dev = "".join(c for c in str(d["dev"]) if c.isalnum() or c in "-_")[:40] or "unknown"
-    os.makedirs(REMOTE_DIR, exist_ok=True)
     by_day = {}
     for r in d["rows"]: by_day.setdefault(time.strftime("%Y%m%d", time.localtime(r[0])), []).append(r)
-    for day, rs in by_day.items():
-        with open(os.path.join(REMOTE_DIR, f"{dev}-{day}.jsonl"), "a") as f:
-            f.write("".join(json.dumps(r) + "\n" for r in rs))
+    try: os.makedirs(REMOTE_DIR, exist_ok=True)
+    except OSError: pass
+    for day, rs in by_day.items():         # the log; a full folder must not stop the rows counting for alerts
+        append_file(os.path.join(REMOTE_DIR, f"{dev}-{day}.jsonl"), "".join(json.dumps(r) + "\n" for r in rs),
+                    REMOTE_DIR, "*.jsonl", mode="a")
     with LOCK:
         e = REMOTE.setdefault(dev, {"rows": collections.deque(maxlen=600)})
         e.update(model=d.get("model"), rate=d.get("rate"), got=time.time()); e["rows"].extend(d["rows"])
@@ -510,7 +584,7 @@ def page_data():
     sh = json.load(open(SHAKES)) if os.path.exists(SHAKES) else []
     c = calib()
     with LOCK: a = dict(ALERT)
-    return {"generated": time.time(), "since": data_start(),
+    return {"generated": time.time(), "since": recording_since(),
             "quakes": qs, "shakes": sh[:100], "calib": {k: c[k] for k in ("a", "b", "n")},
             "assumed_km": assumed_km(), "noise_mg": round(float(np.median(STATE["noise"])) * 1000, 2) if STATE["noise"] else None,
             "alert": a}
@@ -551,9 +625,10 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); qs = urllib.parse.parse_qs(u.query)
         if u.path == "/remote":
+            n = max(1, min(600, int(qs.get("n", ["10"])[0])))
             with LOCK:
                 out = {dev: {"model": e["model"], "rate": e["rate"], "age_s": round(time.time() - e["got"]),
-                             "last_rows": list(e["rows"])[-10:]} for dev, e in REMOTE.items()}
+                             "last_rows": list(e["rows"])[-n:]} for dev, e in REMOTE.items()}
             return self.send(out)
         if u.path == "/status":
             mn, nz = list(STATE["minute"]), sorted(STATE["noise"])
@@ -581,8 +656,9 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    try: urllib.request.urlopen(urllib.request.Request("http://localhost:8086/query?q=CREATE+DATABASE+seismo", b""), timeout=5)
-    except Exception as e: log("influx create db:", e)
+    try: influx_create_db()
+    except Exception as e: log("influx create db:", e, "(retried on the first write)")
+    recording_since()
     threading.Thread(target=influx_loop, daemon=True).start()
     threading.Thread(target=quake_loop, daemon=True).start()
     threading.Thread(target=confirm_loop, daemon=True).start()

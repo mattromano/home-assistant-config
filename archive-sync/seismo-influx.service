@@ -1,0 +1,21 @@
+[Unit]
+Description=InfluxDB 1.8 for desk-sense (db seismo), data on the USB disk
+Requires=docker.service
+After=docker.service network-online.target
+# Never start on the SD card's empty mount point: the disk must be mounted and the marker there.
+RequiresMountsFor=/mnt/usb1/seismo-influx
+
+[Service]
+ExecStartPre=/usr/bin/test -f /mnt/usb1/seismo-influx/.on-usb
+ExecStartPre=-/usr/bin/docker rm -f seismo-influx
+ExecStart=/usr/bin/docker run --rm --name seismo-influx -p 8086:8086 \
+  -v /mnt/usb1/seismo-influx:/var/lib/influxdb \
+  -e INFLUXDB_REPORTING_DISABLED=true -e INFLUXDB_MONITOR_STORE_ENABLED=false \
+  -e INFLUXDB_DATA_QUERY_LOG_ENABLED=false -e INFLUXDB_HTTP_LOG_ENABLED=false \
+  influxdb:1.8
+ExecStop=/usr/bin/docker stop -t 30 seismo-influx
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
