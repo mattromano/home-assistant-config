@@ -119,8 +119,15 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content:
 .race-name { font: 600 30px/1.05 var(--cond); }
 .countdown { font: 600 46px/1 var(--cond); font-variant-numeric: tabular-nums; margin: 10px 0 2px; }
 .countdown small { font: 500 20px var(--cond); color: var(--muted); margin: 0 10px 0 3px; }
-.weekend { display: flex; gap: 22px; color: var(--muted); font-size: 14px; margin: 10px 0 4px; flex-wrap: wrap; }
-.weekend b { color: var(--ink); font-weight: 600; display: block; }
+.weekend { width: 100%; border-collapse: collapse; font-size: 14px; margin: 12px 0 4px; font-variant-numeric: tabular-nums; }
+.weekend th, .weekend td { padding: 5px 8px 5px 0; border-top: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.weekend th { font-weight: 600; color: var(--ink); padding-left: 10px; border-left: 3px solid transparent; }
+.weekend td { color: var(--muted); }
+.weekend td.t { color: var(--ink); text-align: right; }
+.weekend td.note { text-align: right; padding-right: 0; }
+.weekend tr.done th, .weekend tr.done td { color: var(--faint); }
+.weekend tr.next th { border-left-color: var(--blue); }
+.weekend tr.next td.note { color: var(--blue); font-weight: 600; }
 .podium { color: var(--muted); font-size: 14px; margin-top: 12px; }
 .podium b { color: var(--ink); font-weight: 600; }
 .err { color: var(--muted); font-size: 14px; }
@@ -677,8 +684,18 @@ function renderF1() {
   const startIso = val(id);
   if (!startIso) { box.innerHTML = `<p class="err">${hass() ? "No race scheduled." : "Open from Home Assistant to see F1."}</p>`; return; }
   const start = Date.parse(startIso), u = until(start), a = (k) => attr(id, k);
-  const d0 = (x) => x ? fmt({ weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.parse(x + "T12:00Z")) : null;
-  const sessions = [["Practice", a("first_practice_date")], [a("sprint_date") ? "Sprint" : "Qualifying", a("sprint_date") || a("qualifying_date")], ["Race", a("race_date")]].filter(([, x]) => x);
+  // Every session this weekend, in start order: [name, start ms, length in minutes].
+  const sessions = [["Practice 1", "first_practice", 60], ["Practice 2", "second_practice", 60], ["Practice 3", "third_practice", 60],
+    ["Sprint qualifying", "sprint_qualifying", 45], ["Sprint", "sprint", 60], ["Qualifying", "qualifying", 60], ["Race", "race", 120]]
+    .map(([n, k, len]) => [n, Date.parse(a(k + "_start_utc") || ""), len]).filter(([, t]) => !isNaN(t)).sort((x, y) => x[1] - y[1]);
+  const now = Date.now(), nextIdx = sessions.findIndex(([, t, len]) => t + len * 60000 > now);
+  const sday = fmt({ weekday: "short", month: "short", day: "numeric" });
+  const inWords = (t) => { const x = until(t); return x.d ? `in ${x.d} d ${x.h} h` : x.h ? `in ${x.h} h ${x.m} min` : `in ${x.m} min`; };
+  const sessionRow = ([n, t, len], i) => {
+    const live = t <= now && now < t + len * 60000, done = t + len * 60000 <= now;
+    const note = live ? "Live now" : done ? "Done" : i === nextIdx ? inWords(t) : "";
+    return `<tr class="${done ? "done" : ""}${i === nextIdx ? " next" : ""}"><th>${n}</th><td>${esc(sday.format(t))}</td><td class="t">${esc(tLower(t))}</td><td class="note">${note}</td></tr>`;
+  };
   const stand = (attr("sensor.f1_driver_standings", "driver_standings") || []).slice(0, 5)
     .map((x) => [`${x.Driver.givenName.split(" ")[0][0]}. ${x.Driver.familyName}`, +x.points]);
   const res = (attr("sensor.f1_last_race_results", "results") || []).slice(0, 3);
@@ -687,7 +704,7 @@ function renderF1() {
     <div class="l" style="color:var(--muted)">${esc(a("circuit_name") || "")}${a("circuit_locality") ? ", " + esc(a("circuit_locality")) : ""}${a("round") ? `. Round ${esc(a("round"))}` : ""}</div>
     <div class="countdown" aria-label="Time until lights out">${u.d}<small>days</small>${u.h}<small>hours</small>${u.m}<small>min</small></div>
     <div class="l" style="color:var(--muted)">Lights out ${esc(F.wdtime.format(start).replace(" AM", " am").replace(" PM", " pm"))} here${raceWeek ? ". It's race week." : ""}</div>
-    <div class="weekend">${sessions.map(([n, x]) => `<div><b>${n}</b>${esc(d0(x))}</div>`).join("")}</div>
+    ${sessions.length ? `<table class="weekend" aria-label="This weekend's sessions, Pacific time"><tbody>${sessions.map(sessionRow).join("")}</tbody></table>` : ""}
     <div class="chart-title">Drivers' championship</div><div class="chart" id="standings"></div>
     ${res.length ? `<div class="podium">Last time out, ${esc(attr("sensor.f1_last_race_results", "race_name") || "")}: ${res.map((r, i) => `<b>${i + 1}. ${esc(r.driver.familyName)}</b>`).join(", ")}</div>` : ""}`;
   drawBars($("#standings"), stand, "var(--blue)", (v) => v + " pts");

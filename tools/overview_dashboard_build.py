@@ -175,7 +175,7 @@ f1 = {"type": "grid", "cards": [
 
 # The main view is the home-views page (home-views/index.html, served from www/home/) in one full-height frame.
 # Bump PAGE_VERSION after editing it: HA's /local caches files for 31 days.
-PAGE_VERSION = 4
+PAGE_VERSION = 5
 page = {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel",
         "cards": [{"type": "iframe", "url": f"/local/home/index.html?v={PAGE_VERSION}"}]}
 
