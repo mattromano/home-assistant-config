@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 OUT=/mnt/usb1/homeassistant/config/www/quakes
-mkdir -p "$OUT" && cp index.html page.html "$OUT/"   # index.html is a loader that fetches page.html uncached
+mkdir -p "$OUT" && cp index.html page.html noise.html noise-page.html "$OUT/"   # index.html / noise.html are loaders that fetch page.html / noise-page.html uncached
 # The old once-a-minute timer is replaced by the collector.
 if systemctl list-unit-files quake-views.timer >/dev/null 2>&1; then sudo systemctl disable --now quake-views.timer 2>/dev/null || true; sudo rm -f /etc/systemd/system/quake-views.timer; fi
 sudo cp quake-views.service /etc/systemd/system/

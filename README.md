@@ -308,6 +308,14 @@ the page:
 Install or update: `scp -r quake-views matt@192.168.4.98:~/`, then `ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'`.
 Bump the `?v=` in the dashboard after editing `index.html`.
 
+**Noise tab** (`/desk-quakes/noise`, `www/quakes/noise.html` loading `noise-page.html`): room loudness from every mic,
+per second. The S7 edge phone (Quake Node) and the Echo Show 8 (Kitchen Home) sit together in the kitchen, by the
+sliding door and front door (planes taking off, open doors); the Echo Show 5 is in the office on the other side of the
+apartment. Loudness is uncalibrated dBFS, so the page defaults to "above usual" (each device against its own 24 h
+median). It shows live tiles and the last 10 minutes, 24 h / 7 day history, a by-hour-of-day profile, and how well each
+pair of mics agrees (correlation of per-minute medians). The collector writes `noise.json` (5 s) and
+`noise-history.json` (60 s) from the same desk-sense rows (columns 7 and 8).
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (f1 live-data card, apexcharts-card) (reinstall those from their sources).
