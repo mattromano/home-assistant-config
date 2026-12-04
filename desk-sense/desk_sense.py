@@ -13,11 +13,13 @@ One loop reads the accelerometer at 476 Hz (lsm.py) and feeds:
     arrived, it measures our waveform at the predicted P/S arrival times against the minute before, saves the
     verdict to quakes.json and sends it to the desk-quake webhook.
   - Alerts (for the Echo Shows' full-screen card, /alert): strong local shaking raises "detected" with an estimated
-    MMI and magnitude only when two independent sensors agree (agree.py): the Sense HAT at >= alert_local_g and the
-    Quake Node phone (alert_remote_dev) at >= alert_remote_mg, each for alert_local_secs seconds in a row, overlapping
-    in time, with peaks within alert_agree_ratio of each other. Shaking on one sensor alone is still logged as a
-    shake but never alerts. The phone posts every 10 s, so confirmation waits up to alert_confirm_wait s. If the phone
-    has sent nothing for alert_remote_offline_s, the Sense HAT alerts alone (agree: {"fallback": ...}). It becomes "confirmed"
+    MMI and magnitude only when the Sense HAT (>= alert_local_g for alert_local_secs seconds in a row) and at least one
+    other live sensor agree (agree.py). Each other sensor (alert_sensors: the Quake Node phone, and public stations
+    relayed by station_relay.py) has its own threshold "mg", amplitude "ratio" and clock "skew": it must stay at or
+    above "mg" for the same number of seconds, overlapping in time, with a peak within "ratio" of the Sense HAT's.
+    Shaking on one sensor alone is still logged as a shake but never alerts. Sensors post every ~10 s, so it waits up
+    to alert_confirm_wait s. A sensor is live if its newest row is under alert_remote_offline_s old; if none is, the
+    Sense HAT alerts alone (agree: {"fallback": ...}). It becomes "confirmed"
     when USGS reports a matching quake, or "unconfirmed" after 10 min. A USGS quake the desk felt (or
     M >= alert_felt_mag within alert_felt_km) raises a "confirmed" alert by itself.
 HTTP on :8768: /status, /quakes, /quakes/latest, /alert, /page (quake page data), /wave?t=<epoch>&before=10&after=40
@@ -39,9 +41,10 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "alert_local_g": 0.003, "alert_local_secs": 3,
        # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
-       "alert_remote_dev": "office-phone", "alert_remote_mg": 5.0, "alert_agree_ratio": 3.0, "alert_agree_skew": 2,
-       # alert_remote_offline_s: no phone rows for this long -> the Sense HAT alerts alone
-       "alert_confirm_wait": 30, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
+       # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors.
+       "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 3.0, "skew": 2}],
+       # alert_remote_offline_s: a sensor whose newest row is older than this doesn't vote; none live -> HAT alone
+       "alert_confirm_wait": 45, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -328,41 +331,49 @@ def candidate(start):
     """The Sense HAT crossed its alert threshold: wait for the phone to agree before alerting."""
     with LOCK:
         if not any(c["start"] == start for c in PENDING): PENDING.append({"start": start, "since": time.time()})
-    log("local shaking, waiting for", CFG["alert_remote_dev"], "to agree")
+    log("local shaking, waiting for", ", ".join(x["dev"] for x in CFG["alert_sensors"]), "to agree")
+
+
+def sensor_rows():
+    """{dev: (rows [(epoch_s, peak_mg)], newest row's epoch or 0)} for each alert sensor."""
+    out = {}
+    with LOCK:
+        for x in CFG["alert_sensors"]:
+            e = REMOTE.get(x["dev"])
+            rows = [(int(r[0]), float(r[1])) for r in e["rows"]] if e else []
+            out[x["dev"]] = (rows, max((r[0] for r in rows), default=0))
+    return out
 
 
 def confirm_loop():
-    """Once a second: does the second sensor agree with any pending local shaking?"""
+    """Once a second: does any other live sensor agree with pending local shaking?"""
     while True:
         time.sleep(1)
-        with LOCK:
-            pend = list(PENDING)
-            e = REMOTE.get(CFG["alert_remote_dev"])
-            b = [(int(r[0]), float(r[1])) for r in e["rows"]] if e else []
-            got = e["got"] if e else 0
+        with LOCK: pend = list(PENDING)
         if not pend: continue
-        a = list(STATE["secs"])
+        a = list(STATE["secs"]); now = time.time(); rows = sensor_rows()
+        live = [x for x in CFG["alert_sensors"] if now - rows[x["dev"]][1] <= CFG["alert_remote_offline_s"]]
         for c in pend:
-            s0 = c["start"] - 10
-            res = agree.check([r for r in a if r[0] >= s0], [r for r in b if r[0] >= s0],
-                              CFG["alert_local_g"] * 1000, CFG["alert_remote_mg"], CFG["alert_local_secs"],
-                              CFG["alert_agree_ratio"], CFG["alert_agree_skew"])
+            s0 = c["start"] - 10; mine = [r for r in a if r[0] >= s0]; res = None
+            for x in live:
+                res = agree.check(mine, [r for r in rows[x["dev"]][0] if r[0] >= s0], CFG["alert_local_g"] * 1000,
+                                  x["mg"], CFG["alert_local_secs"], x.get("ratio", 3.0), x.get("skew", 2))
+                if res: res = dict(res, dev=x["dev"]); break
             done = False
-            offline = time.time() - got > CFG["alert_remote_offline_s"]
             if res:
                 local_alert(c["start"], res["a_peak_mg"] / 1000, res["end"] - res["start"] + 1, res)
                 done = True
-            elif offline:
-                # No second sensor to ask: fall back to the Sense HAT alone (its own 3 s rule already held).
+            elif not live:
+                # No other sensor to ask: fall back to the Sense HAT alone (its own 3 s rule already held).
                 pk = max((p for t, p in a if t >= c["start"]), default=0.0)
                 end = max((t for t, p in a if t >= c["start"] and p >= CFG["alert_local_g"] * 1000), default=c["start"])
-                log("local shaking:", CFG["alert_remote_dev"], "offline, alerting on the Sense HAT alone")
+                log("local shaking: no other sensor live, alerting on the Sense HAT alone")
                 local_alert(c["start"], pk / 1000, end - c["start"] + 1,
-                            {"fallback": "single sensor", "dev": CFG["alert_remote_dev"],
-                             "dev_age_s": round(time.time() - got) if got else None})
+                            {"fallback": "single sensor",
+                             "ages_s": {d: (round(now - t) if t else None) for d, (_, t) in rows.items()}})
                 done = True
-            elif time.time() - c["since"] > CFG["alert_confirm_wait"]:
-                log("local shaking not alerted:", CFG["alert_remote_dev"], "did not agree", {"start": c["start"]})
+            elif now - c["since"] > CFG["alert_confirm_wait"]:
+                log("local shaking not alerted: no live sensor agreed", {"start": c["start"], "live": [x["dev"] for x in live]})
                 done = True
             if done:
                 with LOCK: PENDING[:] = [x for x in PENDING if x["start"] != c["start"]]
@@ -373,7 +384,7 @@ def local_alert(start, peak_g, dur, agreed=None):
     set_alert({"id": f"local-{start}", "kind": "local", "status": "detected", "time": start,
                "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r},
                "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur},
-               "agree": dict(agreed, dev=CFG["alert_remote_dev"]) if agreed else None})
+               "agree": agreed})
 
 
 def shake_done(ev, alerted):
@@ -550,8 +561,8 @@ class H(BaseHTTPRequestHandler):
                        "noise_mg": round(nz[len(nz) // 2] * 1000, 2) if nz else None,
                        "last_knock": STATE["last_knock"], "last_shake": STATE["last_shake"],
                        "uptime_s": int(time.time() - START),
-                       "alert_pending": len(PENDING), "second_sensor_age_s": (round(time.time() - REMOTE[CFG["alert_remote_dev"]]["got"])
-                                                                               if CFG["alert_remote_dev"] in REMOTE else None), "samples": STATE["samples"], "overruns": STATE["overruns"]})
+                       "alert_pending": len(PENDING),
+                       "sensor_age_s": {d: (round(time.time() - t) if t else None) for d, (_, t) in sensor_rows().items()}, "samples": STATE["samples"], "overruns": STATE["overruns"]})
         elif u.path in ("/quakes", "/quakes/latest"):
             qs_ = json.load(open(QUAKES)) if os.path.exists(QUAKES) else []
             qs_ = [{k: v for k, v in q.items() if k != "trace"} for q in qs_ if q.get("verdict") not in ("before start",)]
