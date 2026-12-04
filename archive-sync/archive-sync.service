@@ -1,0 +1,10 @@
+[Unit]
+Description=Archive desk-sense's RAM folders (Office Pi wave/ and remote/) to the USB disk
+RequiresMountsFor=/mnt/usb1
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=matt
+ExecStart=/usr/bin/python3 /home/matt/archive-sync/archive_sync.py
+TimeoutStartSec=600
