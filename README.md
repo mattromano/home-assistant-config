@@ -214,6 +214,33 @@ speed tests. Hover any bar or cell for exact numbers.
 - Install or update: `scp -r network-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/network-views/install.sh'`.
   After editing `index.html`, bump `HISTORY_VERSION` in `tools/network_dashboard_build.py` and re-save the dashboard.
 
+## Desk knocks and desk seismograph (`desk-sense/`, Office Pi)
+A service on the **Office Pi** (4gigpi, `192.168.4.34`, user `pi`, Raspbian 11 32-bit) that reads the Sense HAT's
+LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switched off) and does two things:
+- **Knocks.** A knock is a sharp jolt (>= 0.02 g) that's over within 0.25 s; a bump makes the desk ring for 0.3 s or
+  more. Knocks under 0.7 s apart are grouped. Calibrated on 2026-12-04: knocks peaked 0.03-0.11 g and lasted
+  0.05-0.25 s; bumps peaked 0.15-0.5 g and lasted 0.28-1.1 s. The LED grid flashes what it saw (single: a dim blue row,
+  double: blue, triple: sky blue, bump: dim orange). `packages/desk_sense.yaml`: **double knock toggles
+  `light.office_office`, triple knock steps through Concentrate, Bright, Dimmed** (`input_select.office_knock_scene`).
+- **Seismograph.** The three axes are band-passed to 1-15 Hz (quake shaking; drops gravity and knock clicks). Each
+  second it writes peak, RMS and STA/LTA (this second vs the last ~30 quiet seconds) to InfluxDB (`seismo`, `seis`)
+  and appends the waveform, averaged to 119 Hz, to `~/desk-sense/wave/YYYYMMDD-HH.bin` (about 52 MB a day, kept 10
+  days). Background is about 2-3 mg (1 mg = 0.001 g) with the desk in use. Shaking 4x above background that lasts
+  2 s or more goes to the desk-shake webhook (logbook; a notification at 10 mg or more).
+- **USGS check.** Every 5 minutes it pulls quakes in a fixed LA box from the USGS feed (no home location is sent),
+  keeps those within 200 km, and once the shaking should have arrived it compares the recording at the predicted
+  P/S times (6.0 and 3.5 km/s) with the minute before: **felt** (3x background), **faint** (2x) or **not felt**.
+  Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
+  Expect roughly M3+ at ~10-15 km to register (a few mg), M2 to sit in the noise. A desk amplifies footsteps and typing,
+  so a floor spot would hear smaller quakes; the knocks need the desk.
+- HA: `sensor.desk_shaking` (peak mg over the last minute, attrs: background, last knock/shake) and
+  `sensor.desk_last_quake` (verdict, attrs: mag, place, distance, peak, SNR), REST from `:8768/status` and
+  `/quakes/latest`. Also `/quakes` (all checked) and `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz).
+- Webhook ids are random and live in `secrets.yaml` (`desk_*_webhook`) and the Pi's `~/desk-sense/config.json`
+  (not committed; `config.example.json` shows the shape).
+- Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
+  It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
+
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party
 `custom_components/` (eero, f1_sensor, xiaomi_home) and `www/` cards (f1 live-data card, apexcharts-card) (reinstall those from their sources).
