@@ -65,7 +65,7 @@ now = 1_800_000_000
 # today's real C-17: TEDDY34 practice approach on 25L
 c17 = on_final("25L", 2000, 1200, hex="ae1173", flight="TEDDY34 ", t="C17", dbFlags=1, desc="Boeing C-17A Globemaster III", r="02-1102")
 out = sp.step([c17], "radius", now)
-check("C-17 approach alert", [(o["kind"], o["runway"]) for o in out], [("landing", "25L")])
+check("C-17 approach alert", [(o["kind"], o["runway"]) for o in out], [("landing", "25s (south)")])
 check("C-17 deduped", sp.step([c17], "radius", now + 8), [])
 # hidden Air Force One: Mode S only, rough receiver location near LA
 hidden = {"hex": "adfdf8", "type": "mode_s", "r": "82-8000", "t": "B742", "dbFlags": 1, "desc": "Boeing VC-25A",
@@ -83,7 +83,7 @@ af1 = {"hex": "adfdf8", "flight": "AF1", "r": "82-8000", "t": "B742", "dbFlags":
 check("AF1 inbound", [o["kind"] for o in sp2.step([af1], "radius", now)], ["inbound"])
 check("AF1 approach", [o["kind"] for o in sp2.step([dict(af1, lat=33.98, lon=-118.18, alt_baro=4000)], "radius", now + 200)], ["approach"])
 fin = on_final("24R", 2500, 800, **{k: af1[k] for k in ("hex", "flight", "r", "t", "dbFlags", "desc")})
-check("AF1 landing 24R", [(o["kind"], o["runway"]) for o in sp2.step([fin], "radius", now + 400)], [("landing", "24R")])
+check("AF1 landing 24R", [(o["kind"], o["runway"]) for o in sp2.step([fin], "radius", now + 400)], [("landing", "24s (north)")])
 gnd = dict(fin, alt_baro="ground", lat=33.951, lon=-118.42, gs=60, baro_rate=0)
 check("AF1 landed", [o["kind"] for o in sp2.step([gnd], "radius", now + 430)], ["landed"])
 # rollout on 25 after a landing alert must not read as a takeoff
@@ -117,7 +117,7 @@ check("airborne", L.predeparture(at("25R", 1000, -106, alt_baro=500), cfg), None
 check("too far down the field", L.predeparture(at("25R", 3500, -106), cfg), None)
 s5 = L.Spotter(cfg); s5.sent = {}
 o = s5.step([at("25R", 1000, -106)], "radius", now)
-check("predepart alert", [(x["kind"], x["runway"]) for x in o], [("predepart", "25R")])
+check("predepart alert", [(x["kind"], x["runway"]) for x in o], [("predepart", "25s (south)")])
 check("predepart deduped", s5.step([at("25R", 300, -60)], "radius", now + 60), [])
 check("United 737 queue quiet", L.Spotter(cfg).step([at("25R", 1000, -106, hex="a1b2c3", flight="UAL1", t="B39M", dbFlags=0, desc="")], "radius", now), [])
 print("FAILURES:", fails)

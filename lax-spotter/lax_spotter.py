@@ -127,6 +127,11 @@ def bearing(a, b):
     x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(lo2 - lo1)
     return math.degrees(math.atan2(y, x)) % 360
 
+def complex_of(rwy):
+    """'25L' -> '25s (south)': which side of the airport, which is what matters from the deck."""
+    num = rwy.rstrip("LR")
+    return f"{num}s ({'north' if num in ('24', '6') else 'south'})"
+
 def likely_runway(a):
     """Best guess at the landing runway from where an inbound plane sits relative to each extended centreline.
     ADS-B doesn't carry the ATC assignment. Returns (text, confident) or None."""
@@ -142,9 +147,8 @@ def likely_runway(a):
         beyond = -s_ if west else s_ - rw.len          # metres before the landing threshold
         if beyond < 0 or beyond > 45000: continue
         if best is None or abs(d) < best[1]: best = (rw.e_name if west else rw.w_name, abs(d), beyond)
-    flow = "24R or 25L (usual west-flow arrival runways)" if west else "6L/6R or 7L/7R (east flow)"
-    if best and best[1] < 150 + 0.015 * best[2]: return f"lined up with {best[0]}", True
-    return f"likely {flow}", False
+    if best and best[1] < 150 + 0.015 * best[2]: return f"lining up for the {complex_of(best[0])}", True
+    return ("24s or 25s, too early to tell" if west else "6s or 7s (east flow), too early to tell"), False
 
 def eta_minutes(a, kind, dist, rw):
     """Rough minutes until touchdown (inbound/approach/landing/low) or takeoff roll (predepart), else None."""
@@ -332,7 +336,7 @@ class Spotter:
                           "eta_min": None if eta_m is None else round(eta_m, 1),
                           "eta_at": None if eta_m is None else datetime.fromtimestamp(now + eta_m * 60, TZ).isoformat(timespec="seconds"),
                           "eta_kind": "takeoff" if pdp else "touchdown" if eta_m is not None else None,
-                          "runway": (pdp[0] if pdp else (lr[0] if lr else None)), "runway_sure": bool(pdp or (lr and lr[1])),
+                          "runway": (complex_of(pdp[0]) if pdp else (lr[0] if lr else None)), "runway_sure": bool(pdp or (lr and lr[1])),
                           "squawk": a.get("squawk"), "globe": f"https://globe.adsb.fi/?icao={hid}"}
 
     def write_state(self, status):
@@ -370,18 +374,18 @@ class Spotter:
         else: head = label
         runway = None
         if rw and kind == "predepart":
-            runway = rw[0]
+            runway = complex_of(rw[0])
             togo = "holding short" if rw[2] else (f"{rw[1] / 1000:.1f} km to the end" if rw[1] >= 1000 else f"{rw[1]} m to the end")
         elif rw:
-            runway = rw[0] if rw[1] < 3000 else f"{rw[0]} (likely)"
+            runway = complex_of(rw[0]) if rw[1] < 6000 else f"{complex_of(rw[0])}, likely"
         what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
                 "low": "low and descending near LA, likely about to land (position hidden)",
                 "nearby": (f"parked/taxiing {dist:.0f} nm from LAX" if a.get("lat") is not None and dist is not None
                            else "detected near LA (position hidden)"),
                 "approach": f"descending toward LAX, {dist:.0f} nm out" if dist is not None else "on approach",
-                "predepart": f"taxiing to take off from {runway}, {togo}" if kind == "predepart" and not rw[2]
-                             else f"holding short of {runway}, takeoff any minute",
-                "landing": f"on final for {runway}", "takeoff": f"taking off from {runway}",
+                "predepart": f"taxiing to take off from the {runway}, {togo}" if kind == "predepart" and not rw[2]
+                             else f"holding short on the {runway}, takeoff any minute",
+                "landing": f"on final for the {runway}", "takeoff": f"taking off from the {runway}",
                 "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
         eta_m = eta_minutes(a, kind, dist, rw)
         eta = eta_text(eta_m, now)
@@ -393,17 +397,17 @@ class Spotter:
         if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
         if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
         if a.get("type") in ("mode_s", "mlat", "tisb_icao", "tisb_trackfile") or not a.get("lat"): bits.append(f"via {a.get('type') or 'Mode S'}")
-        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing", "predepart": f"about to depart {runway}"}.get(kind, kind)
+        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing", "predepart": f"about to depart the {runway}"}.get(kind, kind)
                                      if kind in ("landing", "takeoff", "predepart") else "")
         if level == "vip": title = "🇺🇸 " + head + " — " + {"inbound": "inbound", "nearby": "nearby", "approach": "on approach",
-                                                            "landing": f"landing {runway}", "takeoff": f"departing {runway}",
+                                                            "landing": f"landing on the {runway}", "takeoff": f"departing the {runway}",
                                                             "landed": "landed", "low": "low, landing soon?",
-                                                            "predepart": f"about to depart {runway}"}[kind]
+                                                            "predepart": f"about to depart the {runway}"}[kind]
         msg = " · ".join(bits[:1]) + "\n" + ", ".join(bits[1:])
         globe = f"https://globe.adsb.fi/?icao={hx}"
         fa = f"https://www.flightaware.com/live/modes/{hx}/redirect"
         rec = {"at": datetime.fromtimestamp(now, TZ).isoformat(timespec="seconds"), "ts": now, "hex": hx, "callsign": cs, "reg": reg,
-               "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway,
+               "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway, "runway_exact": rw[0] if rw else None,
                "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
                "source": a.get("type"), "eta_min": None if eta_m is None else round(eta_m, 1), "title": title, "message": msg, "globe": globe, "flightaware": fa}
         self.mark(key, now)

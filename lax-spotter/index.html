@@ -104,7 +104,7 @@ function etaLine(v) {
 function card(v) {
   const name = v.callsign || v.reg || v.hex.toUpperCase();
   const label = v.level === "military" ? `Military ${v.type || ""}` : v.label;
-  const rw = v.runway ? (v.runway_sure ? v.runway.replace(/^lined up with /, "") : v.runway) : "—";
+  const rw = v.runway ? (v.runway_sure ? v.runway.replace(/^lining up for the /, "") : v.runway) : "—";
   const chips = [LEVEL[v.level] || v.level, v.precise ? null : "position hidden / rough", v.source, v.squawk && /^7[567]00$/.test(v.squawk) ? "squawk " + v.squawk : null]
     .filter(Boolean).map((c, i) => `<span class="chip${i === 0 && (v.level === "vip" || v.level === "squawk") ? " hot" : ""}">${esc(c)}</span>`).join("");
   return `<article class="card live ${esc(v.level)}">
@@ -115,7 +115,7 @@ function card(v) {
       <div class="fact"><div class="k">From LAX</div><div class="v">${v.dist_nm} nm</div></div>
       <div class="fact"><div class="k">Altitude</div><div class="v">${v.alt === 0 ? "ground" : v.alt == null ? "—" : v.alt.toLocaleString() + " ft"}</div></div>
       <div class="fact"><div class="k">Speed</div><div class="v">${v.gs ? Math.round(v.gs) + " kt" : "—"}</div></div>
-      <div class="fact"><div class="k">Runway</div><div class="v" title="${esc(v.runway || "")}">${esc(rw)}</div></div>
+      <div class="fact"><div class="k">Runways</div><div class="v" title="${esc(v.runway || "")}">${esc(rw)}</div></div>
       <div class="fact"><div class="k">Seen</div><div class="v">${v.seen_s < 15 ? "now" : v.seen_s + " s ago"}</div></div>
     </div>
     <div class="chips">${chips} <a href="${esc(v.globe)}" target="_blank" rel="noopener">globe.adsb.fi ↗</a></div>
