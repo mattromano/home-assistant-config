@@ -27,6 +27,21 @@ The VC-25A usually broadcasts ADS-B with its real hex, but it can also appear on
 
 For records with no position, it uses `lastPosition` or the rough receiver position.
 
+## Takeoff push timed to the fly-by (added 2026-12-04)
+
+The takeoff push is held so it arrives as the plane passes the apartment, its noise peak, instead of at the start of
+the roll. The spotter first sees a takeoff on the ground roll (about 75 kt). The kitchen mics (Quake Node phone and the
+Echo Show 8, quake-views' Noise tab) put the noise peak about 26 s after the lax-runways tracker logs a takeoff, and
+the spotter saw KAL214 28 s before the tracker, so the push is held `takeoff_sync.delay_s` (45 s to start with) from
+first sight, or `airborne_head_start_s` (20 s) less if the plane is first seen already climbing. The *about to depart*
+heads-up and landing alerts are never held. A held push keeps its dedupe from the moment it's scheduled, records
+`held_s` in sightings.jsonl, and is lost if the service restarts in those seconds.
+
+**Calibration:** every takeoff the radius poll sees, special or not, on all four runways, is logged once to
+`/mnt/usb1/lax-spotter/takeoff-detect.jsonl` (time, runway, altitude, speed). Averaging the kitchen mics' loudness
+around those times gives the real delay per runway; set it in `config.json` → `takeoff_sync.delay_s`, e.g.
+`{"25R": 44, "25L": 46, "24L": 60, "default": 45}`. Config edits are picked up within a minute, no restart needed.
+
 ## The push
 
 The push goes to `notify.mobile_app_matts_iphone` as *time-sensitive* for VIP, emergency and runway alerts. Tapping it opens globe.adsb.fi, and there is a FlightAware button. A `tag` per aircraft makes the approach and landing pushes replace each other.

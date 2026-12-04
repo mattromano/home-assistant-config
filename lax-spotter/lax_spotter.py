@@ -6,7 +6,7 @@ Feeds: adsb.fi open data (radius around LAX every 8 s, a hex watchlist every 20 
 adsb.lol only as a capped fallback for the radius poll. Alerts go out through Home Assistant's REST API:
 notify.<service>, event lax_spotter_sighting, and the sensor.lax_spotter_latest state. Stdlib only.
 """
-import json, math, os, sys, time, urllib.error, urllib.request
+import json, math, os, sys, threading, time, urllib.error, urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -237,6 +237,10 @@ class Spotter:
         os.makedirs(STATE_DIR, exist_ok=True)
         self.dedup_path = os.path.join(STATE_DIR, "dedup.json")
         self.log_path = os.path.join(STATE_DIR, "sightings.jsonl")
+        self.detect_path = os.path.join(STATE_DIR, "takeoff-detect.jsonl")   # every takeoff we see, for timing calibration
+        self.lock = threading.RLock()   # delayed takeoff pushes run on timer threads
+        self.pending = []               # [(fire_at, key)] takeoff pushes waiting for the plane to reach the house
+        self.cal_gs, self.cal_seen = {}, {}
         try:
             with open(self.dedup_path) as f: self.sent = json.load(f)
         except Exception: self.sent = {}
@@ -249,11 +253,12 @@ class Spotter:
         return last is None or now - last > cooldown_s
 
     def mark(self, key, now):
-        self.sent[key] = now
-        if len(self.sent) > 400: self.sent = {k: v for k, v in self.sent.items() if now - v < 86400}
-        tmp = self.dedup_path + ".tmp"
-        with open(tmp, "w") as f: json.dump(self.sent, f)
-        os.replace(tmp, self.dedup_path)
+        with self.lock:
+            self.sent[key] = now
+            if len(self.sent) > 400: self.sent = {k: v for k, v in self.sent.items() if now - v < 86400}
+            tmp = self.dedup_path + ".tmp"
+            with open(tmp, "w") as f: json.dump(self.sent, f)
+            os.replace(tmp, self.dedup_path)
 
     def step(self, ac, source, now=None):
         now = now or time.time()
@@ -263,6 +268,7 @@ class Spotter:
         for a in ac:
             hx = (a.get("hex") or "").lower()
             if not hx: continue
+            if source == "radius" and not hx.startswith("~"): self.note_takeoff(a, hx, now)
             sp = special(a, cfg)
             if not sp: continue
             level, label = sp
@@ -310,7 +316,12 @@ class Spotter:
                     if now - self.recent.get(hid, {}).get("landing", 0) < 600: continue   # landing rollout, not a takeoff
                     if alt == 0 and (not prev or now - prev[1] > 30 or gs < prev[0] + 3): continue   # ground roll must be speeding up
                 if self.due(hid + ":" + kind, cool, now):
-                    out.append(self.alert(a, level, label, kind, dist, (rwy, beyond), now, hid + ":" + kind))
+                    delay = self.sync_delay(rwy, alt) if kind == "takeoff" else 0
+                    if delay > 0:   # hold the push until the plane is about to pass the house (see takeoff_sync)
+                        self.mark(hid + ":" + kind, now)
+                        self.schedule(delay, (a, level, label, kind, dist, (rwy, beyond), hid + ":" + kind))
+                    else:
+                        out.append(self.alert(a, level, label, kind, dist, (rwy, beyond), now, hid + ":" + kind))
                     self.recent.setdefault(hid, {})[kind] = now
             # VIP touchdown confirmation
             if level == "vip" and alt == 0 and dist is not None and dist < 2.5 \
@@ -362,59 +373,98 @@ class Spotter:
         with open(tmp, "w", encoding="utf-8") as f: json.dump(st, f, separators=(",", ":"))
         os.replace(tmp, os.path.join(WWW_DIR, "state.json"))
 
-    def alert(self, a, level, label, kind, dist, rw, now, key):
-        hx = (a.get("hex") or "").lower().lstrip("~")
-        cs = (a.get("flight") or "").strip()
-        reg = a.get("r") or ""
-        typ = a.get("desc") or a.get("t") or "unknown type"
+    def note_takeoff(self, a, hx, now):
+        """Log the first moment we see each takeoff (any aircraft) to takeoff-detect.jsonl. Matched against the kitchen
+        mics' noise peak (quake-views noise data) this calibrates takeoff_sync.delay_s per runway."""
+        gs = a.get("gs") or 0
+        prev, self.cal_gs[hx] = self.cal_gs.get(hx), (gs, now)
+        if len(self.cal_gs) > 600: self.cal_gs = {h: v for h, v in self.cal_gs.items() if now - v[1] < 120}
+        c = classify(a)
+        if not c or c[1] != "takeoff" or now - self.cal_seen.get(hx, 0) < 600: return
         alt = alt_of(a)
-        name = cs or reg or hx.upper()
-        if label == "military": head = f"Military {a.get('t') or ''}".strip()
-        elif level == "squawk": head = f"Squawk {label}"
-        else: head = label
-        runway = None
-        if rw and kind == "predepart":
-            runway = complex_of(rw[0])
-            togo = "holding short" if rw[2] else (f"{rw[1] / 1000:.1f} km to the end" if rw[1] >= 1000 else f"{rw[1]} m to the end")
-        elif rw:
-            runway = complex_of(rw[0]) if rw[1] < 6000 else f"{complex_of(rw[0])}, likely"
-        what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
-                "low": "low and descending near LA, likely about to land (position hidden)",
-                "nearby": (f"parked/taxiing {dist:.0f} nm from LAX" if a.get("lat") is not None and dist is not None
-                           else "detected near LA (position hidden)"),
-                "approach": f"descending toward LAX, {dist:.0f} nm out" if dist is not None else "on approach",
-                "predepart": f"taxiing to take off from the {runway}, {togo}" if kind == "predepart" and not rw[2]
-                             else f"holding short on the {runway}, takeoff any minute",
-                "landing": f"on final for the {runway}", "takeoff": f"taking off from the {runway}",
-                "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
-        eta_m = eta_minutes(a, kind, dist, rw)
-        eta = eta_text(eta_m, now)
-        if eta: what += (f" · takeoff in {eta}" if kind == "predepart" else f" · touchdown in {eta}")
-        if kind in ("inbound", "approach"):
-            lr = likely_runway(a)
-            if lr: what += f" · {lr[0]}"
-        bits = [f"{name} · {typ}" + (f" ({reg})" if reg and reg != name else ""), what]
-        if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
-        if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
-        if a.get("type") in ("mode_s", "mlat", "tisb_icao", "tisb_trackfile") or not a.get("lat"): bits.append(f"via {a.get('type') or 'Mode S'}")
-        title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing", "predepart": f"about to depart the {runway}"}.get(kind, kind)
-                                     if kind in ("landing", "takeoff", "predepart") else "")
-        if level == "vip": title = "🇺🇸 " + head + " — " + {"inbound": "inbound", "nearby": "nearby", "approach": "on approach",
-                                                            "landing": f"landing on the {runway}", "takeoff": f"departing the {runway}",
-                                                            "landed": "landed", "low": "low, landing soon?",
-                                                            "predepart": f"about to depart the {runway}"}[kind]
-        msg = " · ".join(bits[:1]) + "\n" + ", ".join(bits[1:])
-        globe = f"https://globe.adsb.fi/?icao={hx}"
-        fa = f"https://www.flightaware.com/live/modes/{hx}/redirect"
-        rec = {"at": datetime.fromtimestamp(now, TZ).isoformat(timespec="seconds"), "ts": now, "hex": hx, "callsign": cs, "reg": reg,
-               "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway, "runway_exact": rw[0] if rw else None,
-               "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
-               "source": a.get("type"), "eta_min": None if eta_m is None else round(eta_m, 1), "title": title, "message": msg, "globe": globe, "flightaware": fa}
-        self.mark(key, now)
-        with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
-        log("ALERT", title, "|", msg.replace("\n", " | "))
-        send(self.cfg, rec)
-        return rec
+        if alt == 0 and (not prev or now - prev[1] > 30 or gs < prev[0] + 3): return   # rollouts slow down
+        self.cal_seen[hx] = now
+        if len(self.cal_seen) > 600: self.cal_seen = {h: t for h, t in self.cal_seen.items() if now - t < 600}
+        rec = {"ts": round(now, 1), "hex": hx, "cs": (a.get("flight") or "").strip(), "type": a.get("t"), "runway": c[0],
+               "beyond_m": round(c[2]), "alt": alt, "gs": gs, "rate": a.get("baro_rate", a.get("geom_rate")),
+               "seen_pos": a.get("seen_pos")}
+        try:
+            with open(self.detect_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
+        except OSError: pass
+
+    def sync_delay(self, rwy, alt):
+        """Seconds to hold a takeoff push so it lands as the plane is loudest at home (config takeoff_sync)."""
+        s = self.cfg.get("takeoff_sync") or {}
+        if not s.get("enabled"): return 0
+        d = s.get("delay_s", {}); d = d.get(rwy, d.get("default", 0))
+        if alt: d -= s.get("airborne_head_start_s", 0)   # first seen already climbing: it's further along
+        return max(0, d)
+
+    def schedule(self, delay, args):
+        fire_at = time.time() + delay
+        self.pending.append((fire_at, args[-1]))
+        def fire():
+            try:
+                with self.lock: self.alert(*args[:6], time.time(), args[6], held_s=delay)
+            except Exception as e: log("delayed alert failed:", type(e).__name__, e)
+            finally: self.pending[:] = [p for p in self.pending if p[1] != args[-1] or p[0] != fire_at]
+        t = threading.Timer(delay, fire); t.daemon = True; t.start()
+        log("takeoff push held", round(delay), "s:", args[-1])
+
+    def alert(self, a, level, label, kind, dist, rw, now, key, held_s=0):
+        with self.lock:
+            hx = (a.get("hex") or "").lower().lstrip("~")
+            cs = (a.get("flight") or "").strip()
+            reg = a.get("r") or ""
+            typ = a.get("desc") or a.get("t") or "unknown type"
+            alt = alt_of(a)
+            name = cs or reg or hx.upper()
+            if label == "military": head = f"Military {a.get('t') or ''}".strip()
+            elif level == "squawk": head = f"Squawk {label}"
+            else: head = label
+            runway = None
+            if rw and kind == "predepart":
+                runway = complex_of(rw[0])
+                togo = "holding short" if rw[2] else (f"{rw[1] / 1000:.1f} km to the end" if rw[1] >= 1000 else f"{rw[1]} m to the end")
+            elif rw:
+                runway = complex_of(rw[0]) if rw[1] < 6000 else f"{complex_of(rw[0])}, likely"
+            what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
+                    "low": "low and descending near LA, likely about to land (position hidden)",
+                    "nearby": (f"parked/taxiing {dist:.0f} nm from LAX" if a.get("lat") is not None and dist is not None
+                               else "detected near LA (position hidden)"),
+                    "approach": f"descending toward LAX, {dist:.0f} nm out" if dist is not None else "on approach",
+                    "predepart": f"taxiing to take off from the {runway}, {togo}" if kind == "predepart" and not rw[2]
+                                 else f"holding short on the {runway}, takeoff any minute",
+                    "landing": f"on final for the {runway}", "takeoff": f"taking off from the {runway}",
+                    "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
+            eta_m = eta_minutes(a, kind, dist, rw)
+            eta = eta_text(eta_m, now)
+            if eta: what += (f" · takeoff in {eta}" if kind == "predepart" else f" · touchdown in {eta}")
+            if kind in ("inbound", "approach"):
+                lr = likely_runway(a)
+                if lr: what += f" · {lr[0]}"
+            bits = [f"{name} · {typ}" + (f" ({reg})" if reg and reg != name else ""), what]
+            if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
+            if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
+            if a.get("type") in ("mode_s", "mlat", "tisb_icao", "tisb_trackfile") or not a.get("lat"): bits.append(f"via {a.get('type') or 'Mode S'}")
+            title = "✈️ " + head + (" — " + {"landing": "landing", "takeoff": "departing", "predepart": f"about to depart the {runway}"}.get(kind, kind)
+                                         if kind in ("landing", "takeoff", "predepart") else "")
+            if level == "vip": title = "🇺🇸 " + head + " — " + {"inbound": "inbound", "nearby": "nearby", "approach": "on approach",
+                                                                "landing": f"landing on the {runway}", "takeoff": f"departing the {runway}",
+                                                                "landed": "landed", "low": "low, landing soon?",
+                                                                "predepart": f"about to depart the {runway}"}[kind]
+            msg = " · ".join(bits[:1]) + "\n" + ", ".join(bits[1:])
+            globe = f"https://globe.adsb.fi/?icao={hx}"
+            fa = f"https://www.flightaware.com/live/modes/{hx}/redirect"
+            rec = {"at": datetime.fromtimestamp(now, TZ).isoformat(timespec="seconds"), "ts": now, "hex": hx, "callsign": cs, "reg": reg,
+                   "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway, "runway_exact": rw[0] if rw else None,
+                   "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
+                   "source": a.get("type"), "eta_min": None if eta_m is None else round(eta_m, 1), "held_s": round(held_s) or None, "title": title, "message": msg, "globe": globe, "flightaware": fa}
+            self.mark(key, now)
+            with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
+            log("ALERT", title, "|", msg.replace("\n", " | "))
+            send(self.cfg, rec)
+            return rec
 
 def vip_cool(cfg): return cfg.get("vip_inbound_cooldown_h", 4) * 3600
 
