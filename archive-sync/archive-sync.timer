@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 10 min: archive desk-sense's RAM folders
+
+[Timer]
+OnCalendar=*:0/10
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

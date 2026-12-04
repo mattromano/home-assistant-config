@@ -7,23 +7,23 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   history.json every 5 min per-minute max/median for 24 h, per-10-min for 7 days, background percentiles
 
 Sensors:
-  sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in its InfluxDB (192.168.4.34:8086, db seismo)
-  <dev>   phones running Quake Node, and public seismic stations relayed by station-relay: desk-sense GET /remote
-          (latest rows) and its remote/<dev>-YYYYMMDD.jsonl logs (copied here with rsync, append-only).
-          Rows: [epoch_s, peak_mg, rms_mg, n, screen_on]. Stations post in batches every ~10 s, more than /remote's last
-          10 rows, so today's logs are re-synced every 30 s to fill the live window.
+  sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
+  <dev>   phones running Quake Node, and public seismic stations relayed by station-relay: desk-sense GET /remote?n=600
+          (its last 10 min, in memory) for live, and its remote/<dev>-YYYYMMDD.jsonl logs from the archive on this Pi's
+          USB disk (archive-sync, every 10 min) for history, topped up with the live rows.
+          Rows: [epoch_s, peak_mg, rms_mg, n, screen_on].
 Each sensor gets a "group": "local" (the Pi and phones) or "station" (model starts with a network.station code, as
 station-relay sends it). sensors.json beside this file (not committed) may set "name", "place" and "group" per sensor:
   {"<dev>": {"name": "...", "place": "...", "group": "station"}}
 """
-import glob, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import glob, json, os, re, sys, time, urllib.parse, urllib.request
 from collections import deque
 
 PI = "192.168.4.34"
 DESK = f"http://{PI}:8768"
-INFLUX = f"http://{PI}:8086/query"
+INFLUX = "http://localhost:8086/query"          # seismo-influx on this Pi
 OUT = "/mnt/usb1/homeassistant/config/www/quakes"
-CACHE = os.path.expanduser("~/quake-views/remote-cache")
+CACHE = "/mnt/usb1/seismo-archive/remote"      # archive-sync's copy of desk-sense's remote/
 NAMES = {"sense": "Sense HAT Pi", "office-phone": "Office phone"}
 LIVE_S = 600
 STATION_MODEL = re.compile(r"^[A-Z0-9]{1,2}\.[A-Z0-9]+ ")      # "NN.STA instrument", from station-relay
@@ -76,7 +76,7 @@ def poll_live():
         log("influx:", e)
     # Phones: desk-sense keeps their latest rows
     try:
-        for dev, e in get(DESK + "/remote").items():
+        for dev, e in get(DESK + "/remote?n=600").items():
             d = live.setdefault(dev, {})
             for r in e.get("last_rows", []): d[int(r[0])] = r[1]
             meta[dev] = {"rate": e.get("rate"), "model": e.get("model"), "age_s": e.get("age_s")}
@@ -87,19 +87,12 @@ def poll_live():
 
 
 def backfill_phones():
-    """Fill the phones' live window from their log files (desk-sense /remote only returns the last 10 s)."""
+    """Fill the live window from the archived logs too (desk-sense's memory starts empty after a restart)."""
     now = time.time()
     for dev, rows in phone_rows(days=1).items():
         d = live.setdefault(dev, {})
         for r in rows:
             if r[0] >= now - LIVE_S: d[int(r[0])] = r[1]
-
-
-def sync_remote(today_only=False):
-    os.makedirs(CACHE, exist_ok=True)
-    only = ["--include", f"*-{time.strftime('%Y%m%d')}.jsonl", "--exclude", "*"] if today_only else []
-    subprocess.run(["rsync", "-a", "--append-verify", "--timeout=60", *only, f"pi@{PI}:desk-sense/remote/", CACHE + "/"],
-                   check=False, capture_output=True)
 
 
 def phone_rows(days=7):
@@ -147,8 +140,13 @@ def history():
         h["sensors"]["sense"] = s
     except Exception as e:
         log("influx history:", e)
-    # Phones from their logs
-    for dev, rows in phone_rows(7).items():
+    # Phones and stations from their archived logs (up to 10 min behind), plus the live rows since
+    logs = phone_rows(7)
+    for dev, d in live.items():
+        if dev == "sense": continue
+        rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
+        rows.extend((t, v) for t, v in sorted(d.items()) if t > last)
+    for dev, rows in logs.items():
         day = [v for t, v in rows if t >= now - 86400]
         h["sensors"][dev] = {"day": bucket(rows, 60, now - 86400), "week": bucket(rows, 600, now - 7 * 86400),
                              "stats": {"p50": pct(day, 50), "p99": pct(day, 99), "max": max(day) if day else None, "seconds": len(day)}}
@@ -158,8 +156,8 @@ def history():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    sync_remote(); backfill_phones()
-    next_page = next_hist = next_fill = 0
+    poll_live(); backfill_phones()
+    next_page = next_hist = 0
     while True:
         t0 = time.time()
         poll_live()
@@ -174,13 +172,9 @@ def main():
             except Exception as e: log("page:", e)
             next_page = t0 + 60
         if t0 >= next_hist:
-            try: sync_remote(); write("history.json", history())
+            try: write("history.json", history())
             except Exception as e: log("history:", e)
             next_hist = t0 + 300
-        elif t0 >= next_fill:           # stations batch more rows than /remote returns: fill from today's logs
-            try: sync_remote(today_only=True); backfill_phones()
-            except Exception as e: log("fill:", e)
-            next_fill = t0 + 30
         time.sleep(max(0.5, 5 - (time.time() - t0)))
 
 

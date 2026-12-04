@@ -223,9 +223,9 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   double: blue, triple: sky blue, bump: dim orange). `packages/desk_sense.yaml`: **double knock toggles
   `light.office_office`, triple knock steps through Concentrate, Bright, Dimmed** (`input_select.office_knock_scene`).
 - **Seismograph.** The three axes are band-passed to 1-15 Hz (quake shaking; drops gravity and knock clicks). Each
-  second it writes peak, RMS and STA/LTA (this second vs the last ~30 quiet seconds) to InfluxDB (`seismo`, `seis`)
-  and appends the waveform, averaged to 119 Hz, to `~/desk-sense/wave/YYYYMMDD-HH.bin` (about 52 MB a day, kept 10
-  days). Background was about 2-3 mg (1 mg = 0.001 g) with the desk in use. On 2026-12-04 the Pi moved to the office
+  second it writes peak, RMS and STA/LTA (this second vs the last ~30 quiet seconds) to InfluxDB (`seismo`, `seis`,
+  on the 8gigapi) and appends the waveform, averaged to 119 Hz, to `~/desk-sense/wave/YYYYMMDD-HH.bin` (about 58 MB a
+  day). Background was about 2-3 mg (1 mg = 0.001 g) with the desk in use. On 2026-12-04 the Pi moved to the office
   floor, under the bed, and the S7 phone took its old spot; a 10-minute quiet baseline there gave the Pi a median of
   1.3 mg per second (p99 2.0, max 2.2) and the phone 1.8 mg (p99 3.1, max 4.0). Shaking 4x above background that lasts
   2 s or more goes to the desk-shake webhook (logbook; a notification at 10 mg or more).
@@ -263,9 +263,21 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   the predicted arrival), or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
   raises a "confirmed" alert by itself. The USGS real-time feed (last hour, worldwide summary) is checked every 30 s.
   Test: `curl -X POST http://192.168.4.34:8768/alert/test`, then `.../alert/clear`.
+- **Storage, off the SD card** (since 2026-12-04). `~/desk-sense/wave` and `~/desk-sense/remote` are RAM folders
+  (tmpfs, 192 MB and 64 MB, two lines in the Pi's `/etc/fstab`, owned by `pi`). `archive-sync/` on the 8gigapi copies
+  their new bytes to `/mnt/usb1/seismo-archive/` every 10 min and then removes from the Pi what is archived and old
+  (waveforms after 48 h, sensor logs after yesterday). A power cut loses at most ~10 min; a reboot starts the folders
+  empty, which desk-sense copes with (quakes it has no recording for are marked "before start"; the page's "since" is
+  kept in `started.json`). If the 8gigapi is away, desk-sense trims its own folders (`wave_max_mb`, `remote_max_mb`,
+  oldest first), and a write to a full folder is skipped, never stopping detection. The per-second stats go to InfluxDB
+  1.8 on the 8gigapi (`seismo-influx.service`, Docker, data on the USB disk; config.json `"influx"`); a failed write
+  stays queued (a day of seconds) and is retried, so a restart of the 8gigapi loses nothing. The Pi's own InfluxDB is
+  stopped and disabled. Detection, knocks and alerts run on the Office Pi alone; nothing on that path waits on the
+  network.
 - HA: `sensor.desk_shaking` (peak mg over the last minute, attrs: background, last knock/shake) and
   `sensor.desk_last_quake` (verdict, attrs: mag, place, distance, peak, SNR), REST from `:8768/status` and
-  `/quakes/latest`. Also `/quakes` (all checked) and `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz).
+  `/quakes/latest`. Also `/quakes` (all checked), `/wave?t=<epoch>&before=10&after=40` (3-axis g at 119 Hz, the last
+  48 h) and `/remote?n=<rows>` (each other sensor's latest rows, up to the last 600 s).
 - Webhook ids are random and live in `secrets.yaml` (`desk_*_webhook`) and the Pi's `~/desk-sense/config.json`
   (not committed; `config.example.json` shows the shape).
 - Tests: `python3 desk-sense/test_agree.py` (synthetic cases; pass an Influx `seis` export and a phone `.jsonl` to
@@ -288,8 +300,10 @@ height:
 `collector.py` (the `quake-views` service on the 8gigapi) only reads from the sensors and writes three files beside
 the page:
 - `data.json` every 60 s, from desk-sense `/page`.
-- `live.json` every 5 s, from the Sense HAT Pi's InfluxDB (`seis` per-second peaks) and desk-sense `/remote` (phones).
-- `history.json` every 5 min, from InfluxDB and the phones' `remote/*.jsonl` logs (copied with rsync).
+- `live.json` every 5 s, from InfluxDB on the 8gigapi (`seis` per-second peaks) and desk-sense `/remote?n=600`
+  (phones and stations, the last 10 min).
+- `history.json` every 5 min, from InfluxDB and the archived `remote/*.jsonl` logs in `/mnt/usb1/seismo-archive`
+  (archive-sync), topped up with the live rows.
 
 Install or update: `scp -r quake-views matt@192.168.4.98:~/`, then `ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'`.
 Bump the `?v=` in the dashboard after editing `index.html`.
