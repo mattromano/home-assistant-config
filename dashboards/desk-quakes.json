@@ -1,0 +1,17 @@
+{
+  "title": "Quakes",
+  "views": [
+    {
+      "title": "Desk seismograph",
+      "path": "seismograph",
+      "type": "panel",
+      "icon": "mdi:waveform",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/quakes/index.html?v=1"
+        }
+      ]
+    }
+  ]
+}

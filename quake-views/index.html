@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk seismograph</title>
+<style>
+/* Desk seismograph: what the Office Pi's Sense HAT felt, checked against every USGS quake nearby.
+   Data: data.json beside this page (copied from desk-sense :8768/page by quake-views.timer).
+   Colours: Okabe-Ito (colour-blind safe): blue = felt, sky = faint, grey = not felt, orange = local shaking. */
+:root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;
+  --felt:#0072B2;--faint:#56B4E9;--not:#b8b8b8;--shake:#E69F00;--grid:#ececec}
+@media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--not:#5d6166;--grid:#262a2e}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px max(16px,4vw) 40px}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:0 0 6px;letter-spacing:-.01em;font-weight:600}
+.lede{color:var(--ink2);margin:0 0 18px;max-width:75ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
+.kpi b{display:block;font-size:24px;font-weight:600;line-height:1.2;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--mut)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+h2{font-size:17px;margin:0 0 2px;font-weight:600}
+.sub{font-size:13px;color:var(--mut);margin:0 0 10px}
+.fig{position:relative;height:320px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px system-ui,sans-serif;fill:var(--mut)}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--ink2);margin-top:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.alert{border-left:4px solid var(--shake)}
+.alert.confirmed{border-left-color:var(--felt)}
+.ev{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:6px 18px;padding:12px 0;border-top:1px solid var(--rule)}
+@media(max-width:640px){.ev{grid-template-columns:1fr}}
+.ev h3{margin:0;font-size:16px;font-weight:600}
+.ev .meta{font-size:13px;color:var(--mut)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;color:#fff;margin-right:6px}
+.nums{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.trace{position:relative;height:96px}
+.trace svg{position:absolute;inset:0;width:100%;height:100%}
+.empty{color:var(--mut);padding:14px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-top:1px solid var(--rule);white-space:nowrap}
+th{color:var(--mut);font-weight:500}
+.scroll{overflow-x:auto}
+.note{font-size:12.5px;color:var(--mut);margin-top:14px;max-width:90ch}
+a{color:var(--felt)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Desk seismograph</h1>
+  <p class="lede" id="lede">Loading…</p>
+  <div class="kpis" id="kpis"></div>
+  <div id="alertbox"></div>
+  <div class="grid2">
+    <div class="card"><h2>What the desk can hear</h2><p class="sub">Every USGS quake checked, by size and distance. Filled dots registered on the desk.</p>
+      <div class="fig" id="mapfig"><svg id="map"></svg></div>
+      <div class="lg"><span><i class="dot" style="background:var(--felt)"></i>Felt (3× background)</span><span><i class="dot" style="background:var(--faint)"></i>Faint (2×)</span><span><i class="dot" style="background:var(--not)"></i>Not felt</span></div></div>
+    <div class="card"><h2>Our estimate vs USGS</h2><p class="sub">Magnitude estimated from the desk's peak shaking and the USGS distance.</p>
+      <div class="fig" id="calfig"><svg id="cal"></svg></div>
+      <div class="lg" id="calnote"></div></div>
+  </div>
+  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the desk (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background.</p>
+    <div id="events"></div></div>
+  <div class="card" style="margin-top:16px"><h2>Desk shaking events</h2><p class="sub">Shaking the Pi caught on its own (2 s or more above the background). Most are the desk; quakes get matched to USGS.</p>
+    <div class="scroll"><table><thead><tr><th>Time</th><th>Length</th><th>Peak</th><th>Est. MMI</th><th>Matched quake</th></tr></thead><tbody id="shakes"></tbody></table></div></div>
+  <p class="note" id="foot"></p>
+</div>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const COL = {felt: 'var(--felt)', faint: 'var(--faint)', 'not felt': 'var(--not)'};
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const roman = m => m == null ? '–' : ROMAN[Math.max(1, Math.min(10, Math.round(m)))];
+const fmtT = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+let D = null;
+
+function render() {
+  const qs = D.quakes.filter(q => ['felt', 'faint', 'not felt'].includes(q.verdict));
+  const felt = qs.filter(q => q.verdict === 'felt'), faint = qs.filter(q => q.verdict === 'faint');
+  const heard = felt.concat(faint);
+  const minM = heard.length ? Math.min(...heard.map(q => q.mag)) : null;
+  const near = qs.filter(q => q.dist_km <= 30);
+  $('#title').textContent = heard.length
+    ? `The desk has felt ${heard.length} of ${qs.length} quakes checked`
+    : qs.length ? `No quake has registered yet (${qs.length} checked)` : 'Listening for the next quake';
+  $('#lede').textContent = `Since ${fmtT(D.since)}, every USGS quake within 200 km has been checked against the Office Pi's recording at the moment its shaking should have arrived.` +
+    (minM != null ? ` Smallest registered: M${minM.toFixed(1)}.` : ' Aftershocks near Manhattan Beach (about 10 km away) are the best test.');
+  const kp = [[qs.length, 'quakes checked'], [felt.length, 'felt'], [faint.length, 'faint'],
+    [near.length ? `${near.filter(q => q.verdict !== 'not felt').length}/${near.length}` : '–', 'within 30 km heard'],
+    [D.noise_mg != null ? D.noise_mg + ' mg' : '–', 'background now'], [D.calib.n, 'quakes calibrating the estimate']];
+  $('#kpis').innerHTML = kp.map(k => `<div class="kpi"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></div>`).join('');
+  // latest alert
+  const a = D.alert || {};
+  if (a.id) {
+    const u = a.usgs || {};
+    const head = a.status === 'confirmed' ? `Earthquake confirmed${u.mag != null ? ': M' + u.mag.toFixed(1) : ''}` :
+      a.status === 'unconfirmed' ? 'Shaking detected, no quake reported' : 'Shaking detected, checking USGS';
+    $('#alertbox').innerHTML = `<div class="card alert ${esc(a.status)}" style="margin-bottom:16px"><h2>Latest alert: ${esc(head)}</h2>
+      <p class="sub" style="margin:0">${fmtT(a.time)}${u.place ? ' · ' + esc(u.place) + ' (' + u.dist_km + ' km away)' : ''} ·
+      estimated MMI ${roman(a.est && a.est.mmi)}${a.est && a.est.mag != null ? ', M' + a.est.mag : ''} · peak ${a.measured && a.measured.peak_mg != null ? a.measured.peak_mg + ' mg' : '–'}</p></div>`;
+  } else $('#alertbox').innerHTML = '';
+  drawMap(qs); drawCal(heard);
+  $('#events').innerHTML = qs.length ? qs.slice(0, 60).map((q, i) => `<div class="ev">
+    <div><h3><span class="pill" style="background:${COL[q.verdict]};${q.verdict === 'not felt' ? 'color:var(--ink)' : ''}">${esc(q.verdict)}</span>M${q.mag.toFixed(1)}</h3>
+      <div class="meta">${esc(q.place)}<br>${fmtT(q.time)} · ${q.dist_km} km away, ${q.depth_km} km deep</div>
+      <div class="nums">Peak ${q.peak_mg} mg vs background ${q.noise_mg} mg (${q.snr}×)<br>
+      Our estimate: MMI ${roman(q.our_mmi)}${q.verdict !== 'not felt' && q.our_mag != null ? ', M' + q.our_mag : ''}${q.cdi ? ` · USGS felt reports: ${roman(q.cdi)} (${q.felt || 0})` : ''}
+      ${q.url ? `· <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS</a>` : ''}</div></div>
+    <div class="trace" data-i="${i}"><svg></svg></div></div>`).join('') : '<div class="empty">No quakes checked yet. The next one within 200 km will show up here a minute or two after USGS posts it.</div>';
+  document.querySelectorAll('.trace').forEach(el => drawTrace(el, qs[+el.dataset.i]));
+  $('#shakes').innerHTML = D.shakes.length ? D.shakes.slice(0, 40).map(s => {
+    const m = qs.find(q => { const d = Math.hypot(q.dist_km, q.depth_km); return Math.abs(q.time + d / 3.5 - s.time) < 90; });
+    const mmi = 1.78 + 1.55 * Math.log10(Math.max(s.peak_g, 1e-6) * 980.665);
+    return `<tr><td>${fmtT(s.time)}</td><td>${s.dur_s} s</td><td>${s.peak_mg} mg</td><td>${roman(mmi)}</td><td>${m ? 'M' + m.mag.toFixed(1) + ' ' + esc(m.place) : '–'}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="empty">None yet.</td></tr>';
+  $('#foot').textContent = `Sense HAT accelerometer on the desk in the office, 476 samples/s, band-passed to 1–15 Hz. 1 mg = 0.001 g. ` +
+    `MMI from peak shaking (Worden et al. 2012); the desk amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
+    `Updated ${fmtT(D.generated)}.`;
+}
+
+function axes(W, H, L, B, T, R) { return {x0: L, x1: W - R, y0: H - B, y1: T}; }
+
+function drawMap(qs) {
+  const svg = $('#map'), box = $('#mapfig'), W = box.clientWidth, H = box.clientHeight;
+  const A = axes(W, H, 40, 30, 10, 10);
+  const lx = d => A.x0 + (Math.log10(Math.max(d, 3)) - Math.log10(3)) / (Math.log10(200) - Math.log10(3)) * (A.x1 - A.x0);
+  const y = m => A.y0 - (m - 1) / 4 * (A.y0 - A.y1);
+  let s = '';
+  for (let m = 1; m <= 5; m++) s += `<line x1="${A.x0}" x2="${A.x1}" y1="${y(m)}" y2="${y(m)}" stroke="var(--grid)"/><text x="${A.x0 - 8}" y="${y(m) + 4}" text-anchor="end">M${m}</text>`;
+  for (const d of [3, 10, 30, 100, 200]) s += `<line x1="${lx(d)}" x2="${lx(d)}" y1="${A.y1}" y2="${A.y0}" stroke="var(--grid)"/><text x="${lx(d)}" y="${H - 10}" text-anchor="middle">${d} km</text>`;
+  const order = {'not felt': 0, faint: 1, felt: 2};
+  for (const q of qs.slice().sort((a, b) => order[a.verdict] - order[b.verdict])) {
+    const r = 3 + Math.max(0, q.mag - 1) * 1.6;
+    s += `<circle cx="${lx(q.dist_km)}" cy="${y(Math.min(5, Math.max(1, q.mag)))}" r="${r}" fill="${q.verdict === 'not felt' ? 'none' : COL[q.verdict]}" stroke="${COL[q.verdict]}" stroke-width="1.5" opacity=".9"><title>M${q.mag} ${esc(q.place)}, ${q.dist_km} km: ${q.verdict} (${q.snr}×)</title></circle>`;
+  }
+  if (!qs.length) s += `<text x="${(A.x0 + A.x1) / 2}" y="${(A.y0 + A.y1) / 2}" text-anchor="middle">No quakes checked yet</text>`;
+  svg.innerHTML = s;
+}
+
+function drawCal(heard) {
+  const svg = $('#cal'), box = $('#calfig'), W = box.clientWidth, H = box.clientHeight;
+  const A = axes(W, H, 40, 30, 10, 10);
+  const x = m => A.x0 + (m - 1) / 4 * (A.x1 - A.x0), y = m => A.y0 - (m - 1) / 4 * (A.y0 - A.y1);
+  let s = '';
+  for (let m = 1; m <= 5; m++) s += `<line x1="${A.x0}" x2="${A.x1}" y1="${y(m)}" y2="${y(m)}" stroke="var(--grid)"/><text x="${A.x0 - 8}" y="${y(m) + 4}" text-anchor="end">M${m}</text><text x="${x(m)}" y="${H - 10}" text-anchor="middle">M${m}</text>`;
+  s += `<line x1="${x(1)}" y1="${y(1)}" x2="${x(5)}" y2="${y(5)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
+  for (const q of heard) if (q.our_mag != null)
+    s += `<circle cx="${x(Math.min(5, Math.max(1, q.mag)))}" cy="${y(Math.min(5, Math.max(1, q.our_mag)))}" r="5" fill="${COL[q.verdict]}"><title>USGS M${q.mag}, ours M${q.our_mag}</title></circle>`;
+  s += `<text x="${x(5) - 4}" y="${y(5) + 16}" text-anchor="end">same</text><text x="${A.x1}" y="${A.y1 + 12}" text-anchor="end">↑ ours · USGS →</text>`;
+  svg.innerHTML = s;
+  const err = heard.filter(q => q.our_mag != null).map(q => Math.abs(q.our_mag - q.mag));
+  $('#calnote').textContent = err.length ? `Typical miss: ±${(err.sort((a, b) => a - b)[Math.floor(err.length / 2)]).toFixed(1)} magnitude units over ${err.length} quakes.` : 'Fills in as the desk registers quakes.';
+}
+
+function drawTrace(el, q) {
+  const svg = el.querySelector('svg'), W = el.clientWidth, H = el.clientHeight, tr = q.trace;
+  if (!tr) { svg.innerHTML = `<text x="8" y="${H / 2}">no recording</text>`; return; }
+  const L = 4, R = 4, T = 14, B = 16, n = tr.mg.length, t1 = tr.t0, t2 = tr.t0 + n * tr.dt;
+  const top = Math.max(q.peak_mg || 0, q.noise_mg * 2, ...tr.mg) * 1.1;
+  const X = t => L + (t - t1) / (t2 - t1) * (W - L - R), Y = v => H - B - v / top * (H - T - B);
+  let p = `M${X(t1)},${Y(0)}`;
+  tr.mg.forEach((v, i) => { p += `L${X(t1 + i * tr.dt).toFixed(1)},${Y(v).toFixed(1)}`; });
+  p += `L${X(t2)},${Y(0)}Z`;
+  const c = COL[q.verdict] || 'var(--not)';
+  let s = `<path d="${p}" fill="${c}" fill-opacity=".35" stroke="${c}" stroke-width="1"/>`;
+  s += `<line x1="${L}" x2="${W - R}" y1="${Y(q.noise_mg)}" y2="${Y(q.noise_mg)}" stroke="var(--mut)" stroke-dasharray="3 3"/>`;
+  for (const [lab, t] of [['P', q.p_s], ['S', q.s_s]]) if (t != null)
+    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 2}" y2="${H - B}" stroke="var(--ink2)" stroke-width="1"/><text x="${X(t) + 3}" y="${T + 6}" style="fill:var(--ink2)">${lab}</text>`;
+  for (let t = Math.ceil(t1 / 10) * 10; t <= t2; t += 10) s += `<text x="${X(t)}" y="${H - 3}" text-anchor="middle">${t === 0 ? 'origin' : (t > 0 ? '+' : '') + t + ' s'}</text>`;
+  s += `<text x="${W - R}" y="${T - 2}" text-anchor="end">${top.toFixed(1)} mg</text>`;
+  svg.innerHTML = s;
+}
+
+function load() {
+  fetch('data.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()).then(d => { D = d; render(); })
+    .catch(() => { $('#lede').textContent = 'Could not load data.json yet.'; });
+}
+load(); setInterval(load, 60000);
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => D && render(), 150); });
+}
+</script>
+</body>
+</html>
