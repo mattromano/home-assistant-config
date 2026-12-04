@@ -266,11 +266,24 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
 
 ## Quake page (`quake-views/`)
 The **Quakes** sidebar dashboard (`/desk-quakes`, `dashboards/desk-quakes.json`) shows `www/quakes/index.html` full
-height: how many USGS quakes the desk has felt, a size-vs-distance chart of every quake checked (where the detection
-limit is), our magnitude estimate against USGS, each quake's shaking strip with the predicted P and S arrivals and the
-background, and the Pi's own shaking events. `quake-views.timer` on the 8gigapi copies `desk-sense`'s `/page` into
-`www/quakes/data.json` every minute. Install or update: `scp -r quake-views matt@192.168.4.98:~/` then
-`ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'` (bump the `?v=` in the dashboard after editing `index.html`).
+height:
+- **Right now:** each sensor's live reading, last-minute peak and typical level, and a chart of the last 10 minutes
+  (peak shaking per second, log scale) with the 3 mg local-alert line. Refreshes every 5 s. A quake shows on every
+  sensor at once; a person nearby shows on one.
+- **Movement history:** per-sensor charts for 24 hours (per minute) or 7 days (per 10 minutes): the loudest second
+  (shaded) and the typical second (line), with USGS quakes marked.
+- How many USGS quakes the Pi has felt, a size-vs-distance chart of every quake checked (where the detection limit
+  is), our magnitude estimate against USGS, each quake's shaking strip with the predicted P and S arrivals, and the
+  Sense HAT Pi's own shaking events.
+
+`collector.py` (the `quake-views` service on the 8gigapi) only reads from the sensors and writes three files beside
+the page:
+- `data.json` every 60 s, from desk-sense `/page`.
+- `live.json` every 5 s, from the Sense HAT Pi's InfluxDB (`seis` per-second peaks) and desk-sense `/remote` (phones).
+- `history.json` every 5 min, from InfluxDB and the phones' `remote/*.jsonl` logs (copied with rsync).
+
+Install or update: `scp -r quake-views matt@192.168.4.98:~/`, then `ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'`.
+Bump the `?v=` in the dashboard after editing `index.html`.
 
 ## Not committed
 `secrets.yaml`, `.storage/`, the recorder database, logs, `*.bak*` backups, and third-party

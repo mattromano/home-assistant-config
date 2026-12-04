@@ -1,6 +1,12 @@
 [Unit]
-Description=Copy desk seismograph data from the Office Pi to HA www/quakes
+Description=Quakes page data: desk-sense quakes, live and historical sensor shaking -> HA www/quakes
+After=network-online.target
+
 [Service]
-Type=oneshot
 User=matt
-ExecStart=/bin/sh /home/matt/quake-views/sync.sh
+ExecStart=/usr/bin/python3 /home/matt/quake-views/collector.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

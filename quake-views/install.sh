@@ -1,12 +1,13 @@
 #!/bin/sh
-# Installs or updates the desk seismograph page on the 8gigapi (HA's Quakes dashboard shows www/quakes/index.html).
-#   scp -r quake-views matt@192.168.4.98:~/ && ssh matt@192.168.4.98 'sh ~/quake-views/install.sh'
+# Installs the Quakes page on the 8gigapi: the page into HA's www/quakes and the collector service.
 set -e
+cd "$(dirname "$0")"
 OUT=/mnt/usb1/homeassistant/config/www/quakes
-sudo mkdir -p "$OUT"; sudo chown matt:matt "$OUT"
-install -m 644 "$HOME/quake-views/index.html" "$OUT/index.html"
-sudo install -m 644 "$HOME/quake-views/quake-views.service" "$HOME/quake-views/quake-views.timer" /etc/systemd/system/
+mkdir -p "$OUT" && cp index.html "$OUT/index.html"
+# The old once-a-minute timer is replaced by the collector.
+if systemctl list-unit-files quake-views.timer >/dev/null 2>&1; then sudo systemctl disable --now quake-views.timer 2>/dev/null || true; sudo rm -f /etc/systemd/system/quake-views.timer; fi
+sudo cp quake-views.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now quake-views.timer >/dev/null 2>&1
-sudo systemctl start quake-views.service
-ls -la "$OUT"
+sudo systemctl enable quake-views.service
+sudo systemctl restart quake-views.service
+echo "Quakes page installed; collector running (systemctl status quake-views)."

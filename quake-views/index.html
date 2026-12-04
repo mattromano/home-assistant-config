@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Desk seismograph</title>
+<title>Quakes and sensors</title>
 <style>
-/* Desk seismograph: what the Office Pi's Sense HAT felt, checked against every USGS quake nearby.
-   Data: data.json beside this page (copied from desk-sense :8768/page by quake-views.timer).
+/* Quakes and sensors: what the Sense HAT Pi and the office phone felt, checked against every USGS quake nearby.
+   Data beside this page, written by ~/quake-views/collector.py on the 8gigapi: data.json (desk-sense /page, 60 s),
+   live.json (last 10 min per second, 5 s), history.json (24 h per minute, 7 days per 10 min, 5 min).
+   Sensors: green = Sense HAT Pi, purple = office phone (Okabe-Ito).
    Colours: Okabe-Ito (colour-blind safe): blue = felt, sky = faint, grey = not felt, orange = local shaking. */
 :root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;
-  --felt:#0072B2;--faint:#56B4E9;--not:#b8b8b8;--shake:#E69F00;--grid:#ececec}
+  --felt:#0072B2;--faint:#56B4E9;--not:#b8b8b8;--shake:#E69F00;--grid:#ececec;--s-sense:#009E73;--s-phone:#CC79A7;--s-other:#D55E00;--thr:#D55E00}
 @media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--not:#5d6166;--grid:#262a2e}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -46,6 +48,20 @@ th,td{text-align:left;padding:6px 8px;border-top:1px solid var(--rule);white-spa
 th{color:var(--mut);font-weight:500}
 .scroll{overflow-x:auto}
 .note{font-size:12.5px;color:var(--mut);margin-top:14px;max-width:90ch}
+.sensors{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:10px;margin:4px 0 12px}
+.sensor{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;border-left-width:4px}
+.sensor .nm{font-weight:600}.sensor .st{font-size:12px;color:var(--mut);float:right}
+.sensor .st.ok::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--s-sense);margin-right:5px}
+.sensor .st.stale::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--thr);margin-right:5px}
+.sensor .big{font-size:26px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.sensor .sm{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.live{position:relative;height:220px}.live svg,.hist svg{position:absolute;inset:0;width:100%;height:100%}
+.hist{position:relative;height:150px;margin-top:4px}
+.hrow{margin-top:10px}.hrow .lab{font-size:13px;font-weight:600}.hrow .lab span{font-weight:400;color:var(--mut)}
+.tabs{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;float:right}
+.tabs button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--ink2);padding:4px 12px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:2}
 a{color:var(--felt)}
 </style>
 </head>
@@ -55,17 +71,24 @@ a{color:var(--felt)}
   <p class="lede" id="lede">Loading…</p>
   <div class="kpis" id="kpis"></div>
   <div id="alertbox"></div>
+  <div class="card" style="margin-bottom:16px"><h2>Right now</h2><p class="sub">Peak shaking each second over the last 10 minutes (1–15 Hz, log scale). The dashed line is the 3 mg local-alert level. A quake shows on every sensor at once; a person nearby shows on one.</p>
+    <div class="sensors" id="sensors"></div>
+    <div class="live" id="livefig"><svg id="live"></svg></div>
+    <div class="lg" id="livelg"></div></div>
+  <div class="card" style="margin-bottom:16px"><div class="tabs" id="tabs"><button data-r="day" class="on">24 hours</button><button data-r="week">7 days</button></div>
+    <h2>Movement history</h2><p class="sub" id="histsub">Loudest second in each minute (shaded) and the typical second (line), per sensor. Vertical lines mark USGS quakes: blue registered, grey didn't.</p>
+    <div id="hists"></div></div>
   <div class="grid2">
-    <div class="card"><h2>What the desk can hear</h2><p class="sub">Every USGS quake checked, by size and distance. Filled dots registered on the desk.</p>
+    <div class="card"><h2>What the Pi can hear</h2><p class="sub">Every USGS quake checked, by size and distance. Filled dots registered on the Pi.</p>
       <div class="fig" id="mapfig"><svg id="map"></svg></div>
       <div class="lg"><span><i class="dot" style="background:var(--felt)"></i>Felt (3× background)</span><span><i class="dot" style="background:var(--faint)"></i>Faint (2×)</span><span><i class="dot" style="background:var(--not)"></i>Not felt</span></div></div>
-    <div class="card"><h2>Our estimate vs USGS</h2><p class="sub">Magnitude estimated from the desk's peak shaking and the USGS distance.</p>
+    <div class="card"><h2>Our estimate vs USGS</h2><p class="sub">Magnitude estimated from the Pi's peak shaking and the USGS distance.</p>
       <div class="fig" id="calfig"><svg id="cal"></svg></div>
       <div class="lg" id="calnote"></div></div>
   </div>
-  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the desk (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background.</p>
+  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the Sense HAT Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background.</p>
     <div id="events"></div></div>
-  <div class="card" style="margin-top:16px"><h2>Desk shaking events</h2><p class="sub">Shaking the Pi caught on its own (2 s or more above the background). Most are the desk; quakes get matched to USGS.</p>
+  <div class="card" style="margin-top:16px"><h2>Shaking events</h2><p class="sub">Shaking the Sense HAT Pi caught on its own (2 s or more above the background). Most are people nearby; quakes get matched to USGS. Latest 20.</p>
     <div class="scroll"><table><thead><tr><th>Time</th><th>Length</th><th>Peak</th><th>Est. MMI</th><th>Matched quake</th></tr></thead><tbody id="shakes"></tbody></table></div></div>
   <p class="note" id="foot"></p>
 </div>
@@ -88,7 +111,7 @@ function render() {
   $('#title').textContent = heard.length
     ? `The desk has felt ${heard.length} of ${qs.length} quakes checked`
     : qs.length ? `No quake has registered yet (${qs.length} checked)` : 'Listening for the next quake';
-  $('#lede').textContent = `Since ${fmtT(D.since)}, every USGS quake within 200 km has been checked against the Office Pi's recording at the moment its shaking should have arrived.` +
+  $('#lede').textContent = `Since ${fmtT(D.since)}, every USGS quake within 200 km has been checked against the Sense HAT Pi's recording at the moment its shaking should have arrived.` +
     (minM != null ? ` Smallest registered: M${minM.toFixed(1)}.` : ' Aftershocks near Manhattan Beach (about 10 km away) are the best test.');
   const kp = [[qs.length, 'quakes checked'], [felt.length, 'felt'], [faint.length, 'faint'],
     [near.length ? `${near.filter(q => q.verdict !== 'not felt').length}/${near.length}` : '–', 'within 30 km heard'],
@@ -113,13 +136,13 @@ function render() {
       ${q.url ? `· <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS</a>` : ''}</div></div>
     <div class="trace" data-i="${i}"><svg></svg></div></div>`).join('') : '<div class="empty">No quakes checked yet. The next one within 200 km will show up here a minute or two after USGS posts it.</div>';
   document.querySelectorAll('.trace').forEach(el => drawTrace(el, qs[+el.dataset.i]));
-  $('#shakes').innerHTML = D.shakes.length ? D.shakes.slice(0, 40).map(s => {
+  $('#shakes').innerHTML = D.shakes.length ? D.shakes.slice(0, 20).map(s => {
     const m = qs.find(q => { const d = Math.hypot(q.dist_km, q.depth_km); return Math.abs(q.time + d / 3.5 - s.time) < 90; });
     const mmi = 1.78 + 1.55 * Math.log10(Math.max(s.peak_g, 1e-6) * 980.665);
     return `<tr><td>${fmtT(s.time)}</td><td>${s.dur_s} s</td><td>${s.peak_mg} mg</td><td>${roman(mmi)}</td><td>${m ? 'M' + m.mag.toFixed(1) + ' ' + esc(m.place) : '–'}</td></tr>`;
   }).join('') : '<tr><td colspan="5" class="empty">None yet.</td></tr>';
-  $('#foot').textContent = `Sense HAT accelerometer on the desk in the office, 476 samples/s, band-passed to 1–15 Hz. 1 mg = 0.001 g. ` +
-    `MMI from peak shaking (Worden et al. 2012); the desk amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
+  $('#foot').textContent = `Sensors: the Sense HAT Pi (LSM9DS1, 476 samples/s) and the office phone (Galaxy S7 edge, ~414 samples/s), both band-passed to 1–15 Hz. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
+    `MMI from peak shaking (Worden et al. 2012); furniture amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
     `Updated ${fmtT(D.generated)}.`;
 }
 
@@ -127,7 +150,7 @@ function axes(W, H, L, B, T, R) { return {x0: L, x1: W - R, y0: H - B, y1: T}; }
 
 function drawMap(qs) {
   const svg = $('#map'), box = $('#mapfig'), W = box.clientWidth, H = box.clientHeight;
-  const A = axes(W, H, 40, 30, 10, 10);
+  const A = axes(W, H, 40, 30, 10, 24);
   const lx = d => A.x0 + (Math.log10(Math.max(d, 3)) - Math.log10(3)) / (Math.log10(200) - Math.log10(3)) * (A.x1 - A.x0);
   const y = m => A.y0 - (m - 1) / 4 * (A.y0 - A.y1);
   let s = '';
@@ -151,10 +174,10 @@ function drawCal(heard) {
   s += `<line x1="${x(1)}" y1="${y(1)}" x2="${x(5)}" y2="${y(5)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
   for (const q of heard) if (q.our_mag != null)
     s += `<circle cx="${x(Math.min(5, Math.max(1, q.mag)))}" cy="${y(Math.min(5, Math.max(1, q.our_mag)))}" r="5" fill="${COL[q.verdict]}"><title>USGS M${q.mag}, ours M${q.our_mag}</title></circle>`;
-  s += `<text x="${x(5) - 4}" y="${y(5) + 16}" text-anchor="end">same</text><text x="${A.x1}" y="${A.y1 + 12}" text-anchor="end">↑ ours · USGS →</text>`;
+  s += `<text x="${x(4.6)}" y="${y(4.6) + 16}" text-anchor="end">same</text><text x="${A.x0 + 6}" y="${A.y1 + 12}">↑ ours · USGS →</text>`;
   svg.innerHTML = s;
   const err = heard.filter(q => q.our_mag != null).map(q => Math.abs(q.our_mag - q.mag));
-  $('#calnote').textContent = err.length ? `Typical miss: ±${(err.sort((a, b) => a - b)[Math.floor(err.length / 2)]).toFixed(1)} magnitude units over ${err.length} quakes.` : 'Fills in as the desk registers quakes.';
+  $('#calnote').textContent = err.length ? `Typical miss: ±${(err.sort((a, b) => a - b)[Math.floor(err.length / 2)]).toFixed(1)} magnitude units over ${err.length} quakes.` : 'Fills in as the Pi registers quakes.';
 }
 
 function drawTrace(el, q) {
@@ -176,12 +199,141 @@ function drawTrace(el, q) {
   svg.innerHTML = s;
 }
 
+// ---------- sensors: live and history ----------
+const SCOL = k => k === 'sense' ? 'var(--s-sense)' : /phone/.test(k) ? 'var(--s-phone)' : 'var(--s-other)';
+const PLACE = {sense: 'by the kitchen', 'office-phone': 'office'};
+const LMIN = 0.5, LMAX = 1000, THR = 3;
+let TOP = LMAX;      // top of the log axis for the chart being drawn: the next 1-3-10 step above its data
+const ly = (v, y0, y1) => y0 - (Math.log10(Math.min(TOP, Math.max(LMIN, v))) - Math.log10(LMIN)) / (Math.log10(TOP) - Math.log10(LMIN)) * (y0 - y1);
+const topFor = vals => { const m = Math.max(THR * 1.5, ...vals); for (const t of [10, 30, 100, 300, 1000, 3000]) if (m <= t) return t; return 3000; };
+const fmtHM = t => new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const fmtMg = v => v == null ? '–' : (v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + ' mg';
+let LV = null, HS = null, RANGE = 'day';
+
+function yAxis(A, W) {
+  let s = '';
+  for (const v of [1, 3, 10, 30, 100, 300, 1000, 3000].filter(v => v <= TOP)) {
+    const y = ly(v, A.y0, A.y1);
+    s += `<line x1="${A.x0}" x2="${A.x1}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${A.x0 - 6}" y="${y + 4}" text-anchor="end">${v}</text>`;
+  }
+  return s;
+}
+
+function renderLive() {
+  const keys = Object.keys(LV.sensors).sort((a, b) => (a === 'sense' ? -1 : b === 'sense' ? 1 : a.localeCompare(b)));
+  const now = LV.generated, t1 = now - LV.window_s;
+  $('#sensors').innerHTML = keys.map(k => {
+    const s = LV.sensors[k], rows = s.rows, last = rows.length ? rows[rows.length - 1] : null;
+    const min1 = rows.filter(r => r[0] > now - 60).map(r => r[1]);
+    const vals = rows.map(r => r[1]).sort((a, b) => a - b), med = vals.length ? vals[Math.floor(vals.length / 2)] : null;
+    const st = HS && HS.sensors[k] && HS.sensors[k].stats;
+    const ok = s.age_s != null && s.age_s < 60;
+    return `<div class="sensor" style="border-left-color:${SCOL(k)}"><span class="st ${ok ? 'ok' : 'stale'}">${ok ? 'live' : s.age_s != null ? 'quiet ' + Math.round(s.age_s / 60) + ' min' : 'no data'}</span>
+      <div class="nm">${esc(s.name)}</div><div class="sm">${esc(PLACE[k] || '')}${s.model ? ' · ' + esc(s.model) : ''}${s.rate ? ' · ' + s.rate + '/s' : ''}</div>
+      <div class="big">${fmtMg(last && last[1])}</div>
+      <div class="sm">last minute peak ${fmtMg(min1.length ? Math.max(...min1) : null)} · 10-min typical ${fmtMg(med)}${st && st.p50 != null ? '<br>24 h typical ' + fmtMg(st.p50) + ', 99% below ' + fmtMg(st.p99) : ''}</div></div>`;
+  }).join('') || '<div class="empty">No sensors reporting.</div>';
+  const svg = $('#live'), box = $('#livefig'), W = box.clientWidth, H = box.clientHeight;
+  const A = axes(W, H, 40, 22, 8, 10), X = t => A.x0 + (t - t1) / (now - t1) * (A.x1 - A.x0);
+  TOP = topFor(keys.flatMap(k => LV.sensors[k].rows.filter(r => r[0] >= t1).map(r => r[1])));
+  let s = yAxis(A, W);
+  for (let m = 0; m <= 10; m += 2) { const t = now - m * 60; s += `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${m ? '−' + m + ' min' : 'now'}</text>`; }
+  s += `<line x1="${A.x0}" x2="${A.x1}" y1="${ly(THR, A.y0, A.y1)}" y2="${ly(THR, A.y0, A.y1)}" stroke="var(--thr)" stroke-dasharray="5 4"/>`;
+  for (const k of keys) {
+    let d = '', prev = null;
+    for (const [t, v] of LV.sensors[k].rows) {
+      if (t < t1) continue;
+      d += (prev != null && t - prev <= 3 ? 'L' : 'M') + X(t).toFixed(1) + ',' + ly(v, A.y0, A.y1).toFixed(1); prev = t;
+    }
+    s += `<path d="${d}" fill="none" stroke="${SCOL(k)}" stroke-width="1.4" stroke-linejoin="round" opacity=".9"/>`;
+  }
+  s += `<text x="${A.x0 + 4}" y="${A.y1 + 10}">mg</text>`;
+  svg.innerHTML = s;
+  $('#livelg').innerHTML = keys.map(k => `<span><i class="dot" style="background:${SCOL(k)}"></i>${esc(LV.sensors[k].name)}</span>`).join('') +
+    `<span><i class="dot" style="background:var(--thr)"></i>3 mg alert level</span><span style="color:var(--mut)">Updated ${fmtHM(now)}, every 5 s</span>`;
+}
+
+function renderHist() {
+  if (!HS) return;
+  const keys = Object.keys(HS.sensors).sort((a, b) => (a === 'sense' ? -1 : b === 'sense' ? 1 : a.localeCompare(b)));
+  const now = HS.generated, full = RANGE === 'day' ? 86400 : 7 * 86400, step = RANGE === 'day' ? 60 : 600;
+  const first = Math.min(...keys.map(k => (HS.sensors[k][RANGE] || [])[0]?.[0] ?? now));
+  const t1 = Math.max(now - full, first - 1800), span = now - t1;   // less than the full range recorded yet: start at the data
+  $('#histsub').textContent = `Loudest second in each ${RANGE === 'day' ? 'minute' : '10 minutes'} (shaded) and the typical second (line), per sensor. Vertical lines mark USGS quakes within 50 km and anything the Pi registered: blue registered, grey didn't.`;
+  const qs = D ? D.quakes.filter(q => q.time >= t1 && ['felt', 'faint', 'not felt'].includes(q.verdict) && (q.dist_km <= 50 || q.verdict !== 'not felt')) : [];
+  $('#hists').innerHTML = keys.map((k, i) => {
+    const st = HS.sensors[k].stats || {};
+    return `<div class="hrow"><div class="lab" style="color:${SCOL(k)}">${esc(HS.sensors[k].name)} <span>· typical ${fmtMg(st.p50)}, 99% of seconds below ${fmtMg(st.p99)}, loudest ${fmtMg(st.max)} (24 h)</span></div>
+      <div class="hist" data-k="${esc(k)}"><svg></svg><div class="tip"></div></div></div>`;
+  }).join('') || '<div class="empty">No history yet.</div>';
+  document.querySelectorAll('.hist').forEach(el => {
+    const k = el.dataset.k, rows = HS.sensors[k][RANGE] || [], svg = el.querySelector('svg'), W = el.clientWidth, H = el.clientHeight;
+    const A = axes(W, H, 40, 20, 6, 10), X = t => A.x0 + (t - t1) / span * (A.x1 - A.x0);
+    TOP = topFor(rows.filter(r => r[0] >= t1).map(r => r[1]));
+    let s = '';
+    for (const v of [1, 10, 100, 1000].filter(v => v <= TOP)) { const y = ly(v, A.y0, A.y1); s += `<line x1="${A.x0}" x2="${A.x1}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${A.x0 - 6}" y="${y + 4}" text-anchor="end">${v}</text>`; }
+    // time ticks: every 3 h (day) or midnight (week)
+    const d0 = new Date(t1 * 1000); d0.setMinutes(0, 0, 0);
+    for (let t = d0.getTime() / 1000; t <= now; t += 3600) {
+      const dt = new Date(t * 1000), h = dt.getHours();
+      if (RANGE === 'day' ? h % (span > 43200 ? 3 : 1) : (span > 2 * 86400 ? h : h % 6)) continue;
+      if (t < t1) continue;
+      const lab = RANGE === 'day' || h ? dt.toLocaleTimeString([], {hour: 'numeric'}) : dt.toLocaleDateString([], {weekday: 'short', day: 'numeric'});
+      s += `<line x1="${X(t)}" x2="${X(t)}" y1="${A.y1}" y2="${A.y0}" stroke="var(--grid)"/><text x="${X(t)}" y="${H - 5}" text-anchor="middle">${lab}</text>`;
+    }
+    s += `<line x1="${A.x0}" x2="${A.x1}" y1="${ly(THR, A.y0, A.y1)}" y2="${ly(THR, A.y0, A.y1)}" stroke="var(--thr)" stroke-dasharray="5 4" opacity=".7"/>`;
+    // shaded max (gaps > 2 steps break the shape), line for median
+    let area = '', line = '', seg = [];
+    const flush = () => {
+      if (seg.length) {
+        area += `M${X(seg[0][0]).toFixed(1)},${A.y0}` + seg.map(r => `L${X(r[0]).toFixed(1)},${ly(r[1], A.y0, A.y1).toFixed(1)}`).join('') + `L${X(seg[seg.length - 1][0]).toFixed(1)},${A.y0}Z`;
+        line += seg.map((r, j) => `${j ? 'L' : 'M'}${X(r[0]).toFixed(1)},${ly(r[2], A.y0, A.y1).toFixed(1)}`).join('');
+      }
+      seg = [];
+    };
+    rows.forEach((r, j) => { if (j && r[0] - rows[j - 1][0] > 2 * step) flush(); seg.push(r); }); flush();
+    s += `<path d="${area}" fill="${SCOL(k)}" fill-opacity=".28" stroke="${SCOL(k)}" stroke-opacity=".6" stroke-width=".8"/>`;
+    s += `<path d="${line}" fill="none" stroke="${SCOL(k)}" stroke-width="1.4"/>`;
+    for (const q of qs) {
+      const c = q.verdict === 'not felt' ? 'var(--not)' : 'var(--felt)';
+      s += `<line x1="${X(q.time)}" x2="${X(q.time)}" y1="${A.y1}" y2="${A.y0}" stroke="${c}" stroke-width="1.5"><title>M${q.mag} ${esc(q.place)}: ${q.verdict}</title></line>`;
+      if (q.mag >= 2 || q.verdict !== 'not felt') s += `<text x="${X(q.time) + 3}" y="${A.y1 + 10}" style="fill:${c}">M${q.mag.toFixed(1)}</text>`;
+    }
+    if (!rows.length) s += `<text x="${(A.x0 + A.x1) / 2}" y="${(A.y0 + A.y1) / 2}" text-anchor="middle">No data in this range</text>`;
+    svg.innerHTML = s;
+    const tip = el.querySelector('.tip');
+    el.onpointermove = e => {
+      const r = el.getBoundingClientRect(), x = e.clientX - r.left, t = t1 + (x - A.x0) / (A.x1 - A.x0) * span;
+      let best = null, bd = Infinity; for (const row of rows) { const d = Math.abs(row[0] + step / 2 - t); if (d < bd) { bd = d; best = row; } }
+      if (!best || bd > step * 3) { tip.style.display = 'none'; return; }
+      const q = qs.find(q => Math.abs(q.time - t) < step * 2);
+      tip.innerHTML = `${new Date(best[0] * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'})}<br>loudest ${fmtMg(best[1])} · typical ${fmtMg(best[2])}${q ? `<br>M${q.mag.toFixed(1)} ${esc(q.place)} (${q.verdict})` : ''}`;
+      tip.style.display = 'block'; tip.style.left = Math.min(x + 10, W - tip.offsetWidth - 4) + 'px'; tip.style.top = '4px';
+    };
+    el.onpointerleave = () => { tip.style.display = 'none'; };
+  });
+}
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  RANGE = b.dataset.r; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); renderHist();
+});
+
+const getJ = f => fetch(f + '?t=' + Date.now(), {cache: 'no-store'}).then(r => { if (!r.ok) throw r.status; return r.json(); });
 function load() {
-  fetch('data.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()).then(d => { D = d; render(); })
+  getJ('data.json').then(d => { D = d; render(); renderHist(); })
     .catch(() => { $('#lede').textContent = 'Could not load data.json yet.'; });
 }
-load(); setInterval(load, 60000);
-let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => D && render(), 150); });
+function loadLive() { getJ('live.json').then(d => { LV = d; renderLive(); }).catch(() => {}); }
+function loadHist() { getJ('history.json').then(d => { HS = d; renderHist(); if (LV) renderLive(); }).catch(() => {}); }
+load(); loadLive(); loadHist();
+setInterval(load, 60000); setInterval(loadLive, 5000); setInterval(loadHist, 300000);
+// Redraw when the layout width changes (window resize, or the page settling after first paint).
+let rt, lastW = 0;
+new ResizeObserver(() => {
+  const w = document.querySelector('.wrap').clientWidth;
+  if (w === lastW) return; lastW = w;
+  clearTimeout(rt); rt = setTimeout(() => { if (D) render(); if (LV) renderLive(); renderHist(); }, 100);
+}).observe(document.querySelector('.wrap'));
 }
 </script>
 </body>
