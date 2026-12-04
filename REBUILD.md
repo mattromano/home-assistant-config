@@ -174,6 +174,18 @@ If Claude exits (it gives up after about 10 minutes without network), systemd st
 The sign-in lasts about a month. `claude auth status --text` shows when it ends; sign in again as above if the app
 stops showing 8gigapi. Claude Code updates itself.
 
+**Claude controls Home Assistant** (2026-12-03). HA's built-in **Model Context Protocol Server** integration
+(Settings → Devices & services, "All LLM APIs") serves `/api/mcp`. Claude on the Pi reaches it locally with the
+admin token. It comes back with HA's config; only the Claude side needs redoing:
+```
+ssh matt@192.168.4.98 'T=$(sudo cat /etc/kitchen-ha/api_token | tr -d "\r\n"); ~/.local/bin/claude mcp add --scope user --transport http home-assistant http://127.0.0.1:8123/api/mcp --header "Authorization: Bearer $T"'
+scp 8gigapi/claude-CLAUDE.md matt@192.168.4.98:.claude/CLAUDE.md
+ssh matt@192.168.4.98 'sudo systemctl restart claude-remote'
+```
+`~/.claude/CLAUDE.md` tells every session on the Pi how to use the HA tools, and pulls in `~/home-claude/CLAUDE.md`
+(the house notes, which stay off GitHub because they name the Wi-Fi network). `claude mcp list` should show
+`home-assistant ... ✔ Connected`.
+
 ### 5. Surfshark VPN (not restored yet)
 
 ```
