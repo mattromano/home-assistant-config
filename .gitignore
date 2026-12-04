@@ -24,3 +24,4 @@ __pycache__/
 station-relay/station_relay.json
 station-relay/backfill/
 station-relay/.venv/
+quake-views/sensors.json
