@@ -120,6 +120,52 @@ def predeparture(a, cfg):
         return rwy, max(0, round(s_)), s_ <= 400
     return None
 
+def bearing(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
+    y = math.sin(lo2 - lo1) * math.cos(la2)
+    x = math.cos(la1) * math.sin(la2) - math.sin(la1) * math.cos(la2) * math.cos(lo2 - lo1)
+    return math.degrees(math.atan2(y, x)) % 360
+
+def likely_runway(a):
+    """Best guess at the landing runway from where an inbound plane sits relative to each extended centreline.
+    ADS-B doesn't carry the ATC assignment. Returns (text, confident) or None."""
+    if a.get("lat") is None: return None
+    trk = a.get("track", a.get("true_heading"))
+    if trk is None: return None
+    x, y = xy(a["lat"], a["lon"])
+    west = ang(trk, HDG_WEST) <= 30; east = ang(trk, HDG_EAST) <= 30
+    if not (west or east): return None
+    best = None
+    for rw in RWYS:
+        s_, d = rw.frame(x, y)
+        beyond = -s_ if west else s_ - rw.len          # metres before the landing threshold
+        if beyond < 0 or beyond > 45000: continue
+        if best is None or abs(d) < best[1]: best = (rw.e_name if west else rw.w_name, abs(d), beyond)
+    flow = "24R or 25L (usual west-flow arrival runways)" if west else "6L/6R or 7L/7R (east flow)"
+    if best and best[1] < 150 + 0.015 * best[2]: return f"lined up with {best[0]}", True
+    return f"likely {flow}", False
+
+def eta_minutes(a, kind, dist, rw):
+    """Rough minutes until touchdown (inbound/approach/landing/low) or takeoff roll (predepart), else None."""
+    gs = a.get("gs") or 0
+    if kind in ("inbound", "approach") and dist is not None and a.get("lat") is not None:
+        avg = max(150.0, (min(gs, 300) + 140) / 2) if gs else 200.0     # slows to ~140 kt on final
+        m = dist / avg * 60
+        trk = a.get("track", a.get("true_heading"))
+        if trk is None or ang(trk, bearing((a["lat"], a["lon"]), LAX)) > 60: m += 6   # not pointed at LAX: vectors / a turn to final
+        return m
+    if kind == "landing" and rw:
+        return rw[1] / 1852 / max(gs or 140, 100) * 60
+    if kind == "low": return 4.0
+    if kind == "predepart" and rw:
+        return (0 if rw[2] else rw[1] / (max(gs, 8) * 0.5144) / 60) + 1.5      # taxi to the end, plus a short wait
+    return None
+
+def eta_text(m, now):
+    if m is None: return None
+    at = datetime.fromtimestamp(now + m * 60, TZ).strftime("%-I:%M %p") if os.name != "nt" else          datetime.fromtimestamp(now + m * 60, TZ).strftime("%I:%M %p").lstrip("0")
+    return ("under a minute" if m < 1 else f"~{m:.0f} min") + f" (about {at})"
+
 # ---------------- what is special ----------------
 def load_config():
     with open(CONFIG, encoding="utf-8") as f: return json.load(f)
@@ -290,6 +336,12 @@ class Spotter:
                              else f"holding short of {runway}, takeoff any minute",
                 "landing": f"on final for {runway}", "takeoff": f"taking off from {runway}",
                 "landed": "has landed at LAX", "squawk": f"{dist:.0f} nm from LAX" if dist is not None else "near LAX"}[kind]
+        eta_m = eta_minutes(a, kind, dist, rw)
+        eta = eta_text(eta_m, now)
+        if eta: what += (f" · takeoff in {eta}" if kind == "predepart" else f" · touchdown in {eta}")
+        if kind in ("inbound", "approach"):
+            lr = likely_runway(a)
+            if lr: what += f" · {lr[0]}"
         bits = [f"{name} · {typ}" + (f" ({reg})" if reg and reg != name else ""), what]
         if alt is not None: bits.append("on the ground" if alt == 0 else f"{alt:,} ft")
         if a.get("gs"): bits.append(f"{a['gs']:.0f} kt")
@@ -306,7 +358,7 @@ class Spotter:
         rec = {"at": datetime.fromtimestamp(now, TZ).isoformat(timespec="seconds"), "ts": now, "hex": hx, "callsign": cs, "reg": reg,
                "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway,
                "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
-               "source": a.get("type"), "title": title, "message": msg, "globe": globe, "flightaware": fa}
+               "source": a.get("type"), "eta_min": None if eta_m is None else round(eta_m, 1), "title": title, "message": msg, "globe": globe, "flightaware": fa}
         self.mark(key, now)
         with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
         log("ALERT", title, "|", msg.replace("\n", " | "))
