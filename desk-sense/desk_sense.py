@@ -36,6 +36,7 @@ import numpy as np
 from scipy import signal
 import lsm
 import agree
+import quakecheck
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_gap": 0.7,
@@ -49,6 +50,9 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
        # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors.
        "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 3.0, "skew": 2}],
+       # Public stations (POST /remote devices) used as the measuring stick for USGS quake checks (quakecheck.py):
+       # if they were quiet, the Pi can't have felt it. Set in config.json, e.g. ["<station dev>", ...].
+       "quake_reference": [], "quake_reference_frac": 0.25,
        # alert_remote_offline_s: a sensor whose newest row is older than this doesn't vote; none live -> HAT alone
        "alert_confirm_wait": 45, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
@@ -475,23 +479,32 @@ def shake_done(ev, alerted):
 
 
 def analyse(q):
-    """Measure our waveform around the predicted P/S arrivals; compare with the minute before."""
+    """Score our shaking in the predicted arrival window like for like (quakecheck.py), and check it against the
+    reference stations: if they barely moved, we can't have felt it."""
     d = math.hypot(q["dist_km"], q["depth_km"]); tp = q["time"] + d / VP; ts = q["time"] + d / VS
-    t, x = wave_read(tp - 90, ts + 30 + d / 10)
+    a, b = tp - 2, ts + 15 + d / 10
+    t, x = wave_read(tp - 620, b + 2)
     fs = FS / DEC
     if len(t) < fs * 60: return {"verdict": "no data"}
     sos = signal.butter(2, [1.0, 15.0], "bandpass", fs=fs, output="sos")
-    m = np.sqrt((signal.sosfiltfilt(sos, x, axis=0) ** 2).sum(axis=1))
-    win = (t >= tp - 2) & (t <= ts + 15 + d / 10)
-    noise = m[(t >= tp - 80) & (t < tp - 10)]; sig = m[win]
-    if len(noise) < fs * 30 or len(sig) < fs * 5: return {"verdict": "gap"}
-    n99 = float(np.percentile(noise, 99)); peak = float(sig.max()); tpk = float(t[win][sig.argmax()])
-    snr = peak / n99 if n99 > 0 else 0
-    verdict = "felt" if snr >= 3 else "faint" if snr >= 2 else "not felt"
-    mmi, txt = est_mmi(peak)
-    return {"verdict": verdict, "peak_mg": round(peak * 1000, 2), "noise_mg": round(n99 * 1000, 2), "snr": round(snr, 1),
-            "peak_after_origin_s": round(tpk - q["time"], 1), "p_s": round(d / VP, 1), "s_s": round(d / VS, 1),
-            "our_mmi": mmi, "our_mag": est_mag(peak, d), "trace": envelope(q["time"] - 20, ts + 40, q["time"])}
+    m = np.sqrt((signal.sosfiltfilt(sos, x, axis=0) ** 2).sum(axis=1)) * 1000
+    sec = np.floor(t).astype(np.int64); per = {}
+    for k, v in zip(sec.tolist(), m.tolist()):
+        if v > per.get(k, 0): per[k] = v
+    own = quakecheck.window_score(per, a, b)
+    if not own: return {"verdict": "gap"}
+    verdict = quakecheck.verdict(own["snr"])
+    refs = {dev: quakecheck.window_score(quakecheck.remote_per_sec(REMOTE_DIR, dev, a - 620, b + 2), a, b)
+            for dev in CFG["quake_reference"]}
+    why = quakecheck.station_gate(own["noise_mg"], refs, CFG["quake_reference_frac"]) if verdict != "not felt" else None
+    if why: verdict = "not felt"
+    win = (t >= a) & (t <= b); tpk = float(t[win][m[win].argmax()]) if win.any() else tp
+    peak = own["peak_mg"] / 1000; mmi, txt = est_mmi(peak)
+    out = {"verdict": verdict, "peak_mg": round(own["peak_mg"], 2), "noise_mg": round(own["noise_mg"], 2), "snr": round(own["snr"], 1),
+           "peak_after_origin_s": round(tpk - q["time"], 1), "p_s": round(d / VP, 1), "s_s": round(d / VS, 1),
+           "our_mmi": mmi, "our_mag": est_mag(peak, d), "stations": refs, "trace": envelope(q["time"] - 20, ts + 40, q["time"])}
+    if why: out["why"] = why
+    return out
 
 
 def usgs_fields(q):
