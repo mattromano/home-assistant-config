@@ -82,8 +82,9 @@
   "takeoff_sync": {
     "_help": "Hold the takeoff push so it arrives as the plane passes the apartment (its noise peak), not at the start of its roll. delay_s is seconds after the spotter first sees the takeoff, per exact runway (25R, 24L, ...) or default; first seen already airborne -> airborne_head_start_s less. Calibrated from takeoff-detect.jsonl against the kitchen mics (quake-views Noise tab). The predeparture heads-up and landing alerts are never held.",
     "enabled": true,
-    "delay_s": {"default": 45},
-    "airborne_head_start_s": 20
+    "_calibration": "2026-12-04 18:20, 60 south-runway takeoffs: kitchen noise peak 47 s after a ground-roll first sight, 23 s after an airborne one; pushes land ~4 s before (push latency). A distance model (pass point ~1.8 km) fit no better. The north runways (24s) are barely audible in the kitchen, so they use the same default.",
+    "delay_s": {"default": 43},
+    "airborne_head_start_s": 24
   },
 
   "cooldown_min": 20,
