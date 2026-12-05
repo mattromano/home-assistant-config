@@ -12,7 +12,7 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   the last 7 days plus each mic's average loudness around a takeoff (-60..+180 s).
 
 Sensors:
-  sense   the Sense HAT Pi (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
+  sense   the Office Pi's Sense HAT (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
   <dev>   phones running Quake Node, and public seismic stations relayed by station-relay: desk-sense GET /remote?n=600
           (its last 10 min, in memory) for live, and its remote/<dev>-YYYYMMDD.jsonl logs from the archive on this Pi's
           USB disk (archive-sync, every 10 min) for history, topped up with the live rows.
@@ -30,7 +30,7 @@ DESK = f"http://{PI}:8768"
 INFLUX = "http://localhost:8086/query"          # seismo-influx on this Pi
 OUT = "/mnt/usb1/homeassistant/config/www/quakes"
 CACHE = "/mnt/usb1/seismo-archive/remote"      # archive-sync's copy of desk-sense's remote/
-NAMES = {"sense": "Sense HAT Pi", "office-phone": "Office phone"}
+NAMES = {"sense": "Office", "office-phone": "Kitchen"}   # where each sits (2026-12-04); ids stay as they were
 LIVE_S = 600
 STATION_MODEL = re.compile(r"^[A-Z0-9]{1,2}\.[A-Z0-9]+ ")      # "NN.STA instrument", from station-relay
 
@@ -49,7 +49,7 @@ day_cache = {}     # (file, size) -> (shaking rows, loudness rows), for history
 noise_live = {}    # device -> {epoch_s: (rms_db, peak_db)}
 noise_meta = {}    # device -> {"model":..., "age_s":...}
 NOISE_INFO = {     # where each mic is (Matt, 2026-12-04): the phone and the Show 8 are close together in the kitchen
-    "office-phone": {"name": "S7 edge phone", "place": "Kitchen, beside the Echo Show 8"},
+    "office-phone": {"name": "Kitchen phone", "place": "Kitchen, beside the Echo Show 8"},
     "kitchen-show8": {"name": "Echo Show 8", "place": "Kitchen, by the sliding door and front door"},
     "office-show5": {"name": "Echo Show 5", "place": "Office, other side of the apartment"}}
 
