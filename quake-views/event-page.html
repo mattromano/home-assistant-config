@@ -103,7 +103,8 @@ function render() {
   const q = EV.quake; document.title = `M${q.mag} quake`;
   $('#qid').textContent = EV.id;
   $('#title').textContent = `M${fmt(q.mag, 2)} · ${place(q.place)}`;
-  $('#lede').innerHTML = `${esc(tstr(q.time))} · ${mi(q.dist_km)} from home, ${mi(q.depth_km)} deep · office Pi verdict: <b>${esc(q.verdict)}</b>${q.felt ? ` · ${q.felt} people reported feeling it to USGS` : ''} · <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS page</a>`;
+  $('#lede').innerHTML = `${esc(tstr(q.time))} · ${mi(q.dist_km)} from home, ${mi(q.depth_km)} deep · office Pi verdict: <b>${esc(q.verdict)}</b>${q.felt ? ` · ${q.felt} people reported feeling it to USGS` : ''} · <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS page</a>` +
+    (EV.swamped_by ? `<br><b>Note:</b> an M${fmt(EV.swamped_by.mag)} hit ${fmt(EV.swamped_by.after_s, 0)} s later and its shaking swamps this one's recording, so the arrival picks here are mostly missing. <a href="event.html?id=${encodeURIComponent(EV.swamped_by.id)}">See the M${fmt(EV.swamped_by.mag)} →</a>` : '');
   const h = site('hat'), lf = site('lax-fire'), k = cal().sp_km_per_s;
   const spd = h && h.sp_s ? Math.sqrt(Math.max(0, (h.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)) : null;
   $('#kpis').innerHTML = [

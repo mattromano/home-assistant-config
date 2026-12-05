@@ -250,7 +250,7 @@ def wave_out(arr, fs, t0, T, a=-10, b=40, step=1):
             "mg": [[round(float(v), 3) for v in row[m][::step]] for row in arr]}
 
 
-def process(q, force=False):
+def process(q, force=False, others=()):
     qid, T = q["id"], q["time"]
     folder = os.path.join(ARCH, qid); os.makedirs(folder, exist_ok=True)
     # 1. the bundle
@@ -344,6 +344,12 @@ def process(q, force=False):
                       "true_baz": round(bearing((v["lat"], v["lon"]), epi), 1) if epi else None,
                       "noise_mg": round(noise, 4), "peak_mg": round(float(np.abs(A[:, (tt > 0) & (tt < 40)]).max()), 3),
                       "wave": wave_out(A, fs, t0, T, step=step)})
+    # home and both stations are within ~3 km of each other, so the waves reach them within about a second: a P pick on
+    # the office Pi or phone far from the LAX fire station's is noise or another quake, not this one's first wave
+    ref = next((x for x in sites if x["key"] == "lax-fire" and x["p"] is not None), None)
+    for x in sites:
+        if ref and x["key"] in ("hat", "phone") and x["p"] is not None and abs(x["p"] - ref["p"]) > 1.5:
+            x["p_rejected"] = round(x["p"], 2); x["p"] = x["s"] = None; x["first_motion"] = None
     for x in sites:
         x["dist_true_km"] = round(km((x["lat"], x["lon"]), epi), 1) if epi else None
         x["hypo_true_km"] = round(math.hypot(x["dist_true_km"], q.get("depth_km") or 0), 1) if epi else None
@@ -355,6 +361,9 @@ def process(q, force=False):
             # the Pi's and phone's axes aren't aligned to the compass: quakes tell us how they're turned
             x["true_baz"] = round(bearing(HOME, epi), 1)
     ev["sites"] = sites
+    # a bigger quake right after this one swamps its recording
+    big = [o for o in others if o["id"] != qid and 0 < o["time"] - T <= 60 and o["mag"] > q["mag"]]
+    if big: ev["swamped_by"] = {"id": big[0]["id"], "mag": big[0]["mag"], "after_s": round(big[0]["time"] - T, 1)}
     # per-second sensors
     sec = {}
     for dev, rs in rows.items():
@@ -401,7 +410,7 @@ def main():
     for q in qs:
         if not wanted(q) or time.time() - q["time"] < 1200: continue
         if q["id"] in done and q["id"] != force: continue
-        try: process(q, force=q["id"] == force); done.add(q["id"])
+        try: process(q, force=q["id"] == force, others=qs); done.add(q["id"])
         except Exception as e: log(q["id"], "failed:", repr(e))
     old = {}
     try: old = {x["id"]: x for x in json.load(open(os.path.join(OUT, "index.json")))["quakes"]}
