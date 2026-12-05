@@ -36,7 +36,7 @@ automation s7_battery:
   - id: s7_battery_watch
     alias: S7 battery watch
     description: >-
-      Alerts when the Galaxy S7 quake node's battery runs hot (42 °C or more for 5 min; Li-ion shouldn't charge
+      Alerts when the Galaxy S7 quake node's battery runs hot (42 °C or more for 5 min, or 45 °C for 1 min; hot alerts also push to the iPhone; Li-ion shouldn't charge
       above about 45 °C and this one is worn), runs low (20% or less), or stops reporting for 15 min
       (phone off, adb over Wi-Fi lost after a reboot, or the Pi's s7-battery timer stopped).
     mode: single
@@ -48,6 +48,12 @@ automation s7_battery:
         above: 41.9
         for: { minutes: 5 }
         id: hot
+      - trigger: numeric_state          # very hot: no 5-min wait
+        entity_id: sensor.s7_battery
+        attribute: temperature_c
+        above: 44.9
+        for: { minutes: 1 }
+        id: danger
       - trigger: numeric_state
         entity_id: sensor.s7_battery
         below: 20.1
@@ -58,12 +64,25 @@ automation s7_battery:
              now() - states.sensor.s7_battery.last_reported > timedelta(minutes=15) }}
         id: quiet
     actions:
+      - if: "{{ trigger.id in ['hot', 'danger'] }}"
+        then:
+          - action: notify.mobile_app_matts_iphone
+            data:
+              title: "{{ 'S7 battery very hot - unplug it' if trigger.id == 'danger' else 'S7 battery hot' }}"
+              message: >-
+                {{ state_attr('sensor.s7_battery', 'temperature_c') }} °C, {{ states('sensor.s7_battery') }}%,
+                {{ 'charging' if is_state('binary_sensor.s7_charging', 'on') else 'not charging' }}.
+                {{ 'Unplug the charger and move it off anything flammable.' if trigger.id == 'danger' else 'Check it is not in the sun or swelling; unplug if it keeps rising.' }}
+              data:
+                tag: s7-battery-hot
+                push:
+                  interruption-level: time-sensitive
       - action: script.notify_matt
         data:
           title: S7 quake node
           message: >-
             {% set t = state_attr('sensor.s7_battery', 'temperature_c') %}{% set l = states('sensor.s7_battery') %}
             {% set c = 'charging' if is_state('binary_sensor.s7_charging', 'on') else 'not charging' %}
-            {% if trigger.id == 'hot' %}Battery is hot: {{ t }} °C ({{ l }}%, {{ c }}). Check it isn't in the sun or swelling; unplug if it keeps rising.
+            {% if trigger.id in ['hot', 'danger'] %}Battery is hot: {{ t }} °C ({{ l }}%, {{ c }}). Check it isn't in the sun or swelling; unplug if it keeps rising.
             {% elif trigger.id == 'low' %}Battery low: {{ l }}% ({{ c }}, {{ t }} °C). Is the charger plugged in?
             {% else %}No battery report for 15 min (last {{ l }}%, {{ t }} °C). The phone may be off, or adb over Wi-Fi dropped after a reboot (plug into the PC: adb tcpip 5555).{% endif %}
