@@ -8,8 +8,11 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   noise.json   every 5 s   Noise tab: last 10 min of mic loudness per second (rms_db, peak_db) for every device
                            that sends it (Quake Node phone, Kitchen Home on the Echo Shows)
   noise-history.json every 60 s  loudness per minute (24 h) and per 10 min (7 days), and by hour of day
-  Both carry LAX takeoffs (lax-runways' events.jsonl, south runways): noise.json the last 10 min, noise-history.json
-  the last 7 days plus each mic's average loudness around a takeoff (-60..+180 s).
+  Both carry LAX takeoffs: every runway from lax-spotter's takeoff-detect.jsonl (north ones marked, since they aren't
+  audible at home), older south-runway ones from lax-runways' events.jsonl. noise-history.json also has each mic's
+  average loudness around a south takeoff (-60..+180 s), the kitchen phone's split by runway, and the planes block
+  (planes.py: door state per minute, fridge runs, each takeoff's expected and measured rise, chance levels).
+  Mic rows carry low (40-250 Hz) and high (>2 kHz) band loudness from Quake Node 0.4 / Kitchen Home 0.10 on.
 
 Sensors:
   sense   the Office Pi's Sense HAT (desk-sense), per-second "seis" rows in InfluxDB (on this Pi, db seismo)
@@ -17,12 +20,14 @@ Sensors:
           (its last 10 min, in memory) for live, and its remote/<dev>-YYYYMMDD.jsonl logs from the archive on this Pi's
           USB disk (archive-sync, every 10 min) for history, topped up with the live rows.
           Rows: [epoch_s, peak_mg, rms_mg, n, screen_on, ...]; columns 7 and 8, when present, are mic loudness
-          (rms_db, peak_db, dBFS). The Echo Shows send loudness only (peak_mg null): they're kept off the shaking charts.
+          (rms_db, peak_db, dBFS), and 13 and 14 the low and high bands. The Echo Shows send loudness only (peak_mg
+          null): they're kept off the shaking charts.
 Each sensor gets a "group": "local" (the Pi and phones) or "station" (model starts with a network.station code, as
 station-relay sends it). sensors.json beside this file (not committed) may set "name", "place" and "group" per sensor:
   {"<dev>": {"name": "...", "place": "...", "group": "station"}}
 """
-import glob, json, os, re, sys, time, urllib.parse, urllib.request
+import glob, json, os, re, sys, threading, time, urllib.parse, urllib.request
+import planes
 from collections import deque
 
 PI = "192.168.4.34"
@@ -46,7 +51,7 @@ def sensor_info(k):
 live = {}          # sensor -> {epoch_s: peak_mg}
 meta = {}          # sensor -> {"rate":..., "model":..., "age_s":...}
 day_cache = {}     # (file, size) -> (shaking rows, loudness rows), for history
-noise_live = {}    # device -> {epoch_s: (rms_db, peak_db)}
+noise_live = {}    # device -> {epoch_s: (rms_db, peak_db, low_db, high_db)}
 noise_meta = {}    # device -> {"model":..., "age_s":...}
 NOISE_INFO = {     # where each mic is (Matt, 2026-12-04): the phone and the Show 8 are close together in the kitchen
     "office-phone": {"name": "Kitchen phone", "place": "Kitchen, beside the Echo Show 8"},
@@ -77,8 +82,12 @@ def takeoffs(since):
 
 
 def noise_of(r):
-    """(epoch_s, rms_db, peak_db) from a row with mic columns, else None."""
-    try: return (int(r[0]), float(r[7]), float(r[8])) if len(r) > 8 and r[7] is not None and r[8] is not None else None
+    """(epoch_s, rms_db, peak_db, low_db, high_db) from a row with mic columns (bands None before they were sent), else None."""
+    try:
+        if len(r) <= 8 or r[7] is None or r[8] is None: return None
+        lo = float(r[13]) if len(r) > 14 and r[13] is not None else None
+        hi = float(r[14]) if len(r) > 14 and r[14] is not None else None
+        return (int(r[0]), float(r[7]), float(r[8]), lo, hi)
     except (TypeError, ValueError): return None
 
 
@@ -120,7 +129,7 @@ def poll_live():
             nz = [x for x in map(noise_of, e.get("last_rows", [])) if x]
             if nz:
                 nd = noise_live.setdefault(dev, {})
-                for t, a, p in nz: nd[t] = (a, p)
+                for t, *v in nz: nd[t] = tuple(v)
                 noise_meta[dev] = {"model": e.get("model"), "age_s": e.get("age_s")}
             rows = [r for r in e.get("last_rows", []) if r[1] is not None]   # mic-only devices (Echo Shows) have no shaking
             if not rows and dev not in live: continue
@@ -143,7 +152,7 @@ def backfill_phones():
 
 
 def archived(days, which):
-    """{dev: rows} from the archived day logs: which 0 = shaking [(t, mg)], 1 = loudness [(t, rms_db, peak_db)]."""
+    """{dev: rows} from the archived day logs: which 0 = shaking [(t, mg)], 1 = loudness [(t, rms, peak, low, high)]."""
     out = {}
     cut = time.strftime("%Y%m%d", time.localtime(time.time() - days * 86400))
     for fn in sorted(glob.glob(os.path.join(CACHE, "*-*.jsonl"))):
@@ -213,31 +222,85 @@ def history():
 
 
 def noise_bucket(rows, step, since):
-    """[(t, rms, peak)] -> [[bucket_start, median rms, loudest-second rms, max peak, seconds]]."""
+    """[(t, rms, peak, low, high)] -> [[bucket_start, median rms, loudest-second rms, max peak, seconds, median low,
+    median high]] (the bands None where not sent)."""
     b = {}
-    for t, a, p in rows:
-        if t >= since: b.setdefault(t - t % step, []).append((a, p))
-    return [[k, pct([x[0] for x in v], 50), max(x[0] for x in v), max(x[1] for x in v), len(v)] for k, v in sorted(b.items())]
+    for t, a, p, lo, hi in rows:
+        if t >= since: b.setdefault(t - t % step, []).append((a, p, lo, hi))
+    med = lambda v: pct(v, 50) if v else None
+    return [[k, pct([x[0] for x in v], 50), max(x[0] for x in v), max(x[1] for x in v), len(v),
+             med([x[2] for x in v if x[2] is not None]), med([x[3] for x in v if x[3] is not None])] for k, v in sorted(b.items())]
 
 
 def noise_history():
     now = int(time.time())
     logs = archived(7, 1)
-    for dev, d in noise_live.items():                 # top up with the live rows the archive doesn't have yet
+    for dev, d in [(k, v.copy()) for k, v in list(noise_live.items())]:   # top up with the live rows the archive doesn't have yet
         rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
-        rows.extend((t, a, p) for t, (a, p) in sorted(d.items()) if t > last)
-    tks = takeoffs(now - 7 * 86400)
-    out = {"generated": now, "sensors": {}, "takeoffs": tks, "around": {"from": -60, "to": 180, "step": 5}}
+        rows.extend((t, *v) for t, v in sorted(d.items()) if t > last)
+    pl = plane_block(logs, now)
+    tks = all_takeoffs(now - 7 * 86400, pl)
+    south = [k for k in tks if k[5] == "south"]
+    out = {"generated": now, "sensors": {}, "takeoffs": tks, "around": {"from": -60, "to": 180, "step": 5},
+           "planes": {k: v for k, v in pl.items() if k != "takeoffs"}}
+    ref = planes.KITCHEN[0]
+    if logs.get(ref):
+        out["around_runway"] = {"dev": ref, "groups": {
+            g: around_takeoffs(logs[ref], [k for k in tks if (k[1] == g if g != "north" else k[5] == "north")])
+            for g in ("25L", "25R", "north")}}
     for dev, rows in logs.items():
-        day = [a for t, a, p in rows if t >= now - 86400]
+        day = [a for t, a, *_ in rows if t >= now - 86400]
         hours = {}
-        for t, a, p in rows: hours.setdefault(time.localtime(t).tm_hour, []).append(a)
+        for t, a, *_ in rows: hours.setdefault(time.localtime(t).tm_hour, []).append(a)
         out["sensors"][dev] = {**NOISE_INFO.get(dev, {"name": dev, "place": ""}),
                                "day": noise_bucket(rows, 60, now - 86400), "week": noise_bucket(rows, 600, now - 7 * 86400),
                                "hours": [[h, pct(v, 10), pct(v, 50), pct(v, 90), len(v)] for h, v in sorted(hours.items())],
                                "stats": {"p10": pct(day, 10), "p50": pct(day, 50), "p90": pct(day, 90), "seconds": len(day),
                                          "since": rows[0][0] if rows else None},
-                               "around": around_takeoffs(rows, tks)}
+                               "around": around_takeoffs(rows, south)}
+    return out
+
+
+_pl = {"at": 0, "out": None}
+
+
+def plane_block(logs, now):
+    """planes.analyse, refreshed every 5 min (it takes a few seconds over 7 days of rows)."""
+    if _pl["out"] is None or now - _pl["at"] >= 300:
+        try: _pl.update(at=now, out=planes.analyse(logs, now))
+        except Exception as e:
+            log("planes:", e)
+            if _pl["out"] is None: _pl["out"] = {"takeoffs": [], "doors": [], "fridge": [], "model": {}, "chance": {}}
+    return _pl["out"]
+
+
+def all_takeoffs(since, pl):
+    """[[t, runway, callsign, type, military, side, class, door, expected_db, rise_db, heard]]: lax-spotter's log (all
+    runways, scored by planes.py), plus lax-runways' south-runway events from before that log starts."""
+    det = pl.get("takeoffs") or []
+    first = det[0][0] if det else float("inf")
+    old = [[r[0], r[1], r[2], r[3], r[4], "south" if r[1] in planes.SOUTH else "north", planes.aircraft_class(r[3]),
+            None, None, None, None] for r in takeoffs(since) if r[0] < first - 60]
+    return old + [r for r in det if r[0] >= since]
+
+
+def current_door():
+    """{"state", "floor_db", "t"} from the newest minute with a door guess, else None."""
+    pl = _pl["out"] or {}
+    d = next((d for d in reversed(pl.get("doors") or []) if d[1] is not None), None)
+    return {"state": pl["door_names"][d[1]], "floor_db": d[2], "t": d[0]} if d else None
+
+
+def live_takeoffs(since):
+    """The last few minutes of takeoffs, with the expected rise for the current door state (measured comes later)."""
+    pl = _pl["out"] or {}
+    door = (current_door() or {}).get("state")
+    out = []
+    for r in planes.detected(since):
+        side = "south" if r["runway"] in planes.SOUTH else "north"
+        cls = planes.aircraft_class(r["type"])
+        exp = planes.expect_live(pl.get("model") or {}, door, r["runway"], cls) if side == "south" and door else None
+        out.append([int(r["ts"]), r["runway"], r["cs"], r["type"], False, side, cls, door, exp, None, None])
     return out
 
 
@@ -245,7 +308,7 @@ def around_takeoffs(rows, tks, lo=-60, hi=180, step=5):
     """Each mic's loudness around a takeoff, as dB above its median over the same 7 days: [[offset_s, median, p75, n]]
     in 5 s bins, using only takeoffs it was logging for. A bump after 0 means the planes are audible there."""
     if not rows: return {"takeoffs": 0, "bins": []}
-    by = {t: a for t, a, p in rows}
+    by = {t: a for t, a, *_ in rows}
     base = pct(list(by.values()), 50)
     bins, used = {}, 0
     for t0 in (k[0] for k in tks):
@@ -258,23 +321,31 @@ def around_takeoffs(rows, tks, lo=-60, hi=180, step=5):
             "bins": [[o, round(pct(v, 50), 2), round(pct(v, 75), 2), len(v)] for o, v in sorted(bins.items())]}
 
 
+def noise_loop():
+    """noise-history.json every 60 s on its own thread: it takes a few seconds (more when planes.py refits), and the
+    live files must keep their 5 s rhythm."""
+    while True:
+        t0 = time.time()
+        try: write("noise-history.json", noise_history())
+        except Exception as e: log("noise history:", e)
+        time.sleep(max(5, 60 - (time.time() - t0)))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     poll_live(); backfill_phones()
-    next_page = next_hist = next_noise = 0
+    threading.Thread(target=noise_loop, daemon=True).start()
+    next_page = next_hist = 0
     while True:
         t0 = time.time()
         poll_live()
         write("live.json", {"generated": int(t0), "window_s": LIVE_S,
                             "sensors": {k: {**sensor_info(k), **meta.get(k, {}),
                                             "rows": sorted([t, v] for t, v in d.items())} for k, d in live.items()}})
-        write("noise.json", {"generated": int(t0), "window_s": LIVE_S, "takeoffs": takeoffs(t0 - LIVE_S),
+        write("noise.json", {"generated": int(t0), "window_s": LIVE_S, "takeoffs": live_takeoffs(t0 - LIVE_S),
+                             "door": current_door(),
                              "sensors": {k: {**NOISE_INFO.get(k, {"name": k, "place": ""}), **noise_meta.get(k, {}),
-                                             "rows": sorted([t, a, p] for t, (a, p) in d.items())} for k, d in noise_live.items()}})
-        if t0 >= next_noise:
-            try: write("noise-history.json", noise_history())
-            except Exception as e: log("noise history:", e)
-            next_noise = t0 + 60
+                                             "rows": sorted([t, *v] for t, v in d.items())} for k, d in noise_live.items()}})
         if t0 >= next_page:
             try:
                 with urllib.request.urlopen(DESK + "/page", timeout=20) as r: data = r.read()
