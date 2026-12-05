@@ -1,0 +1,7 @@
+[Unit]
+Description=Push Galaxy S7 battery level to Home Assistant
+After=network-online.target
+[Service]
+Type=oneshot
+User=matt
+ExecStart=/usr/local/bin/s7-battery-push

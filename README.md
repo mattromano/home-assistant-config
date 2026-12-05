@@ -289,6 +289,14 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
 - Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
   It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
 
+## Galaxy S7 quake node battery (`packages/s7_charger.yaml`)
+The 8gigapi reads the phone's `dumpsys battery` over adb every 2 min (`8gigapi/s7-battery-push`, run by
+`s7-battery.timer`; installed in `/usr/local/bin` and `/etc/systemd/system`) and posts it to a local-only webhook:
+`sensor.s7_battery` (%, with the raw `temperature_c`), `sensor.s7_battery_temperature` (HA shows it in °F) and
+`binary_sensor.s7_charging`. **S7 battery watch** alerts through `script.notify_matt` when the battery is 42 °C or
+more for 5 min, 20% or less, or hasn't reported for 15 min. Not built yet: holding the worn battery at 40-70% with the
+charger's Gosund plug (Tuya, 192.168.4.39), which isn't in Home Assistant.
+
 ## Quake page (`quake-views/`)
 The **Quakes** sidebar dashboard (`/desk-quakes`, `dashboards/desk-quakes.json`) shows `www/quakes/index.html` full
 height:
