@@ -1,0 +1,10 @@
+[Unit]
+Description=Quake deep dives: save each recorded quake's bundle and build its page data
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=matt
+WorkingDirectory=/home/matt/quake-events
+ExecStart=/home/matt/station-relay/.venv/bin/python -W ignore /home/matt/quake-events/quake_events.py
+TimeoutStartSec=600

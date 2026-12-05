@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quake deep dive</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;--grid:#ececec;
+  --hat:#009E73;--lax:#D55E00;--pdr:#0072B2;--phone:#CC79A7;--mic:#4a4a4a;--p:#D55E00;--s:#0072B2;--true:#141414;
+  --sp0:#f4f8fb;--sp1:#08306b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;
+  --pdr:#56B4E9;--mic:#c4c4c4;--s:#56B4E9;--true:#ececec;--sp0:#1b1e21;--sp1:#c6e2f5}}
+:root[data-theme="dark"]{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;--pdr:#56B4E9;--mic:#c4c4c4;--s:#56B4E9;--true:#ececec;--sp0:#1b1e21;--sp1:#c6e2f5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:24px;line-height:1.25;margin:4px 0 4px}
+h2{font-size:17px;margin:0 0 4px}
+a{color:var(--pdr)}
+.lede{color:var(--ink2);margin:0 0 16px;max-width:75ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpi span{font-size:13px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:16px;position:relative}
+.sub{font-size:13px;color:var(--mut);margin:0 0 10px;max-width:90ch}
+svg{display:block;width:100%;overflow:visible}
+svg text{font:12px system-ui,sans-serif;fill:var(--mut)}
+svg text.lab{fill:var(--ink2);font-weight:600}
+.tabs{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden;float:right;margin-left:8px}
+.tabs button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--ink2);padding:4px 12px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink2);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.hodo{border:1px solid var(--rule);border-radius:10px;padding:8px 10px}
+.hodo .nm{font-weight:600;font-size:14px}.hodo .sm{font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;width:100%}
+th,td{text-align:left;padding:6px 8px;border-top:1px solid var(--rule);white-space:nowrap}th{color:var(--mut);font-weight:500}
+.tw{overflow-x:auto}
+.map{position:relative;width:100%;height:420px;overflow:hidden;border-radius:8px;background:var(--grid)}
+.map img{position:absolute;width:256px;height:256px;user-select:none}
+.map svg{position:absolute;left:0;top:0;width:100%;height:100%}
+.map svg text{font-size:12px;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:3px}
+.attr{position:absolute;right:4px;bottom:2px;font-size:10px;color:#555;background:rgba(255,255,255,.7);padding:0 4px;border-radius:3px}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:3}
+.note{font-size:12.5px;color:var(--mut);margin-top:10px;max-width:90ch}
+canvas{width:100%;display:block;image-rendering:pixelated}
+.back{font-size:13px}
+</style></head><body><main>
+<div class="back"><a href="index.html">← Quakes</a></div>
+<h1 id="title">Loading…</h1><p class="lede" id="lede"></p>
+<div class="kpis" id="kpis"></div>
+
+<div class="card"><div><div class="tabs" id="wtabs"><button data-w="15">15 s</button><button data-w="30">30 s</button><button data-w="50">50 s</button></div>
+<h2>Every sensor, lined up</h2></div>
+<p class="sub">Each row is one sensor's shaking (1–15 Hz), scaled to its own peak (printed on the right), against seconds after the quake began. <b style="color:var(--p)">P</b> marks the first (pressure) wave and <b style="color:var(--s)">S</b> the shear wave that does the shaking, as picked on each record. The phone and mics only report once a second. Hover or tap to read a time.</p>
+<div id="stackbox" style="position:relative;overflow:hidden"><svg id="stack"></svg><div class="tip" id="tip"></div></div>
+<div class="lg" id="stacklg"></div></div>
+
+<div class="card"><h2>Where it came from</h2>
+<p class="sub" id="mapsub"></p>
+<div class="map" id="map"></div>
+<div class="lg" id="maplg"></div>
+<p class="note" id="mapnote"></p></div>
+
+<div class="card"><h2>Which way the ground moved first</h2>
+<p class="sub">Seen from above: the ground's sideways motion in the first <span id="fmwin"></span> s of the P wave (filtered <span id="fmband"></span> Hz). The P wave pushes the ground along its path, so that line points back toward the quake; whether the ground rose or fell with it says which end. The arrow is our estimate; the dashed line is the true direction to the USGS epicenter.</p>
+<div class="grid2" id="hodos"></div><p class="note" id="hodonote"></p></div>
+
+<div class="card"><h2>The office Pi's recording as sound-like colors</h2>
+<p class="sub">Spectrogram of the office Pi's x axis: time across, frequency up, darker = more energy (light = more energy in dark mode). A quake lights up a broad band of frequencies at once; footsteps and doors are short and high.</p>
+<div style="position:relative"><canvas id="spec"></canvas><svg id="specax"></svg></div>
+<p class="note" id="specnote"></p></div>
+
+<div class="card"><h2>The numbers</h2><div class="tw"><table id="tbl"></table></div>
+<p class="note">Saved for good on the USB disk under <code>seismo-archive/quakes/<span id="qid"></span>/</code>: the office Pi's full recording, both stations' full 3-axis records (miniSEED) and every other sensor's per-second log.</p></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ID = new URLSearchParams(location.search).get('id');
+const COL = {hat: 'var(--hat)', 'lax-fire': 'var(--lax)', 'playa-del-rey': 'var(--pdr)'};
+const SHORT = {hat: 'Office Pi', 'lax-fire': 'LAX fire', 'playa-del-rey': 'Playa del Rey'};
+let EV, IDX, WIN = 30;
+try { WIN = +localStorage.getItem('qe.win') || 30; } catch (e) {}
+const fmt = (v, d = 1) => v == null ? '–' : (+v).toFixed(d);
+const tstr = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
+
+Promise.all([fetch(`events/${encodeURIComponent(ID)}.json?t=${Date.now()}`, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+             fetch(`events/index.json?t=${Date.now()}`, {cache: 'no-store'}).then(r => r.json()).catch(() => null)])
+  .then(([e, i]) => { EV = e; IDX = i; render(); })
+  .catch(err => { $('#title').textContent = 'No deep dive for this quake'; $('#lede').textContent = 'Pages are made for quakes the office Pi felt or the LAX fire station saw clearly, about 20 minutes after they happen.'; });
+
+const cal = () => (IDX && IDX.calibration) || {sp_km_per_s: EV.sp_km_per_s};
+const hatRot = () => cal().hat_rotation_deg;
+function site(k) { return EV.sites.find(s => s.key === k); }
+
+function render() {
+  const q = EV.quake; document.title = `M${q.mag} quake`;
+  $('#qid').textContent = EV.id;
+  $('#title').textContent = `M${fmt(q.mag, 2)} · ${q.place}`;
+  $('#lede').innerHTML = `${esc(tstr(q.time))} · ${fmt(q.dist_km)} km from home, ${fmt(q.depth_km)} km deep · office Pi verdict: <b>${esc(q.verdict)}</b>${q.felt ? ` · ${q.felt} people reported feeling it to USGS` : ''} · <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS page</a>`;
+  const h = site('hat'), lf = site('lax-fire'), k = cal().sp_km_per_s;
+  const spd = h && h.sp_s ? Math.sqrt(Math.max(0, (h.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)) : null;
+  $('#kpis').innerHTML = [
+    [h ? fmt(h.peak_mg) + ' mg' : '–', 'office Pi peak'],
+    [lf ? fmt(lf.peak_mg, 2) + ' mg' : '–', 'LAX fire station peak'],
+    [h && h.p != null ? '+' + fmt(h.p) + ' s' : '–', 'first wave at the Pi'],
+    [h && h.s != null ? '+' + fmt(h.s) + ' s' : '–', 'main jolt at the Pi'],
+    [spd != null ? '~' + fmt(spd, 0) + ' km' : '–', `distance from the S−P gap (USGS: ${fmt(q.dist_km)})`],
+    [q.our_mag != null ? 'M' + fmt(q.our_mag) : '–', `our magnitude estimate (USGS M${fmt(q.mag, 2)})`]].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
+  syncTabs(); stack(); map(); hodos(); spec(); table();
+}
+
+// 1. the stack
+function syncTabs() { document.querySelectorAll('#wtabs button').forEach(b => b.classList.toggle('on', +b.dataset.w === WIN)); }
+$('#wtabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; WIN = +b.dataset.w; try { localStorage.setItem('qe.win', WIN); } catch (x) {} syncTabs(); stack(); });
+let ROWS = [];
+function stack() {
+  const svg = $('#stack'), W = $('#stackbox').clientWidth, t1 = -5, t2 = WIN - 5;
+  const rows = [];
+  for (const s of EV.sites) s.wave.mg.forEach((v, i) => rows.push({kind: 'wave', site: s, i, name: `${SHORT[s.key] || s.name} ${s.axes[i]}`, col: COL[s.key], v, t0: s.wave.t0, dt: s.wave.dt}));
+  const sec = EV.seconds || {};
+  if (sec['phone-shake']) rows.push({kind: 'sec', name: 'Phone shaking', col: 'var(--phone)', rows: sec['phone-shake'].rows, unit: 'mg'});
+  for (const k of ['office-phone', 'kitchen-show8', 'office-show5']) if (sec[k]) rows.push({kind: 'mic', name: sec[k].name.replace(' mic', ' mic').replace(/ \(.*\)/, ''), col: 'var(--mic)', rows: sec[k].rows});
+  const RH = W < 520 ? 34 : 40, L = W < 520 ? 96 : 130, R = 62, top = 18, H = top + rows.length * RH + 26;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
+  const X = t => L + (t - t1) / (t2 - t1) * (W - L - R);
+  let s = '';
+  const step = WIN <= 15 ? 1 : WIN <= 30 ? 5 : 10;
+  for (let t = Math.ceil(t1 / step) * step; t <= t2; t += step) s += `<line x1="${X(t)}" x2="${X(t)}" y1="${top - 4}" y2="${H - 22}" stroke="var(--grid)"/><text x="${X(t)}" y="${H - 6}" text-anchor="middle">${t === 0 ? 'origin' : (t > 0 ? '+' : '') + t + ' s'}</text>`;
+  s += `<line x1="${X(0)}" x2="${X(0)}" y1="${top - 4}" y2="${H - 22}" stroke="var(--mut)" stroke-dasharray="3 3"/>`;
+  rows.forEach((r, j) => {
+    const y0 = top + j * RH + RH / 2, amp = RH * 0.46;
+    if (j && rows[j - 1].site !== r.site) s += `<line x1="0" x2="${W}" y1="${top + j * RH}" y2="${top + j * RH}" stroke="var(--rule)"/>`;
+    s += `<text class="lab" x="0" y="${y0 + 4}">${esc(r.name)}</text>`;
+    if (r.kind === 'wave') {
+      const i0 = Math.max(0, Math.floor((t1 - r.t0) / r.dt)), i1 = Math.min(r.v.length - 1, Math.ceil((t2 - r.t0) / r.dt));
+      let pk = 0; for (let i = i0; i <= i1; i++) pk = Math.max(pk, Math.abs(r.v[i]));
+      const px = (W - L - R) / (i1 - i0 + 1), stride = Math.max(1, Math.floor(1 / px / 2));
+      let d = '';
+      for (let i = i0; i <= i1; i += stride) {      // min/max per stride so peaks survive thinning
+        let lo = r.v[i], hi = r.v[i]; for (let k = i; k < Math.min(i + stride, i1 + 1); k++) { lo = Math.min(lo, r.v[k]); hi = Math.max(hi, r.v[k]); }
+        const x = X(r.t0 + i * r.dt).toFixed(1);
+        d += (d ? 'L' : 'M') + x + ',' + (y0 - hi / (pk || 1) * amp).toFixed(1) + 'L' + x + ',' + (y0 - lo / (pk || 1) * amp).toFixed(1);
+      }
+      s += `<path d="${d}" fill="none" stroke="${r.col}" stroke-width="1" stroke-linejoin="round"/>`;
+      s += `<text x="${W}" y="${y0 + 4}" text-anchor="end">${pk < 1 ? pk.toFixed(2) : pk.toFixed(1)} mg</text>`;
+      if (r.i === 0) {
+        for (const [t, c, l] of [[r.site.p, 'var(--p)', 'P'], [r.site.s, 'var(--s)', 'S']]) if (t != null && t >= t1 && t <= t2)
+          s += `<line x1="${X(t)}" x2="${X(t)}" y1="${top + j * RH + 2}" y2="${top + (j + 3) * RH - 2}" stroke="${c}" stroke-width="1.5"/><text x="${X(t) + 3}" y="${top + j * RH + 11}" style="fill:${c};font-weight:600">${l}</text>`;
+        for (const g of r.site.gaps || []) if (g[1] > t1 && g[0] < t2) s += `<rect x="${X(Math.max(t1, g[0]))}" y="${top + j * RH}" width="${Math.max(1, X(Math.min(t2, g[1])) - X(Math.max(t1, g[0])))}" height="${3 * RH}" fill="var(--grid)" opacity=".8"><title>no data</title></rect>`;
+      }
+    } else {
+      const rs = r.rows.filter(x => x[0] >= t1 - 1 && x[0] <= t2);
+      if (r.kind === 'mic') {
+        const base = median(r.rows.filter(x => x[0] < -2).map(x => x[1])), vals = rs.map(x => x[1] - base), pk = Math.max(10, ...vals);
+        let d = ''; for (const [t, v] of rs) d += (d ? 'L' : 'M') + X(t + 0.5).toFixed(1) + ',' + (y0 + amp - Math.max(0, v - base) / pk * 2 * amp).toFixed(1);
+        s += `<path d="${d}" fill="none" stroke="${r.col}" stroke-width="1.5"/><text x="${W}" y="${y0 + 4}" text-anchor="end">+${pk.toFixed(0)} dB</text>`;
+      } else {
+        const pk = Math.max(...rs.map(x => x[1]), 0.1);
+        for (const [t, v] of rs) s += `<rect x="${X(t)}" width="${Math.max(1, X(t + 1) - X(t) - 1)}" y="${y0 + amp - v / pk * 2 * amp}" height="${v / pk * 2 * amp}" fill="${r.col}" rx="1"/>`;
+        s += `<text x="${W}" y="${y0 + 4}" text-anchor="end">${pk.toFixed(1)} mg</text>`;
+      }
+    }
+  });
+  s += `<line id="xh" x1="0" x2="0" y1="${top - 4}" y2="${H - 22}" stroke="var(--ink)" opacity="0"/>`;
+  svg.innerHTML = s; ROWS = {X, L, R, W, t1, t2};
+  $('#stacklg').innerHTML = EV.sites.map(x => `<span><i class="dot" style="background:${COL[x.key]}"></i>${esc(x.name)}</span>`).join('') + `<span><i class="dot" style="background:var(--phone)"></i>Phone</span><span><i class="dot" style="background:var(--mic)"></i>Mics: dB above their usual level</span>`;
+}
+const median = a => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+function hover(e) {
+  if (!ROWS.X) return; const b = $('#stack').getBoundingClientRect(), x = (e.touches ? e.touches[0].clientX : e.clientX) - b.left;
+  const t = ROWS.t1 + (x - ROWS.L) / (ROWS.W - ROWS.L - ROWS.R) * (ROWS.t2 - ROWS.t1);
+  const xh = $('#xh'), tip = $('#tip');
+  if (t < ROWS.t1 || t > ROWS.t2) { xh.setAttribute('opacity', 0); tip.style.display = 'none'; return; }
+  xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('opacity', .5);
+  const near = EV.sites.flatMap(s => [[s.p, 'P at ' + (SHORT[s.key] || s.key)], [s.s, 'S at ' + (SHORT[s.key] || s.key)]]).filter(([v]) => v != null && Math.abs(v - t) < 0.4).map(x => x[1]);
+  tip.innerHTML = `<b>${t >= 0 ? '+' : ''}${t.toFixed(2)} s</b> after origin${near.length ? '<br>' + near.join(', ') : ''}`;
+  tip.style.display = 'block'; tip.style.left = Math.min(x + 10, b.width - 160) + 'px'; tip.style.top = '4px';
+}
+$('#stack').addEventListener('mousemove', hover); $('#stack').addEventListener('touchmove', hover, {passive: true});
+$('#stack').addEventListener('mouseleave', () => { $('#tip').style.display = 'none'; $('#xh') && $('#xh').setAttribute('opacity', 0); });
+
+// 2. map: tiles + rings + arrows
+function map() {
+  const box = $('#map'), W = box.clientWidth, H = box.clientHeight, q = EV.quake, k = cal().sp_km_per_s;
+  const pts = [EV.home, EV.epicenter, ...EV.sites.map(s => [s.lat, s.lon])].filter(Boolean);
+  const lat0 = pts.reduce((a, p) => a + p[0], 0) / pts.length, lon0 = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const merc = (lat, lon, z) => { const n = 256 * 2 ** z, s = Math.sin(lat * Math.PI / 180); return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+  let Z = 12; const fits = z => pts.every(p => { const a = merc(p[0], p[1], z), c = merc(lat0, lon0, z); return Math.abs(a[0] - c[0]) < W / 2 - 50 && Math.abs(a[1] - c[1]) < H / 2 - 40; });
+  while (Z > 8 && !fits(Z)) Z--;
+  const c = merc(lat0, lon0, Z), ox = c[0] - W / 2, oy = c[1] - H / 2, P = (lat, lon) => { const m = merc(lat, lon, Z); return [m[0] - ox, m[1] - oy]; };
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches, style = dark ? 'Dark_Gray_Base' : 'Light_Gray_Base';
+  let html = '';
+  for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + W) / 256); tx++) for (let ty = Math.floor(oy / 256); ty <= Math.floor((oy + H) / 256); ty++)
+    html += `<img alt="" src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${style}/MapServer/tile/${Z}/${ty}/${tx}" style="left:${tx * 256 - ox}px;top:${ty * 256 - oy}px">`;
+  const kmPx = (lat) => { const a = P(lat, 0), b = P(lat + 0.1, 0); return Math.abs(a[1] - b[1]) / 11.12; };
+  let s = '';
+  // S-P rings: epicentral distance from each site's S-P gap
+  for (const x of EV.sites) if (x.sp_s) {
+    const r = Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)), [px, py] = P(x.lat, x.lon);
+    s += `<circle cx="${px}" cy="${py}" r="${r * kmPx(x.lat)}" fill="none" stroke="${COL[x.key]}" stroke-width="2" stroke-dasharray="${x.key === 'hat' ? '0' : '6 4'}" opacity=".9"/>`;
+  }
+  // first-motion arrows (stations; the Pi once its compass is set)
+  for (const x of EV.sites) {
+    const fm = x.first_motion; if (!fm) continue;
+    let baz = fm.baz; if (x.key === 'hat') { if (hatRot() == null) continue; baz = (fm.baz + hatRot() + 360) % 360; }
+    const [px, py] = P(x.lat, x.lon), len = 10 * kmPx(x.lat), a = baz * Math.PI / 180;
+    s += `<line x1="${px}" y1="${py}" x2="${px + Math.sin(a) * len}" y2="${py - Math.cos(a) * len}" stroke="${COL[x.key]}" stroke-width="3" marker-end="url(#ah-${x.key})"/>`;
+    s += `<defs><marker id="ah-${x.key}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="${COL[x.key]}"/></marker></defs>`;
+  }
+  for (const x of EV.sites) { if (x.key === 'hat') continue; const [px, py] = P(x.lat, x.lon); s += `<rect x="${px - 5}" y="${py - 5}" width="10" height="10" fill="${COL[x.key]}" stroke="var(--card)" stroke-width="2"/><text x="${px + 9}" y="${py + 4}">${esc(SHORT[x.key])}</text>`; }
+  const [hx, hy] = P(EV.home[0], EV.home[1]); s += `<circle cx="${hx}" cy="${hy}" r="6" fill="var(--hat)" stroke="var(--card)" stroke-width="2"/><text x="${hx + 9}" y="${hy - 6}">Home (office Pi)</text>`;
+  if (EV.epicenter) { const [ex, ey] = P(EV.epicenter[0], EV.epicenter[1]); s += `<path d="${star(ex, ey, 11, 5)}" fill="var(--ink)" stroke="var(--card)" stroke-width="1.5"/><text x="${ex + 13}" y="${ey + 4}">USGS epicenter</text>`; }
+  // scale bar
+  const sb = 5 * kmPx(lat0); s += `<line x1="12" x2="${12 + sb}" y1="${H - 14}" y2="${H - 14}" stroke="var(--ink)" stroke-width="2"/><text x="12" y="${H - 20}">5 km</text>`;
+  box.innerHTML = html + `<svg viewBox="0 0 ${W} ${H}">${s}</svg><div class="attr">Esri, HERE, Garmin, © OpenStreetMap</div>`;
+  const hs = site('hat');
+  $('#mapsub').innerHTML = `Rings: how far each sensor thinks the epicenter is, from the gap between its P and S waves (${fmt(k, 2)} km per second of gap at ${fmt(q.depth_km)} km depth, fitted to our recorded quakes: the LA basin's soft sediments slow the S wave a lot). Arrows: the direction the first wave came from at each station. Where they agree is our own fix on the quake, with no help from USGS.`;
+  $('#maplg').innerHTML = EV.sites.map(x => `<span><i class="dot" style="background:${COL[x.key]}"></i>${esc(SHORT[x.key])}: ${x.sp_s ? `S−P ${fmt(x.sp_s, 2)} s → ${fmt(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)))} km (true ${fmt(x.dist_true_km)})` : 'no S−P'}</span>`).join('');
+  $('#mapnote').textContent = `The office Pi's ring is solid; the stations' are dashed. The three sensors are close together, so their rings nearly overlap and only pin the distance; the arrows supply the direction.`;
+}
+function star(x, y, R, r) { let d = ''; for (let i = 0; i < 10; i++) { const a = Math.PI / 5 * i - Math.PI / 2, rr = i % 2 ? r : R; d += (i ? 'L' : 'M') + (x + Math.cos(a) * rr).toFixed(1) + ',' + (y + Math.sin(a) * rr).toFixed(1); } return d + 'z'; }
+
+// 3. hodograms
+function hodos() {
+  const any = EV.sites.find(s => s.first_motion); if (!any) { $('#hodos').innerHTML = '<p class="sub">No clear first wave on any sensor.</p>'; return; }
+  $('#fmwin').textContent = any.first_motion.win_s; $('#fmband').textContent = any.first_motion.band.join('–');
+  const rot = hatRot(), calOnThis = IDX && IDX.calibration && IDX.calibration.hat_n === 1 && rot != null;
+  $('#hodos').innerHTML = EV.sites.map(x => {
+    const fm = x.first_motion; if (!fm) return `<div class="hodo"><div class="nm">${esc(x.name)}</div><div class="sm">No clear first wave.</div></div>`;
+    const isHat = x.key === 'hat', r = isHat ? (rot ?? 0) : 0, S = 200, C = S / 2;
+    const mo = fm.motion.map(([e, n]) => { const a = r * Math.PI / 180; return [e * Math.cos(a) + n * Math.sin(a), -e * Math.sin(a) + n * Math.cos(a)]; });
+    const pk = Math.max(...mo.map(([e, n]) => Math.hypot(e, n)), 1e-9), sc = (C - 18) / pk;
+    let d = ''; mo.forEach(([e, n], i) => d += (i ? 'L' : 'M') + (C + e * sc).toFixed(1) + ',' + (C - n * sc).toFixed(1));
+    const baz = isHat ? (rot == null ? null : (fm.baz + rot + 360) % 360) : fm.baz;
+    const arrow = baz == null ? '' : (a => `<line x1="${C}" y1="${C}" x2="${C + Math.sin(a) * (C - 8)}" y2="${C - Math.cos(a) * (C - 8)}" stroke="${COL[x.key]}" stroke-width="3" marker-end="url(#h-${x.key})"/><defs><marker id="h-${x.key}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="${COL[x.key]}"/></marker></defs>`)(baz * Math.PI / 180);
+    const tr = x.true_baz != null ? (a => `<line x1="${C}" y1="${C}" x2="${C + Math.sin(a) * (C - 8)}" y2="${C - Math.cos(a) * (C - 8)}" stroke="var(--true)" stroke-width="1.5" stroke-dasharray="4 3"/>`)(x.true_baz * Math.PI / 180) : '';
+    const err = baz != null && x.true_baz != null ? Math.abs(((baz - x.true_baz + 540) % 360) - 180) : null;
+    return `<div class="hodo"><div class="nm">${esc(x.name)}</div>
+      <svg viewBox="0 0 ${S} ${S}" style="max-width:220px;margin:4px auto">
+        <circle cx="${C}" cy="${C}" r="${C - 8}" fill="none" stroke="var(--rule)"/><line x1="${C}" x2="${C}" y1="6" y2="${S - 6}" stroke="var(--grid)"/><line y1="${C}" y2="${C}" x1="6" x2="${S - 6}" stroke="var(--grid)"/>
+        <text x="${C}" y="16" text-anchor="middle">N</text><text x="${S - 10}" y="${C + 4}" text-anchor="middle">E</text><text x="${C}" y="${S - 6}" text-anchor="middle">S</text><text x="10" y="${C + 4}" text-anchor="middle">W</text>
+        <path d="${d}" fill="none" stroke="${COL[x.key]}" stroke-width="1.2" opacity=".6"/>${tr}${arrow}</svg>
+      <div class="sm">${baz == null ? 'Compass direction of the Pi not known yet' : `From ${fmt(baz, 0)}° (${compass(baz)})`} · true ${fmt(x.true_baz, 0)}°${err != null ? ` · off by ${fmt(err, 0)}°` : ''}<br>straightness ${fmt(fm.linearity * 100, 0)}% (above ~70% is trustworthy)</div></div>`;
+  }).join('');
+  $('#hodonote').textContent = rot == null ? "The office Pi's x and y axes aren't lined up with the compass, so its arrow appears once a quake teaches us how it's turned." :
+    calOnThis ? `The office Pi isn't lined up with the compass: this quake was used to work out that its axes are turned ${fmt(rot, 0)}° (so its arrow here matches by construction). Future quakes test it for real.` :
+    `The office Pi's motion is turned ${fmt(rot, 0)}° to the compass, worked out from ${IDX.calibration.hat_n} earlier quakes.`;
+}
+const compass = d => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(d / 22.5) % 16];
+
+// 4. spectrogram
+function spec() {
+  const sp = EV.spectrogram; if (!sp) return;
+  const cv = $('#spec'), W = cv.parentElement.clientWidth, L = 40, H = 220, ax = $('#specax');
+  const nt = sp.t.length, nf = sp.f.length;
+  cv.width = nt; cv.height = nf; cv.style.cssText = `position:absolute;left:${L}px;top:6px;width:${W - L - 8}px;height:${H - 32}px`;
+  const c0 = hex(css('--sp0')), c1 = hex(css('--sp1')), g = cv.getContext('2d'), img = g.createImageData(nt, nf);
+  const lo = sp.lo, hi = sp.hi;
+  for (let fi = 0; fi < nf; fi++) for (let ti = 0; ti < nt; ti++) {
+    const v = Math.min(1, Math.max(0, (sp.db[fi][ti] - lo) / (hi - lo))) ** 0.8, o = ((nf - 1 - fi) * nt + ti) * 4;
+    for (let k = 0; k < 3; k++) img.data[o + k] = c0[k] + (c1[k] - c0[k]) * v; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const X = t => L + (t - sp.t[0]) / (sp.t[nt - 1] - sp.t[0]) * (W - L - 8), Y = f => 6 + (1 - f / sp.f[nf - 1]) * (H - 32);
+  let s = '';
+  for (const f of [0, 10, 20, 30, 40]) if (f <= sp.f[nf - 1]) s += `<text x="${L - 6}" y="${Y(f) + 4}" text-anchor="end">${f}</text>`;
+  s += `<text x="0" y="12">Hz</text>`;
+  for (let t = -10; t <= 40; t += 10) s += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle">${t === 0 ? 'origin' : (t > 0 ? '+' : '') + t + ' s'}</text>`;
+  const h = site('hat'); if (h) for (const [t, c, l] of [[h.p, 'var(--p)', 'P'], [h.s, 'var(--s)', 'S']]) if (t != null) s += `<line x1="${X(t)}" x2="${X(t)}" y1="6" y2="${H - 26}" stroke="${c}" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${X(t) + 3}" y="18" style="fill:${c};font-weight:600">${l}</text>`;
+  ax.setAttribute('viewBox', `0 0 ${W} ${H}`); ax.style.height = H + 'px'; ax.innerHTML = s;
+  // dominant frequency in the 3 s after S
+  if (h && h.s != null) {
+    const ti = sp.t.map((t, i) => [t, i]).filter(([t]) => t >= h.s && t <= h.s + 3).map(x => x[1]);
+    if (ti.length) { let best = 0, bf = 0; sp.f.forEach((f, fi) => { if (f < 1) return; const e = ti.reduce((a, i) => a + 10 ** (sp.db[fi][i] / 10), 0); if (e > best) { best = e; bf = f; } });
+      $('#specnote').textContent = `Strongest shaking in the 3 s after the S wave: about ${bf.toFixed(0)} Hz.`; }
+  }
+}
+const hex = v => { v = v.replace('#', ''); return [0, 2, 4].map(i => parseInt(v.slice(i, i + 2), 16)); };
+
+// 5. table
+function table() {
+  const k = cal().sp_km_per_s;
+  $('#tbl').innerHTML = `<tr><th>Sensor</th><th>Peak</th><th>Noise</th><th>P</th><th>S</th><th>S−P</th><th>Distance from S−P</th><th>True distance</th><th>First-wave direction</th><th>True direction</th></tr>` +
+    EV.sites.map(x => { const fm = x.first_motion, rot = x.key === 'hat' ? hatRot() : 0, baz = fm && rot != null ? (fm.baz + rot + 360) % 360 : null;
+      return `<tr><td><i class="dot" style="background:${COL[x.key]}"></i>${esc(x.name)}</td><td>${fmt(x.peak_mg, 2)} mg</td><td>${fmt(x.noise_mg, 3)} mg</td><td>${x.p != null ? '+' + fmt(x.p, 2) + ' s' : '–'}</td><td>${x.s != null ? '+' + fmt(x.s, 2) + ' s' : '–'}</td>
+      <td>${x.sp_s ? fmt(x.sp_s, 2) + ' s' : '–'}</td><td>${x.sp_s ? fmt(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (EV.quake.depth_km || 0) ** 2))) + ' km' : '–'}</td><td>${fmt(x.dist_true_km)} km</td>
+      <td>${baz != null ? fmt(baz, 0) + '° ' + compass(baz) : '–'}</td><td>${x.true_baz != null ? fmt(x.true_baz, 0) + '°' : '–'}</td></tr>`; }).join('');
+}
+// redraw when the layout settles or the width changes (phones report the final width a moment after load)
+let rz, lastW = 0;
+new ResizeObserver(() => { const w = $('#stackbox').clientWidth; if (!EV || w === lastW) return; lastW = w; clearTimeout(rz); rz = setTimeout(render, 100); }).observe($('#stackbox'));
+</script></body></html>
