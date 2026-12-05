@@ -81,6 +81,9 @@ const COL = {hat: 'var(--hat)', 'lax-fire': 'var(--lax)', 'playa-del-rey': 'var(
 const SHORT = {hat: 'Office Pi', 'lax-fire': 'LAX fire', 'playa-del-rey': 'Playa del Rey'};
 let EV, IDX, WIN = 30;
 try { WIN = +localStorage.getItem('qe.win') || 30; } catch (e) {}
+// distances are kept in km and shown in miles
+const MI = 0.621371, mi = (km, d = 1) => km == null ? '–' : (km * MI).toFixed(d) + ' mi';
+const place = p => String(p || '').replace(/(\d+(?:\.\d+)?) km/, (_, n) => Math.round(n * MI) + ' mi');
 const fmt = (v, d = 1) => v == null ? '–' : (+v).toFixed(d);
 const tstr = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
 
@@ -96,8 +99,8 @@ function site(k) { return EV.sites.find(s => s.key === k); }
 function render() {
   const q = EV.quake; document.title = `M${q.mag} quake`;
   $('#qid').textContent = EV.id;
-  $('#title').textContent = `M${fmt(q.mag, 2)} · ${q.place}`;
-  $('#lede').innerHTML = `${esc(tstr(q.time))} · ${fmt(q.dist_km)} km from home, ${fmt(q.depth_km)} km deep · office Pi verdict: <b>${esc(q.verdict)}</b>${q.felt ? ` · ${q.felt} people reported feeling it to USGS` : ''} · <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS page</a>`;
+  $('#title').textContent = `M${fmt(q.mag, 2)} · ${place(q.place)}`;
+  $('#lede').innerHTML = `${esc(tstr(q.time))} · ${mi(q.dist_km)} from home, ${mi(q.depth_km)} deep · office Pi verdict: <b>${esc(q.verdict)}</b>${q.felt ? ` · ${q.felt} people reported feeling it to USGS` : ''} · <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS page</a>`;
   const h = site('hat'), lf = site('lax-fire'), k = cal().sp_km_per_s;
   const spd = h && h.sp_s ? Math.sqrt(Math.max(0, (h.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)) : null;
   $('#kpis').innerHTML = [
@@ -105,7 +108,7 @@ function render() {
     [lf ? fmt(lf.peak_mg, 2) + ' mg' : '–', 'LAX fire station peak'],
     [h && h.p != null ? '+' + fmt(h.p) + ' s' : '–', 'first wave at the Pi'],
     [h && h.s != null ? '+' + fmt(h.s) + ' s' : '–', 'main jolt at the Pi'],
-    [spd != null ? '~' + fmt(spd, 0) + ' km' : '–', `distance from the S−P gap (USGS: ${fmt(q.dist_km)})`],
+    [spd != null ? '~' + mi(spd, 0) : '–', `distance from the S−P gap (USGS: ${mi(q.dist_km)})`],
     [q.our_mag != null ? 'M' + fmt(q.our_mag) : '–', `our magnitude estimate (USGS M${fmt(q.mag, 2)})`]].map(([b, s]) => `<div class="kpi"><b>${b}</b><span>${esc(s)}</span></div>`).join('');
   syncTabs(); stack(); map(); hodos(); spec(); table();
 }
@@ -212,11 +215,11 @@ function map() {
   const [hx, hy] = P(EV.home[0], EV.home[1]); s += `<circle cx="${hx}" cy="${hy}" r="6" fill="var(--hat)" stroke="var(--card)" stroke-width="2"/><text x="${hx + 9}" y="${hy - 6}">Home (office Pi)</text>`;
   if (EV.epicenter) { const [ex, ey] = P(EV.epicenter[0], EV.epicenter[1]); s += `<path d="${star(ex, ey, 11, 5)}" fill="var(--ink)" stroke="var(--card)" stroke-width="1.5"/><text x="${ex + 13}" y="${ey + 4}">USGS epicenter</text>`; }
   // scale bar
-  const sb = 5 * kmPx(lat0); s += `<line x1="12" x2="${12 + sb}" y1="${H - 14}" y2="${H - 14}" stroke="var(--ink)" stroke-width="2"/><text x="12" y="${H - 20}">5 km</text>`;
+  const sb = 3 / MI * kmPx(lat0); s += `<line x1="12" x2="${12 + sb}" y1="${H - 14}" y2="${H - 14}" stroke="var(--ink)" stroke-width="2"/><text x="12" y="${H - 20}">3 mi</text>`;
   box.innerHTML = html + `<svg viewBox="0 0 ${W} ${H}">${s}</svg><div class="attr">Esri, HERE, Garmin, © OpenStreetMap</div>`;
   const hs = site('hat');
-  $('#mapsub').innerHTML = `Rings: how far each sensor thinks the epicenter is, from the gap between its P and S waves (${fmt(k, 2)} km per second of gap at ${fmt(q.depth_km)} km depth, fitted to our recorded quakes: the LA basin's soft sediments slow the S wave a lot). Arrows: the direction the first wave came from at each station. Where they agree is our own fix on the quake, with no help from USGS.`;
-  $('#maplg').innerHTML = EV.sites.map(x => `<span><i class="dot" style="background:${COL[x.key]}"></i>${esc(SHORT[x.key])}: ${x.sp_s ? `S−P ${fmt(x.sp_s, 2)} s → ${fmt(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)))} km (true ${fmt(x.dist_true_km)})` : 'no S−P'}</span>`).join('');
+  $('#mapsub').innerHTML = `Rings: how far each sensor thinks the epicenter is, from the gap between its P and S waves (${fmt(k * MI, 2)} miles per second of gap at ${mi(q.depth_km)} depth, fitted to our recorded quakes: the LA basin's soft sediments slow the S wave a lot). Arrows: the direction the first wave came from at each station. Where they agree is our own fix on the quake, with no help from USGS.`;
+  $('#maplg').innerHTML = EV.sites.map(x => `<span><i class="dot" style="background:${COL[x.key]}"></i>${esc(SHORT[x.key])}: ${x.sp_s ? `S−P ${fmt(x.sp_s, 2)} s → ${mi(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (q.depth_km || 0) ** 2)))} (true ${mi(x.dist_true_km)})` : 'no S−P'}</span>`).join('');
   $('#mapnote').textContent = `The office Pi's ring is solid; the stations' are dashed. The three sensors are close together, so their rings nearly overlap and only pin the distance; the arrows supply the direction.`;
 }
 function star(x, y, R, r) { let d = ''; for (let i = 0; i < 10; i++) { const a = Math.PI / 5 * i - Math.PI / 2, rr = i % 2 ? r : R; d += (i ? 'L' : 'M') + (x + Math.cos(a) * rr).toFixed(1) + ',' + (y + Math.sin(a) * rr).toFixed(1); } return d + 'z'; }
@@ -284,7 +287,7 @@ function table() {
   $('#tbl').innerHTML = `<tr><th>Sensor</th><th>Peak</th><th>Noise</th><th>P</th><th>S</th><th>S−P</th><th>Distance from S−P</th><th>True distance</th><th>First-wave direction</th><th>True direction</th></tr>` +
     EV.sites.map(x => { const fm = x.first_motion, rot = x.key === 'hat' ? hatRot() : 0, baz = fm && rot != null ? (fm.baz + rot + 360) % 360 : null;
       return `<tr><td><i class="dot" style="background:${COL[x.key]}"></i>${esc(x.name)}</td><td>${fmt(x.peak_mg, 2)} mg</td><td>${fmt(x.noise_mg, 3)} mg</td><td>${x.p != null ? '+' + fmt(x.p, 2) + ' s' : '–'}</td><td>${x.s != null ? '+' + fmt(x.s, 2) + ' s' : '–'}</td>
-      <td>${x.sp_s ? fmt(x.sp_s, 2) + ' s' : '–'}</td><td>${x.sp_s ? fmt(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (EV.quake.depth_km || 0) ** 2))) + ' km' : '–'}</td><td>${fmt(x.dist_true_km)} km</td>
+      <td>${x.sp_s ? fmt(x.sp_s, 2) + ' s' : '–'}</td><td>${x.sp_s ? mi(Math.sqrt(Math.max(0, (x.sp_s * k) ** 2 - (EV.quake.depth_km || 0) ** 2))) : '–'}</td><td>${mi(x.dist_true_km)}</td>
       <td>${baz != null ? fmt(baz, 0) + '° ' + compass(baz) : '–'}</td><td>${x.true_baz != null ? fmt(x.true_baz, 0) + '°' : '–'}</td></tr>`; }).join('');
 }
 // redraw when the layout settles or the width changes (phones report the final width a moment after load)
