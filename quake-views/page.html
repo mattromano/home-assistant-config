@@ -78,7 +78,7 @@ a{color:var(--felt)}
   <p class="lede" id="lede">Loading…</p>
   <div class="kpis" id="kpis"></div>
   <div id="alertbox"></div>
-  <div class="card" style="margin-bottom:16px"><div class="ctl"><h2>Right now: our sensors</h2><div class="tabs rtabs" style="margin-left:8px"><button data-r="0">mg</button><button data-r="1">× usual</button></div><div class="tabs wtabs"><button data-w="60">1 min</button><button data-w="300">5 min</button><button data-w="600">10 min</button></div></div><p class="sub">Peak shaking each second (1–15 Hz, log scale, fitted to the sensors shown). The dashed line is the 3 mg local-alert level. A quake shows on every sensor at once; a person nearby shows on one. Click a sensor or its legend chip to hide or show it. <b>× usual</b> divides each sensor by its own 10-minute median, so 1× is its normal noise and a small quake shows as the lines lifting together.</p>
+  <div class="card" style="margin-bottom:16px"><div class="ctl"><h2>Right now: our sensors</h2><div class="tabs rtabs" style="margin-left:8px"><button data-r="0">mg</button><button data-r="1">× usual</button></div><div class="tabs wtabs"><button data-w="60">1 min</button><button data-w="300">5 min</button><button data-w="600">10 min</button></div></div><p class="sub">Peak shaking each second (1–15 Hz, log scale, fitted to the sensors shown). The dashed line is the 3 mg local-alert level. A quake shows on every sensor at once; a person nearby shows on one. Click a sensor or its legend chip to hide or show it. <b>× usual</b> averages each sensor over 3 s and divides by the top of its usual noise (its 90th percentile for the last 10 minutes), so quiet time sits flat on 1× and a small quake shows as the lines lifting together.</p>
     <div class="sensors" id="sensors"></div>
     <div class="live" id="livefig"><svg id="live"></svg></div>
     <div class="lg" id="livelg"></div></div>
@@ -237,7 +237,8 @@ const load_ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); r
 const HIDE = new Set(load_('quakes.hide', []));
 let WIN = load_('quakes.win', 600);
 let REL = load_('quakes.rel', 0);   // 1: plot each sensor as a multiple of its own 10-min median (1× = its usual noise)
-const RELG = {bot: 0.5, floor: 3, ticks: [0.5, 1, 2, 3, 5, 10, 30, 100, 300, 1000], thr: null};
+const RELG = {bot: 1, floor: 2, ticks: [1, 1.5, 2, 3, 5, 10, 30, 100, 300, 1000], thr: null};
+// × usual: 3-s average, over that sensor's 90th percentile for the last 10 min; below it reads as 1× (flat)
 const fmtTick = v => v < 0.1 ? v.toFixed(2) : v < 1 ? v.toFixed(1) : String(v);
 let STATIONS = [];   // station keys in display order, for their colours
 const SCOL = k => k === 'sense' ? 'var(--s-sense)' : /phone/.test(k) ? 'var(--s-phone)' : STATIONS.includes(k) ? `var(--s-st${STATIONS.indexOf(k) % 2})` : 'var(--s-other)';
@@ -279,10 +280,17 @@ function liveGroup(keys, g, tilesSel, svgSel, figSel, lgSel) {
   }).join('') || '<div class="empty">No sensors reporting.</div>';
   const svg = $(svgSel), box = $(figSel), W = box.clientWidth, H = box.clientHeight;
   const A = axes(W, H, 40, 22, 8, 10), X = t => A.x0 + (t - t1) / (now - t1) * (A.x1 - A.x0);
-  const med = k => { const v = LV.sensors[k].rows.map(r => r[1]).filter(x => x > 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 1; };
-  const base = Object.fromEntries(vis.map(k => [k, REL ? med(k) : 1]));
-  const val = (k, v) => v / base[k];
-  const shown = vis.flatMap(k => LV.sensors[k].rows.filter(r => r[0] >= t1).map(r => val(k, r[1])));
+  const series = {};
+  for (const k of vis) {
+    let rows = LV.sensors[k].rows.filter(r => r[1] != null);
+    if (REL) {
+      const sm = rows.map((r, i) => { const w = rows.slice(Math.max(0, i - 2), i + 1).filter(x => r[0] - x[0] <= 2); return [r[0], w.reduce((a, x) => a + x[1], 0) / w.length]; });
+      const srt = sm.map(r => r[1]).sort((a, b) => a - b), p90 = srt.length ? srt[Math.floor(srt.length * 0.9)] : 1;
+      rows = sm.map(([t, v]) => [t, Math.max(1, v / (p90 || 1))]);
+    }
+    series[k] = rows;
+  }
+  const shown = vis.flatMap(k => series[k].filter(r => r[0] >= t1).map(r => r[1]));
   if (REL) { G = RELG; TOP = topFor(shown); }
   else { TOP = topFor(shown); G = {...g, bot: botFor(shown, TOP)}; }
   let s = yAxis(A, W);
@@ -293,16 +301,16 @@ function liveGroup(keys, g, tilesSel, svgSel, figSel, lgSel) {
   if (!REL && g.thr && g.thr <= TOP) s += `<line x1="${A.x0}" x2="${A.x1}" y1="${ly(g.thr, A.y0, A.y1)}" y2="${ly(g.thr, A.y0, A.y1)}" stroke="var(--thr)" stroke-dasharray="5 4"/>`;
   for (const k of vis) {
     let d = '', prev = null;
-    for (const [t, v] of LV.sensors[k].rows) {
+    for (const [t, v] of series[k]) {
       if (t < t1) continue;
-      d += (prev != null && t - prev <= 3 ? 'L' : 'M') + X(t).toFixed(1) + ',' + ly(val(k, v), A.y0, A.y1).toFixed(1); prev = t;
+      d += (prev != null && t - prev <= 3 ? 'L' : 'M') + X(t).toFixed(1) + ',' + ly(v, A.y0, A.y1).toFixed(1); prev = t;
     }
     s += `<path d="${d}" fill="none" stroke="${SCOL(k)}" stroke-width="1.4" stroke-linejoin="round" opacity=".9"/>`;
   }
   s += `<text x="${A.x0 + 4}" y="${A.y1 + 10}">${REL ? '× usual' : 'mg'}</text>`;
   svg.innerHTML = s;
   $(lgSel).innerHTML = keys.map(k => `<span class="chip${HIDE.has(k) ? ' off' : ''}" data-k="${esc(k)}" title="Click to hide or show"><i class="dot" style="background:${SCOL(k)}"></i>${esc(LV.sensors[k].name)}</span>`).join('') +
-    (REL ? `<span><i class="dot" style="background:var(--ink2)"></i>1× = each sensor's 10-min median</span>` : g.thr ? `<span><i class="dot" style="background:var(--thr)"></i>3 mg alert level</span>` : '') + `<span style="color:var(--mut)">Updated ${fmtHM(now)}, every 5 s</span>`;
+    (REL ? `<span><i class="dot" style="background:var(--ink2)"></i>1× = top of each sensor's usual noise (3-s average)</span>` : g.thr ? `<span><i class="dot" style="background:var(--thr)"></i>3 mg alert level</span>` : '') + `<span style="color:var(--mut)">Updated ${fmtHM(now)}, every 5 s</span>`;
 }
 
 // filters: clicking a sensor tile or legend chip hides/shows it; the window buttons set 1, 5 or 10 minutes
