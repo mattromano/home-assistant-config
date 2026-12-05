@@ -1,0 +1,12 @@
+#!/bin/sh
+# Reads the Galaxy S7 (192.168.4.38) battery over adb and posts it to HA's local-only webhook.
+# HA side: packages/s7_charger.yaml. Run by s7-battery.timer every 2 minutes.
+PHONE=192.168.4.38:5555
+adb connect $PHONE >/dev/null 2>&1
+OUT=$(timeout 20 adb -s $PHONE shell dumpsys battery 2>/dev/null) || exit 1
+LEVEL=$(echo "$OUT" | awk -F': ' '/^  level:/{print $2; exit}' | tr -d '\r')
+USB=$(echo "$OUT" | awk -F': ' '/USB powered:/{print $2; exit}' | tr -d '\r')
+AC=$(echo "$OUT" | awk -F': ' '/AC powered:/{print $2; exit}' | tr -d '\r')
+TEMP=$(echo "$OUT" | awk -F': ' '/^  temperature:/{print $2; exit}' | tr -d '\r')
+[ -n "$LEVEL" ] || exit 1
+curl -s -m 10 -X POST -H 'Content-Type: application/json'   -d "{\"level\": $LEVEL, \"usb\": \"$USB\", \"ac\": \"$AC\", \"temp\": ${TEMP:-0}}"   http://127.0.0.1:8123/api/webhook/s7-battery-2e9595298e86

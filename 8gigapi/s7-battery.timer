@@ -1,0 +1,7 @@
+[Unit]
+Description=Push Galaxy S7 battery level every 2 minutes
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+[Install]
+WantedBy=timers.target
