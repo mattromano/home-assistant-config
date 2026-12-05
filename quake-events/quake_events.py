@@ -106,12 +106,64 @@ def first_motion(z, n, e, fs, t, p):
             "band": list(FM_BAND), "win_s": FM_WIN}
 
 
+def near_gap(gaps, p):
+    """A pick right after missing data is the gap ending, not a wave."""
+    return p is not None and any(g[0] - 1 <= p <= g[1] + 5 for g in gaps or [])
+
+
 def get(url, timeout=30):
     return urllib.request.urlopen(url, timeout=timeout).read()
 
 
 WAVE = "/mnt/usb1/seismo-archive/wave"     # desk-sense's waveform files, archived from the Pi by archive-sync
 HAT_FS, HAT_LSB = 119.0, 0.122e-3            # samples/s after desk-sense's decimation; g per count (lsm.SCALE)
+
+
+def records_to_grid(blobs, fs, lsb, T, before, after):
+    """desk-sense-format waveform records ([t0 f64][n u16] + n*(x,y,z) i16) -> x/y/z in g on an even fs grid
+    from T-before to T+after. Each record's samples run from its own start time; gaps are held at the resting
+    value and listed (s after T)."""
+    import struct
+    t1, t2 = T - before, T + after; ts, xs = [], []
+    for d in blobs:
+        i = 0
+        while i + 10 <= len(d):
+            t0, n = struct.unpack_from("<dH", d, i)
+            if not (1.7e9 <= t0 <= 2.2e9 and 0 < n <= 4000) or i + 10 + n * 6 > len(d): i += 1; continue
+            i += 10; blk = np.frombuffer(d, "<i2", n * 3, i).reshape(n, 3); i += n * 6
+            if t0 + n / fs >= t1 and t0 <= t2: ts.append(t0 + np.arange(n) / fs); xs.append(blk)
+    if not ts: return None
+    t = np.concatenate(ts); x = np.concatenate(xs).astype(float) * lsb
+    o = np.argsort(t); t, x = t[o], x[o]
+    grid = t1 + np.arange(int((t2 - t1) * fs)) / fs
+    idx = np.clip(np.searchsorted(t, grid), 1, len(t) - 1)
+    near = np.where(np.abs(t[idx] - grid) < np.abs(t[idx - 1] - grid), idx, idx - 1)
+    ok = np.abs(t[near] - grid) <= 1.5 / fs
+    if not ok.any(): return None
+    out = np.zeros((3, len(grid)))
+    for k in range(3):
+        out[k] = np.interp(grid, t, x[:, k]); out[k][~ok] = np.median(out[k][ok])
+    gaps, inn = [], False
+    for g, flag in zip(grid, ok):
+        if not flag and not inn: gaps.append([round(g - T, 2), None]); inn = True
+        elif flag and inn: gaps[-1][1] = round(g - T, 2); inn = False
+    if inn: gaps[-1][1] = round(t2 - T, 2)
+    return {"fs": fs, "t0": float(grid[0]), "xyz": out, "gaps": [g for g in gaps if g[1] - g[0] >= 0.05]}
+
+
+PHONE = {"adb": "192.168.4.38:5555", "dir": "/sdcard/Android/data/com.quakenode/files/wave", "fs": 100.0, "lsb": 1 / 8192}
+
+
+def fetch_phone(T, before=60, after=120):
+    """The Quake Node phone's raw accelerometer (app v0.3.0+, kept 3 days on the phone), pulled over adb."""
+    import subprocess
+    hours = sorted({time.strftime("%Y%m%d-%H", time.localtime(T + d)) for d in (-before, 0, after)})
+    subprocess.run(["adb", "connect", PHONE["adb"]], capture_output=True, timeout=20)
+    blobs = []
+    for h in hours:
+        r = subprocess.run(["adb", "-s", PHONE["adb"], "exec-out", "cat", f"{PHONE['dir']}/{h}.bin"], capture_output=True, timeout=120)
+        if r.returncode == 0 and len(r.stdout) > 10 and not r.stdout.startswith(b"cat:"): blobs.append(r.stdout)
+    return records_to_grid(blobs, PHONE["fs"], PHONE["lsb"], T, before, after) if blobs else None
 
 
 def fetch_hat(T, before=60, after=120):
@@ -209,6 +261,13 @@ def process(q, force=False):
     else:
         hat = fetch_hat(T)
         if hat: np.savez_compressed(hp, fs=hat["fs"], t0=hat["t0"], xyz=hat["xyz"], gaps=np.array(hat["gaps"] or np.zeros((0, 2))))
+    pp = os.path.join(folder, "phone.npz"); phone = None
+    if os.path.exists(pp) and not force:
+        z = np.load(pp); phone = {"fs": float(z["fs"]), "t0": float(z["t0"]), "xyz": z["xyz"], "gaps": z["gaps"].tolist()}
+    else:
+        try: phone = fetch_phone(T)
+        except Exception as e: log("phone fetch failed:", e)
+        if phone: np.savez_compressed(pp, fs=phone["fs"], t0=phone["t0"], xyz=phone["xyz"], gaps=np.array(phone["gaps"] or np.zeros((0, 2))))
     sp = os.path.join(folder, "stations.mseed"); sta = {}
     if os.path.exists(sp) and os.path.exists(sp + ".json") and not force:
         st = read(sp); meta = json.load(open(sp + ".json"))
@@ -237,6 +296,7 @@ def process(q, force=False):
         tt = hat["t0"] + np.arange(X.shape[1]) / fs - T
         r = math.hypot(q.get("dist_km") or 0, q.get("depth_km") or 0)
         p, s, pr, sr = picks(X[2], X[0], X[1], fs, tt, r / VP)
+        if near_gap(hat["gaps"], p): p = s = None
         R = (hat["xyz"] - np.median(hat["xyz"], axis=1, keepdims=True)) * 1000
         # in the Pi's own axes, x as "east", y as "north"; the HAT reads -1 g on z at rest, so up is -z
         fm = first_motion(-R[2], R[1], R[0], fs, tt, p) if p else None
@@ -247,6 +307,20 @@ def process(q, force=False):
                       "gaps": [g for g in hat["gaps"] if g[1] > -10 and g[0] < 40], "wave": wave_out(X, fs, hat["t0"], T)})
         ev["spectrogram"] = spectrogram(np.linalg.norm(X, axis=0) if False else X[0], fs, hat["t0"], T)
         ev["spectrogram"]["axis"] = "x"
+    if phone:
+        fs = phone["fs"]; X = np.array([bp(c, fs) for c in phone["xyz"]]) * 1000
+        tt = phone["t0"] + np.arange(X.shape[1]) / fs - T
+        r = math.hypot(q.get("dist_km") or 0, q.get("depth_km") or 0)
+        p, s, pr, sr = picks(X[2], X[0], X[1], fs, tt, r / VP)
+        if near_gap(phone["gaps"], p): p = s = None
+        R = (phone["xyz"] - np.median(phone["xyz"], axis=1, keepdims=True)) * 1000
+        up = 1.0 if np.median(phone["xyz"][2]) > 0 else -1.0        # face up reads +1 g on z
+        fm = first_motion(up * R[2], R[1], R[0], fs, tt, p) if p else None
+        noise = float(np.percentile(np.abs(X[:, (tt > -20) & (tt < -1)]), 95))
+        sites.append({"key": "phone", "name": "Phone (Quake Node, kitchen)", "lat": HOME[0], "lon": HOME[1], "axes": ["x", "y", "z"],
+                      "oriented": False, "p": p, "s": s, "p_ratio": round(pr, 1), "s_ratio": round(sr, 1),
+                      "first_motion": fm, "noise_mg": round(noise, 3), "peak_mg": round(float(np.abs(X[:, (tt > 0) & (tt < 40)]).max()), 2),
+                      "gaps": [g for g in phone["gaps"] if g[1] > -10 and g[0] < 40], "wave": wave_out(X, fs, phone["t0"], T)})
     for s_ in STATIONS:
         v = sta.get(s_["dev"])
         if not v: continue
@@ -276,10 +350,10 @@ def process(q, force=False):
         if x["p"] is not None and x["s"] is not None:
             x["sp_s"] = round(x["s"] - x["p"], 2); x["sp_km"] = round(x["sp_s"] * SP_KM, 1)
         x["p"] = None if x["p"] is None else round(x["p"], 2); x["s"] = None if x["s"] is None else round(x["s"], 2)
-    hat_site = next((x for x in sites if x["key"] == "hat"), None)
-    if hat_site and hat_site["first_motion"] and epi:
-        # the Pi's axes aren't aligned to the compass: this quake tells us how they're turned
-        hat_site["true_baz"] = round(bearing(HOME, epi), 1)
+    for x in sites:
+        if x["key"] in ("hat", "phone") and x["first_motion"] and epi:
+            # the Pi's and phone's axes aren't aligned to the compass: quakes tell us how they're turned
+            x["true_baz"] = round(bearing(HOME, epi), 1)
     ev["sites"] = sites
     # per-second sensors
     sec = {}
@@ -339,17 +413,19 @@ def main():
     for k, v in old.items(): v["page"] = k in done
     # calibrations from every quake with a page: km per second of S-P (the LA basin's soft sediments slow S waves a lot),
     # and how the office Pi's axes are turned (its x/y aren't lined up with east/north)
-    ks, offs = [], []
+    ks, offs = [], {"hat": [], "phone": []}
     for k in done:
         try: e = json.load(open(os.path.join(OUT, k + ".json")))
         except Exception: continue
         for x in e["sites"]:
             if x.get("sp_s") and x.get("hypo_true_km") and 1.0 <= x["sp_s"] <= 15: ks.append(x["hypo_true_km"] / x["sp_s"])
             fm = x.get("first_motion")
-            if x["key"] == "hat" and fm and fm["linearity"] >= 0.7 and x.get("true_baz") is not None:
-                offs.append(((x["true_baz"] - fm["baz"] + 180) % 360) - 180)
+            if x["key"] in offs and fm and fm["linearity"] >= 0.7 and x.get("true_baz") is not None:
+                offs[x["key"]].append((((x["true_baz"] - fm["baz"] + 180) % 360) - 180, k))
     cal = {"sp_km_per_s": round(float(np.median(ks)), 2) if ks else round(SP_KM, 2), "sp_n": len(ks),
-           "hat_rotation_deg": round(float(np.median(offs)), 1) if offs else None, "hat_n": len(offs)}
+           # rotation (deg) to add to a device's own first-motion direction, and which quakes set it
+           "rotation": {d: {"deg": round(float(np.median([o for o, _ in v])), 1), "n": len(v), "from": [i for _, i in v]} for d, v in offs.items() if v},
+           "hat_rotation_deg": round(float(np.median([o for o, _ in offs["hat"]])), 1) if offs["hat"] else None, "hat_n": len(offs["hat"])}
     os.makedirs(OUT, exist_ok=True)
     json.dump({"generated": time.time(), "calibration": cal, "quakes": sorted(old.values(), key=lambda x: x["time"])},
               open(os.path.join(OUT, "index.json"), "w"), separators=(",", ":"))
