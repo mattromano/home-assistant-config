@@ -156,7 +156,7 @@ automation desk_sense:
               title: Your desk felt a quake
               message: "{{ line }}"
               data:
-                tag: desk-quake
+                tag: "desk-quake-{{ q.time | int(0) }}"
                 push:
                   interruption-level: time-sensitive
 
@@ -189,7 +189,7 @@ automation desk_sense:
           title: Small quake likely
           message: "{{ line }}"
           data:
-            tag: small-quake
+            tag: "small-quake-{{ q.t }}"
             push:
               interruption-level: time-sensitive
 
@@ -215,7 +215,7 @@ automation desk_sense:
           title: Earthquake shaking now
           message: "{{ line }}"
           data:
-            tag: desk-quake
+            tag: "desk-quake-{{ q.time | int(0) }}"
             push:
               interruption-level: time-sensitive
       - action: script.notify_matt

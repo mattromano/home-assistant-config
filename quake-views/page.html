@@ -364,7 +364,7 @@ function renderHist() {
   }).join('') || '<div class="empty">No history yet.</div>';
   document.querySelectorAll('.hist').forEach(el => {
     const k = el.dataset.k, svg = el.querySelector('svg'), W = el.clientWidth, H = el.clientHeight;
-    const A = axes(W, H, 40, 20, 6, 10), X = t => A.x0 + (t - t1) / span * (A.x1 - A.x0);
+    const A = axes(W, H, 40, 20, 18, 10), X = t => A.x0 + (t - t1) / span * (A.x1 - A.x0);   // top 18 px: quake labels sit above the plot
     // re-bucket so each bucket is at least ~1.5 px wide: max of the loudest, median of the typical
     const raw = (HS.sensors[k][RANGE] || []).filter(r => r[0] >= t1 - step && r[0] <= t2);
     const bw = Math.max(step, Math.ceil(span / ((A.x1 - A.x0) / 1.5) / step) * step), byB = new Map();
@@ -404,13 +404,19 @@ function renderHist() {
       seg = [];
     };
     rows.forEach((r, j) => { if (j && r[0] - rows[j - 1][0] > 2 * bw) flush(); seg.push(r); if (r[1] > TOP) clips += `<path d="M${X(r[0] + bw / 2) - 4},${A.y1 + 7}L${X(r[0] + bw / 2) + 4},${A.y1 + 7}L${X(r[0] + bw / 2)},${A.y1}Z" fill="${SCOL(k)}"><title>${fmtMg(r[1])} at ${new Date(r[0] * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}</title></path>`; }); flush();
+    // quake lines go behind the data; labels go in the strip above the plot, biggest first, skipping any that would overlap
+    const placed = [];
+    for (const q of qs.slice().sort((a, b) => b.mag - a.mag)) {
+      const c = q.verdict === 'not felt' ? 'var(--not)' : 'var(--felt)', x = X(q.time);
+      s += `<line x1="${x}" x2="${x}" y1="${A.y1 - 4}" y2="${A.y0}" stroke="${c}" stroke-width="1.2" opacity=".8"><title>M${q.mag} ${esc(place(q.place))}: ${q.verdict}</title></line>`;
+      if (q.mag < 2 && q.verdict === 'not felt') continue;
+      const lab = 'M' + q.mag.toFixed(1), w = lab.length * 6.5 + 4, x0 = Math.min(x - w / 2, A.x1 - w);
+      if (placed.some(([a, b]) => x0 < b && x0 + w > a)) continue;
+      placed.push([x0, x0 + w]);
+      s += `<text x="${x0 + w / 2}" y="${A.y1 - 6}" text-anchor="middle" style="fill:${c};font-size:11px">${lab}</text>`;
+    }
     s += `<path d="${area}" fill="${SCOL(k)}" fill-opacity=".3" stroke="${SCOL(k)}" stroke-opacity=".55" stroke-width=".7"/>`;
     s += `<path d="${line}" fill="none" stroke="${SCOL(k)}" stroke-width="1.6" stroke-linejoin="round"/>` + clips;
-    for (const q of qs) {
-      const c = q.verdict === 'not felt' ? 'var(--not)' : 'var(--felt)';
-      s += `<line x1="${X(q.time)}" x2="${X(q.time)}" y1="${A.y1}" y2="${A.y0}" stroke="${c}" stroke-width="1.5"><title>M${q.mag} ${esc(place(q.place))}: ${q.verdict}</title></line>`;
-      if (q.mag >= 2 || q.verdict !== 'not felt') s += `<text x="${X(q.time) + 3}" y="${A.y1 + 18}" style="fill:${c}">M${q.mag.toFixed(1)}</text>`;
-    }
     if (!rows.length) s += `<text x="${(A.x0 + A.x1) / 2}" y="${(A.y0 + A.y1) / 2}" text-anchor="middle">No data in this range</text>`;
     svg.innerHTML = s;
     const tip = el.querySelector('.tip'), sel = el.querySelector('.sel');
