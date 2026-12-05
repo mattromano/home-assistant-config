@@ -45,7 +45,7 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "influx_buffer_lines": 86400, "quake_max_km": 200,
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
-       "webhook_knock": "", "webhook_shake": "", "webhook_quake": "", "webhook_small_quake": "",
+       "webhook_knock": "", "webhook_shake": "", "webhook_quake": "", "webhook_small_quake": "", "webhook_local_alert": "",
        # small-quake notice (smallquake.py): station-confirmed quakes below the local alert; overrides of smallquake.DEFAULTS
        "small_quake": {}, "small_quake_stations": ["lax-fire", "playa-del-rey"],
        "alert_local_g": 0.003, "alert_local_secs": 3,
@@ -493,6 +493,10 @@ def local_alert(start, peak_g, dur, agreed=None):
                "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r},
                "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur},
                "agree": agreed})
+    post(CFG["webhook_local_alert"], {"time": start, "time_text": time.strftime("%H:%M:%S", time.localtime(start)),
+                                     "peak_mg": round(peak_g * 1000, 1), "mmi": mmi, "mmi_text": txt,
+                                     "mag": est_mag(peak_g, r), "assumed_km": r,
+                                     "agree_dev": (agreed or {}).get("dev") or (agreed or {}).get("fallback") or "?"})
 
 
 def shake_done(ev, alerted):

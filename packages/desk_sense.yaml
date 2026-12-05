@@ -149,6 +149,14 @@ automation desk_sense:
             data:
               title: Your desk felt a quake
               message: "{{ line }}"
+          - action: notify.mobile_app_matts_iphone
+            data:
+              title: Your desk felt a quake
+              message: "{{ line }}"
+              data:
+                tag: desk-quake
+                push:
+                  interruption-level: time-sensitive
 
   - id: desk_small_quake_likely
     alias: Small quake likely (stations + office Pi)
@@ -182,3 +190,33 @@ automation desk_sense:
             tag: small-quake
             push:
               interruption-level: time-sensitive
+
+  - id: desk_local_quake_alert
+    alias: Local quake alert (office Pi + a second sensor)
+    description: >-
+      desk-sense raised its local alert (Sense HAT above 3 mg for 3 s and another sensor agreeing), usually ~10 s
+      after a nearby quake starts. The Echo screens show the alert card on their own; this adds the iPhone and the bell.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret desk_local_quake_webhook
+        allowed_methods: [POST]
+        local_only: true
+    variables:
+      q: "{{ trigger.json }}"
+      line: >-
+        Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }} (est. M{{ q.mag }}
+        if ~{{ q.assumed_km }} km away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
+    actions:
+      - action: notify.mobile_app_matts_iphone
+        data:
+          title: Earthquake shaking now
+          message: "{{ line }}"
+          data:
+            tag: desk-quake
+            push:
+              interruption-level: time-sensitive
+      - action: script.notify_matt
+        data:
+          title: Earthquake shaking now
+          message: "{{ line }}"
