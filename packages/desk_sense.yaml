@@ -149,3 +149,36 @@ automation desk_sense:
             data:
               title: Your desk felt a quake
               message: "{{ line }}"
+
+  - id: desk_small_quake_likely
+    alias: Small quake likely (stations + office Pi)
+    description: >-
+      desk-sense's smallquake.py: LAX fire station and Playa del Rey both spiked, and either LAX fire was big or the
+      office Pi's Sense HAT lifted too. For quakes below the local alert; arrives ~20 s after the shaking, minutes
+      before USGS/ShakeAlert apps. Phone push only (no Echo card).
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret desk_small_quake_webhook
+        allowed_methods: [POST]
+        local_only: true
+    variables:
+      q: "{{ trigger.json }}"
+      line: >-
+        At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
+        office Pi {{ q.hat_x if q.hat_x is not none else '?' }}× their usual.
+        {{ 'Strong station spike.' if q.why == 'lax-fire big' else 'Office Pi felt it too.' }}
+    actions:
+      - action: logbook.log
+        data:
+          name: Desk seismograph
+          entity_id: sensor.desk_last_quake
+          message: "Small quake likely. {{ line }}"
+      - action: notify.mobile_app_matts_iphone
+        data:
+          title: Small quake likely
+          message: "{{ line }}"
+          data:
+            tag: small-quake
+            push:
+              interruption-level: time-sensitive

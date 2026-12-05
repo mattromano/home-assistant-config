@@ -37,6 +37,7 @@ from scipy import signal
 import lsm
 import agree
 import quakecheck
+import smallquake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_gap": 0.7,
@@ -44,7 +45,9 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "influx_buffer_lines": 86400, "quake_max_km": 200,
        "quake_min_mag": 1.0, "usgs_box": [33.2, 34.7, -119.2, -117.6], "home": None,   # [lat, lon], from config.json
        "influx": "http://localhost:8086/write?db=seismo&precision=ms", "port": 8768,
-       "webhook_knock": "", "webhook_shake": "", "webhook_quake": "",
+       "webhook_knock": "", "webhook_shake": "", "webhook_quake": "", "webhook_small_quake": "",
+       # small-quake notice (smallquake.py): station-confirmed quakes below the local alert; overrides of smallquake.DEFAULTS
+       "small_quake": {}, "small_quake_stations": ["lax-fire", "playa-del-rey"],
        "alert_local_g": 0.003, "alert_local_secs": 3,
        # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
@@ -214,7 +217,7 @@ def wave_prune():
 
 # ---------- live state for /status ----------
 STATE = {"minute": collections.deque(maxlen=60), "noise": collections.deque(maxlen=600),
-         "secs": collections.deque(maxlen=300),          # (epoch_s, peak_mg), for the two-sensor check
+         "secs": collections.deque(maxlen=600),          # (epoch_s, peak_mg), for the two-sensor check
          "last_knock": None, "last_shake": None, "samples": 0, "overruns": 0}
 
 
@@ -457,6 +460,33 @@ def confirm_loop():
                 with LOCK: PENDING[:] = [x for x in PENDING if x["start"] != c["start"]]
 
 
+SMALL_FILE = os.path.join(HERE, "small_quakes.json")
+
+
+def small_quake_loop():
+    """Every 2 s: did both stations and the Sense HAT just see a quake too small for the local alert? -> phone notice."""
+    try: hist = json.load(open(SMALL_FILE))
+    except Exception: hist = []
+    last = hist[-1]["t"] if hist else 0
+    a, b = CFG["small_quake_stations"]
+    while True:
+        time.sleep(2)
+        try:
+            now = time.time()
+            with LOCK:
+                st = {d: [(r[0], r[1]) for r in REMOTE.get(d, {}).get("rows", []) if r[1] is not None] for d in (a, b)}
+                recent_local = ALERT.get("kind") == "local" and now - ALERT.get("time", 0) < 300
+            if recent_local: continue
+            r = smallquake.check(st[a], st[b], list(STATE["secs"]), now, last, CFG["small_quake"])
+            if not r: continue
+            last = r["t"]; r["delay_s"] = round(now - r["t"]); r["time_text"] = time.strftime("%H:%M:%S", time.localtime(r["t"]))
+            log("small quake likely", r); post(CFG["webhook_small_quake"], r)
+            hist = (hist + [r])[-200:]
+            json.dump(hist, open(SMALL_FILE + ".tmp", "w")); os.replace(SMALL_FILE + ".tmp", SMALL_FILE)
+        except Exception as e:
+            log("small quake check failed:", e)
+
+
 def local_alert(start, peak_g, dur, agreed=None):
     r = assumed_km(); mmi, txt = est_mmi(peak_g)
     set_alert({"id": f"local-{start}", "kind": "local", "status": "detected", "time": start,
@@ -675,6 +705,7 @@ if __name__ == "__main__":
     threading.Thread(target=influx_loop, daemon=True).start()
     threading.Thread(target=quake_loop, daemon=True).start()
     threading.Thread(target=confirm_loop, daemon=True).start()
+    threading.Thread(target=small_quake_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", CFG["port"]), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log("desk-sense up on :%d" % CFG["port"])
