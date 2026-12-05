@@ -30,8 +30,49 @@ rest:
         icon: mdi:waveform
         value_template: "{{ value_json.verdict }}"
         json_attributes: [mag, place, dist_km, depth_km, time, peak_mg, noise_mg, snr, peak_after_origin_s, p_s, s_s]
+  # Every other sensor feeding desk-sense (POST /remote): the S7 phone (Quake Node), the Echo Shows' mics
+  # (Kitchen Home) and the relayed seismic stations. State = the feeds that haven't posted for 15 min, or "ok".
+  - resource: http://192.168.4.34:8768/remote?n=1
+    scan_interval: 60
+    timeout: 10
+    sensor:
+      - name: Sensor feeds
+        unique_id: desk_sense_remote_feeds
+        icon: mdi:access-point-network
+        value_template: >-
+          {% set want = ['office-phone', 'kitchen-show8', 'office-show5', 'lax-fire', 'playa-del-rey'] %}
+          {% set ns = namespace(stale=[]) %}
+          {% for d in want %}{% if d not in value_json or (value_json[d].age_s | int(99999)) > 900 %}{% set ns.stale = ns.stale + [d] %}{% endif %}{% endfor %}
+          {{ ns.stale | join(', ') if ns.stale else 'ok' }}
 
 automation desk_sense:
+  - id: desk_sense_feeds_watch
+    alias: Sensor feeds watch
+    description: >-
+      Alerts when the S7 phone, an Echo Show mic or a relayed seismic station stops posting to desk-sense for 15 min,
+      or desk-sense itself stops answering for 15 min.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.sensor_feeds
+        not_to: [ok, unavailable, unknown]
+        for: { minutes: 1 }
+        id: stale
+      - trigger: state
+        entity_id: sensor.sensor_feeds
+        to: unavailable
+        for: { minutes: 15 }
+        id: down
+    actions:
+      - action: script.notify_matt
+        data:
+          title: Quake sensors
+          message: >-
+            {% if trigger.id == 'down' %}desk-sense on the Office Pi (192.168.4.34:8768) hasn't answered for 15 min.
+            {% else %}No data for 15 min from: {{ trigger.to_state.state }}.
+            {%- if 'show' in trigger.to_state.state %} Echo Show: check Kitchen Home is in front and has the mic (adb shell pm grant com.kitchenhome android.permission.RECORD_AUDIO).{% endif %}
+            {%- if 'phone' in trigger.to_state.state %} S7 phone: open Quake Node; is it on Wi-Fi and charged?{% endif %}
+            {%- if 'lax-fire' in trigger.to_state.state or 'playa' in trigger.to_state.state %} Stations: check station-relay on the Office Pi.{% endif %}{% endif %}
   - id: desk_knock_office
     alias: Desk knock (office)
     description: Double knock toggles the office light; triple knock steps through office scenes.
