@@ -2,7 +2,7 @@
 # reads the Sense HAT's accelerometer and calls the three webhooks below (ids in secrets.yaml).
 #   double knock = toggle the office light; triple knock = next office scene (Concentrate -> Bright -> Dimmed)
 #   desk shaking that lasts >= 2 s = logbook entry, plus a notification if it's strong (>= 10 mg)
-#   every USGS quake within 200 km is checked against the recording; felt ones notify
+#   every USGS quake within 200 km (125 mi) is checked against the recording; felt ones notify
 input_select:
   office_knock_scene:
     name: Office knock scene
@@ -133,7 +133,9 @@ automation desk_sense:
     variables:
       q: "{{ trigger.json }}"
       line: >-
-        M{{ q.mag }} {{ q.place }} ({{ q.dist_km }} km away):
+        {%- set f = q.place | regex_findall('^([0-9.]+) km') -%}
+        M{{ q.mag }} {{ ((f[0] | float * 0.621371) | round(0) | int ~ ' mi' ~ q.place[(f[0] ~ ' km') | length:]) if f else q.place }}
+        ({{ (q.dist_km | float * 0.621371) | round(1) }} mi away):
         {% if q.verdict in ['felt', 'faint'] %}{{ q.verdict }}, peak {{ q.peak_mg }} mg ({{ q.snr }}x background)
         {%- elif q.verdict == 'not felt' %}not felt (background {{ q.noise_mg }} mg)
         {%- else %}{{ q.verdict }}{% endif %}
@@ -206,7 +208,7 @@ automation desk_sense:
       q: "{{ trigger.json }}"
       line: >-
         Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }} (est. M{{ q.mag }}
-        if ~{{ q.assumed_km }} km away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
+        if ~{{ (q.assumed_km | float * 0.621371) | round(0) | int }} mi away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
     actions:
       - action: notify.mobile_app_matts_iphone
         data:

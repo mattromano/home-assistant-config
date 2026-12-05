@@ -425,7 +425,7 @@ class Spotter:
             runway = None
             if rw and kind == "predepart":
                 runway = complex_of(rw[0])
-                togo = "holding short" if rw[2] else (f"{rw[1] / 1000:.1f} km to the end" if rw[1] >= 1000 else f"{rw[1]} m to the end")
+                togo = "holding short" if rw[2] else (f"{rw[1] / 1609.344:.1f} mi to the end" if rw[1] >= 1609 else f"{round(rw[1] * 3.28084, -2):,.0f} ft to the end")
             elif rw:
                 runway = complex_of(rw[0]) if rw[1] < 6000 else f"{complex_of(rw[0])}, likely"
             what = {"inbound": f"inbound, {dist:.0f} nm from LAX" if dist is not None else "inbound",
