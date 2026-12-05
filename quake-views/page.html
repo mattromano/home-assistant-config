@@ -97,7 +97,7 @@ a{color:var(--felt)}
       <div class="fig" id="calfig"><svg id="cal"></svg></div>
       <div class="lg" id="calnote"></div></div>
   </div>
-  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the Sense HAT Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background.</p>
+  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the Sense HAT Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background. Scores (×) compare the loudest second in the arrival window with the loudest second ordinary noise gives in a window that long: about 1 is noise, 2 faint, 3 felt. The nearby stations are the measuring stick: if they barely moved, the Pi can't have felt it.</p>
     <div id="events"></div></div>
   <div class="card" style="margin-top:16px"><h2>Shaking events</h2><p class="sub">Shaking the Sense HAT Pi caught on its own (2 s or more above the background). Most are people nearby; quakes get matched to USGS. Latest 20.</p>
     <div class="scroll"><table><thead><tr><th>Time</th><th>Length</th><th>Peak</th><th>Est. MMI</th><th>Matched quake</th></tr></thead><tbody id="shakes"></tbody></table></div></div>
@@ -142,7 +142,7 @@ function render() {
   $('#events').innerHTML = qs.length ? qs.slice(0, 60).map((q, i) => `<div class="ev">
     <div><h3><span class="pill" style="background:${COL[q.verdict]};${q.verdict === 'not felt' ? 'color:var(--ink)' : ''}">${esc(q.verdict)}</span>M${q.mag.toFixed(1)}</h3>
       <div class="meta">${esc(q.place)}<br>${fmtT(q.time)} · ${q.dist_km} km away, ${q.depth_km} km deep</div>
-      <div class="nums">Peak ${q.peak_mg} mg vs background ${q.noise_mg} mg (${q.snr}×)<br>
+      <div class="nums">Peak ${q.peak_mg} mg vs background ${q.noise_mg} mg (${q.snr}×)<br>${stationLine(q)}
       Our estimate: MMI ${roman(q.our_mmi)}${q.verdict !== 'not felt' && q.our_mag != null ? ', M' + q.our_mag : ''}${q.cdi ? ` · USGS felt reports: ${roman(q.cdi)} (${q.felt || 0})` : ''}
       ${q.url ? `· <a href="${esc(q.url)}" target="_blank" rel="noopener">USGS</a>` : ''}</div></div>
     <div class="trace" data-i="${i}"><svg></svg></div></div>`).join('') : '<div class="empty">No quakes checked yet. The next one within 200 km will show up here a minute or two after USGS posts it.</div>';
@@ -155,6 +155,15 @@ function render() {
   $('#foot').textContent = `Sensors: the Sense HAT Pi (LSM9DS1, 476 samples/s) and the office phone (Galaxy S7 edge, ~414 samples/s), both band-passed to 1–15 Hz. The nearby seismic stations are public strong-motion instruments (SCEDC), put through the same 1–15 Hz measure. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
     `MMI from peak shaking (Worden et al. 2012); furniture amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
     `Updated ${fmtT(D.generated)}.`;
+}
+
+// The stations as the measuring stick: what each saw in the same window (score: peak vs its noise in a window that long).
+const STNAME = {'lax-fire': 'LAX', 'playa-del-rey': 'Playa'};
+function stationLine(q) {
+  const st = Object.entries(q.stations || {});
+  if (!st.length) return '';
+  const parts = st.map(([k, s]) => s ? `${esc(STNAME[k] || k)} ${s.peak_mg < 0.1 ? s.peak_mg.toFixed(3) : s.peak_mg.toFixed(2)} mg (${s.snr.toFixed(1)}×)` : `${esc(STNAME[k] || k)} no data`);
+  return `Stations: ${parts.join(' · ')}${q.why ? '<br><span style="color:var(--mut)">Ruled out: ' + esc(q.why) + '</span>' : ''}<br>`;
 }
 
 function axes(W, H, L, B, T, R) { return {x0: L, x1: W - R, y0: H - B, y1: T}; }

@@ -230,9 +230,13 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   1.3 mg per second (p99 2.0, max 2.2) and the phone 1.8 mg (p99 3.1, max 4.0). Shaking 4x above background that lasts
   2 s or more goes to the desk-shake webhook (logbook; a notification at 10 mg or more).
 - **USGS check.** Every 5 minutes it pulls quakes in a fixed LA box from the USGS feed (no home location is sent),
-  keeps those within 200 km, and once the shaking should have arrived it compares the recording at the predicted
-  P/S times (6.0 and 3.5 km/s) with the minute before: **felt** (3x background), **faint** (2x) or **not felt**.
-  Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
+  keeps those within 200 km, and once the shaking should have arrived it scores the recording like for like
+  (`quakecheck.py`): the loudest second between the predicted P arrival and the S coda (6.0 and 3.5 km/s), divided
+  by the loudest second ordinary noise gives in a window that long (the median over the 10 minutes before). Noise
+  scores about 1: **felt** at 3x, **faint** at 2x, else **not felt**. The public stations in `quake_reference`
+  (config.json) are the measuring stick: they sit about 30x below the Pi's noise, so if their loudest second was
+  under a quarter of the Pi's noise the Pi can't have felt it, and the verdict is `not felt` with a `why`. Each
+  check stores every station's score too (`stations`), shown on the Quakes page. Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
   Expect roughly M3+ at ~10-15 km to register (a few mg), M2 to sit in the noise. A desk amplifies footsteps and typing,
   so a floor spot would hear smaller quakes; the knocks need the desk.
 - **Estimates.** Intensity (MMI) from the peak shaking (Worden et al. 2012, California; the desk amplifies, so it
