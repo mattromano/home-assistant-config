@@ -164,7 +164,7 @@ automation desk_sense:
     alias: Small quake likely (stations + office Pi)
     description: >-
       desk-sense's smallquake.py: LAX fire station and Playa del Rey both spiked, and either LAX fire was big or the
-      office Pi's Sense HAT lifted too. For quakes below the local alert; arrives ~20 s after the shaking, minutes
+      office Pi's Sense HAT lifted too. Includes a magnitude estimate from LAX fire's peak (±0.3 vs USGS, Dec 2026). For quakes below the local alert; arrives ~20 s after the shaking, minutes
       before USGS/ShakeAlert apps. Phone push only (no Echo card).
     mode: queued
     triggers:
@@ -174,8 +174,12 @@ automation desk_sense:
         local_only: true
     variables:
       q: "{{ trigger.json }}"
+      mag: "{{ q.mag if q.mag is defined and q.mag is not none else none }}"
+      where: >-
+        {% if q.dist_km is defined and q.dist_from == 's-p' %}about {{ (q.dist_km * 0.621371) | round(0) | int }} mi away by LAX fire's wave timing{% else %}assuming ~9 mi away{% endif %}
       line: >-
-        At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
+        {% if mag is not none %}Estimated M{{ mag }} (±0.3, from the LAX fire station; {{ where }}).
+        {% endif %}At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
         office Pi {{ q.hat_x if q.hat_x is not none else '?' }}× their usual.
         {{ 'Strong station spike.' if q.why == 'lax-fire big' else 'Office Pi felt it too.' }}
     actions:
@@ -186,7 +190,7 @@ automation desk_sense:
           message: "Small quake likely. {{ line }}"
       - action: notify.mobile_app_matts_iphone
         data:
-          title: Small quake likely
+          title: "Small quake likely{{ ', ~M' ~ mag if mag is not none else '' }}"
           message: "{{ line }}"
           data:
             tag: "small-quake-{{ q.t }}"
