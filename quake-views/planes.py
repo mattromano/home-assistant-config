@@ -58,7 +58,7 @@ def detected(since):
         size = os.path.getsize(DETECT)
         if size != _det["size"]:
             rows = []
-            for line in open(DETECT):
+            for line in open(DETECT, errors="replace"):   # a power cut once left garbage bytes in it
                 try:
                     e = json.loads(line)
                     rows.append({"ts": float(e["ts"]), "runway": e.get("runway"), "cs": e.get("cs") or e.get("hex"),
