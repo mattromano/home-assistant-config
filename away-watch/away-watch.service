@@ -1,0 +1,12 @@
+[Unit]
+Description=Away watch: signs of someone home (kitchen voices, door pressure, footsteps) -> Home Assistant
+After=network-online.target
+
+[Service]
+User=matt
+ExecStart=/usr/bin/python3 /home/matt/away-watch/away_watch.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

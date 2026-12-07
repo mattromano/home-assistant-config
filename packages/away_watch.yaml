@@ -1,0 +1,138 @@
+# Away watch: a push to Matt's iPhone when the apartment shows signs of someone in it while he's away.
+# Signals: ~/away-watch/away_watch.py on this Pi (kitchen voices/clatter, door pressure jumps at the kitchen phone,
+# footsteps) posts to the webhook below; Wi-Fi joins come from the eero device trackers. Alert when, with Matt away
+# (person.matt not_home for 10+ min) and input_boolean.away_watch on, two different signals land within 5 min, or a
+# phone/device joins the Wi-Fi and Matt's GPS still says away 3 min later (so his own arrival doesn't count).
+# Test (2026-12-05): his wife's iPhone isn't excluded yet, so her coming home should alert.
+input_boolean:
+  away_watch:
+    name: Away watch
+    icon: mdi:home-search
+
+template:
+  - triggers:
+      - trigger: webhook
+        webhook_id: !secret away_watch_webhook
+        local_only: true
+        allowed_methods: [POST]
+      - trigger: event
+        event_type: away_watch_wifi
+    sensor:
+      - name: Away watch signals
+        unique_id: away_watch_signals
+        icon: mdi:home-search
+        state: >-
+          {{ trigger.json.kind if trigger.platform == 'webhook' else 'wifi' }}
+        attributes:
+          voices: >-
+            {% set k = trigger.json.kind if trigger.platform == 'webhook' else 'wifi' %}
+            {{ [trigger.json.t | int(0), trigger.json.detail] if k == 'voices' else this.attributes.get('voices', [0, '']) }}
+          door: >-
+            {% set k = trigger.json.kind if trigger.platform == 'webhook' else 'wifi' %}
+            {{ [trigger.json.t | int(0), trigger.json.detail] if k == 'door' else this.attributes.get('door', [0, '']) }}
+          steps: >-
+            {% set k = trigger.json.kind if trigger.platform == 'webhook' else 'wifi' %}
+            {{ [trigger.json.t | int(0), trigger.json.detail] if k == 'steps' else this.attributes.get('steps', [0, '']) }}
+          wifi: >-
+            {{ [now().timestamp() | int, trigger.event.data.detail] if trigger.platform == 'event' else this.attributes.get('wifi', [0, '']) }}
+          last_kind: "{{ trigger.json.kind if trigger.platform == 'webhook' else 'wifi' }}"
+
+automation away_watch:
+  - id: away_watch_wifi_join
+    alias: Away watch - device joins the Wi-Fi
+    description: >-
+      An eero-tracked device comes home (or a new one appears) while Matt is away (the always-home devices are left out); 3 min later, if his GPS still says
+      away, it counts as a Wi-Fi signal.
+    mode: parallel
+    max: 20
+    triggers:
+      - trigger: state          # every eero-tracked device that comes and goes (not the always-on Pis, Echos, bridge)
+        entity_id:
+          - device_tracker.unassigned
+          - device_tracker.f63a66d8618d_wireless
+          - device_tracker.iphone_wireless
+          - device_tracker.mattpc2_wired
+          - device_tracker.s01104zm_wireless
+          - device_tracker.60_74_f4_6f_6d_fe_wireless
+          - device_tracker.matts_macbook_pro_wireless
+          - device_tracker.android_3c66ec45a87f4773954fa734d6b7147a_wireless
+          - device_tracker.yn00te439812_wireless
+          - device_tracker.rpsd7bympk4_wired
+          - device_tracker.lgwebostv_wireless
+          - device_tracker.x02600gwgprv_wireless
+          - device_tracker.a4_c1_e8_0d_4d_1c_wireless
+          - device_tracker.60_74_f4_6f_f5_0a_wireless
+          - device_tracker.00_e0_4c_74_bb_20_wireless
+          - device_tracker.60_74_f4_6f_6e_0a_wireless
+          - device_tracker.60_74_f4_70_2d_44_wireless
+        from: not_home
+        to: home
+      - trigger: event
+        event_type: entity_registry_updated
+        event_data: { action: create }
+    conditions:
+      - condition: state
+        entity_id: person.matt
+        state: not_home
+      - condition: template
+        value_template: >-
+          {{ trigger.platform == 'state' or trigger.event.data.entity_id.startswith('device_tracker.') }}
+    actions:
+      - variables:
+          who: >-
+            {% set e = trigger.entity_id if trigger.platform == 'state' else trigger.event.data.entity_id %}
+            {{ (state_attr(e, 'friendly_name') or e).split(' TheBearDen')[0] }}{{ ' (new device)' if trigger.platform == 'event' else '' }} [{{ e.split('.')[1] }}]
+      - delay: { minutes: 3 }
+      - condition: state
+        entity_id: person.matt
+        state: not_home
+      - event: away_watch_wifi
+        event_data:
+          detail: "{{ who }} joined the Wi-Fi"
+
+  - id: away_watch_alert
+    alias: Away watch - alert
+    description: Pushes when two different signals land within 5 min, or on a Wi-Fi join, while Matt is away.
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.away_watch_signals
+    conditions:
+      - condition: state
+        entity_id: input_boolean.away_watch
+        state: "on"
+      - condition: state
+        entity_id: person.matt
+        state: not_home
+        for: { minutes: 10 }
+      - condition: template
+        value_template: >-
+          {% set s = 'sensor.away_watch_signals' %}
+          {% set n = now().timestamp() %}
+          {% set kinds = ['voices', 'door', 'steps', 'wifi'] | select('in', states[s].attributes) | list %}
+          {% set fresh = namespace(k=[]) %}
+          {% for k in kinds %}{% if n - (state_attr(s, k)[0] | int(0)) < 300 %}{% set fresh.k = fresh.k + [k] %}{% endif %}{% endfor %}
+          {{ fresh.k | count >= 2 or state_attr(s, 'last_kind') == 'wifi' }}
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none or now() - this.attributes.last_triggered > timedelta(minutes=10) }}
+    actions:
+      - variables:
+          lines: >-
+            {% set s = 'sensor.away_watch_signals' %}{% set n = now().timestamp() %}
+            {% set names = {'voices': 'Voices/clatter in the kitchen', 'door': 'Door-like air pressure jump', 'steps': 'Floor movement', 'wifi': 'Wi-Fi'} %}
+            {% for k in ['wifi', 'voices', 'door', 'steps'] if k in states[s].attributes and n - (state_attr(s, k)[0] | int(0)) < 300 -%}
+            {{ names[k] }} {{ (state_attr(s, k)[0] | int) | timestamp_custom('%-I:%M %p') }}{{ ': ' ~ state_attr(s, k)[1] if k == 'wifi' else '' }}
+            {% endfor %}
+      - action: notify.mobile_app_matts_iphone
+        data:
+          title: "🏠 Someone may be home"
+          message: "{{ lines | trim }}"
+          data:
+            tag: away-watch
+            push:
+              interruption-level: time-sensitive
+      - action: script.notify_matt
+        data:
+          title: Away watch
+          message: "{{ lines | trim }}"
