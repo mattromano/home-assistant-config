@@ -14,7 +14,7 @@ rest:
     scan_interval: 30
     timeout: 10
     sensor:
-      - name: Desk shaking
+      - name: Apartment shaking
         unique_id: desk_sense_minute_peak
         icon: mdi:pulse
         unit_of_measurement: mg
@@ -25,7 +25,7 @@ rest:
     scan_interval: 120
     timeout: 10
     sensor:
-      - name: Desk last quake
+      - name: Apartment last quake
         unique_id: desk_sense_last_quake
         icon: mdi:waveform
         value_template: "{{ value_json.verdict }}"
@@ -98,7 +98,7 @@ automation desk_sense:
                   entity_id: "scene.office_office_{{ states('input_select.office_knock_scene') | lower }}"
 
   - id: desk_shake_detected
-    alias: Desk seismograph shaking
+    alias: Shaking detected in the apartment
     description: The Pi measured shaking that lasted at least 2 s. Logged; strong shaking also notifies.
     mode: queued
     triggers:
@@ -109,21 +109,21 @@ automation desk_sense:
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_shaking
           message: "shaking for {{ trigger.json.dur_s }} s, peak {{ trigger.json.peak_mg }} mg"
       - if: "{{ trigger.json.peak_mg | float(0) >= 10 }}"
         then:
           - action: script.notify_matt
             data:
-              title: Shaking at the desk
+              title: Shaking detected in the apartment
               message: >-
                 The office Pi felt {{ trigger.json.dur_s }} s of shaking, peak {{ trigger.json.peak_mg }} mg.
                 If it was a quake, the USGS check follows in a few minutes.
 
   - id: desk_quake_checked
-    alias: Desk seismograph vs USGS quake
-    description: A USGS quake was checked against the desk recording. Logged; felt ones notify.
+    alias: Apartment seismographs vs USGS quake
+    description: A USGS quake was checked against the apartment's recordings. Logged; felt ones notify.
     mode: queued
     triggers:
       - trigger: webhook
@@ -142,18 +142,18 @@ automation desk_sense:
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_last_quake
           message: "{{ line }}"
       - if: "{{ q.verdict == 'felt' }}"
         then:
           - action: script.notify_matt
             data:
-              title: Your desk felt a quake
+              title: Shaking detected in the apartment
               message: "{{ line }}"
           - action: notify.mobile_app_matts_iphone
             data:
-              title: Your desk felt a quake
+              title: Shaking detected in the apartment
               message: "{{ line }}"
               data:
                 tag: "desk-quake-{{ q.time | int(0) }}"
@@ -185,7 +185,7 @@ automation desk_sense:
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_last_quake
           message: "Small quake likely. {{ line }}"
       - action: notify.mobile_app_matts_iphone
