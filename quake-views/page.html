@@ -84,7 +84,7 @@ a{color:var(--felt)}
     <div class="sensors" id="sensors"></div>
     <div class="live" id="livefig"><svg id="live"></svg></div>
     <div class="lg" id="livelg"></div></div>
-  <div class="card" id="stcard" style="margin-bottom:16px;display:none"><div class="ctl"><h2>Right now: nearby seismic stations</h2><div class="tabs rtabs" style="margin-left:8px"><button data-r="0">mg</button><button data-r="1">× usual</button></div><div class="tabs wtabs"><button data-w="60">1 min</button><button data-w="300">5 min</button><button data-w="600">10 min</button></div></div><p class="sub">The same measure from public strong-motion stations nearby (Caltech/USGS network, relayed about 10–20 s behind), on their own scale: they sit in quiet ground, about 30× below the Pi and phone, so small quakes stand out there first. They help confirm alerts.</p>
+  <div class="card" id="stcard" style="margin-bottom:16px;display:none"><div class="ctl"><h2>Right now: nearby seismic stations</h2><div class="tabs rtabs" style="margin-left:8px"><button data-r="0">mg</button><button data-r="1">× usual</button></div><div class="tabs wtabs"><button data-w="60">1 min</button><button data-w="300">5 min</button><button data-w="600">10 min</button></div></div><p class="sub">The same measure from public strong-motion stations nearby (Caltech/USGS network, relayed about 4–7 s behind), on their own scale: they sit in quiet ground, about 30× below the Pi and phone, so small quakes stand out there first. They help confirm alerts.</p>
     <div class="sensors" id="stsensors"></div>
     <div class="live" id="stlivefig"><svg id="stlive"></svg></div>
     <div class="lg" id="stlivelg"></div></div>
@@ -354,7 +354,7 @@ function renderHist() {
   if (ZOOM) { t1 = Math.max(t1, ZOOM[0]); t2 = Math.min(now, ZOOM[1]); if (t2 - t1 < 6 * step) { ZOOM = null; t1 = Math.max(now - full, first - 3 * step); t2 = now; } }
   const span = t2 - t1;
   $('#unzoom').style.display = ZOOM ? '' : 'none';
-  $('#histsub').textContent = `Loudest second (shaded) and the typical second (line), per sensor, in steps as fine as the screen allows (${RANGE === 'h3' ? '10 s' : RANGE === 'day' ? '1 min' : '10 min'} at most). Each chart is scaled to its sensor's normal range; spikes above it are clipped and marked ▲. Drag across a chart to zoom in. Vertical lines mark USGS quakes within 30 miles and anything the Pi registered: blue registered, grey didn't.`;
+  $('#histsub').textContent = `Loudest second (shaded) and the typical second (line), per sensor, in steps as fine as the screen allows (${RANGE === 'h3' ? '10 s' : RANGE === 'day' ? '1 min' : '10 min'} at most). Each chart runs from its sensor's quiet floor to its loudest second, on a log scale. Drag across a chart to zoom in. Vertical lines mark USGS quakes within 30 miles and anything the Pi registered: blue registered, grey didn't.`;
   const qs = D ? D.quakes.filter(q => q.time >= t1 && q.time <= t2 && ['felt', 'faint', 'not felt'].includes(q.verdict) && (q.dist_km <= 50 || q.verdict !== 'not felt')) : [];
   // Quake signal: each station's loudest second over its own rolling typical (an hour around it), then the smaller of
   // the two. Traffic or surf lifts one station; a quake lifts both, so this stays near 1x except for quakes.
@@ -386,11 +386,11 @@ function renderHist() {
     for (const r of raw) { const b = t1 + Math.floor((r[0] - t1) / bw) * bw, e = byB.get(b); if (e) { e[1] = Math.max(e[1], r[1]); e.typ.push(r[2]); } else byB.set(b, Object.assign([b, r[1]], {typ: [r[2]]})); }
     const rows = [...byB.values()].sort((a, b) => a[0] - b[0]).map(e => [e[0], e[1], median(e.typ)]);
     G = isSig ? {thr: 3, bot: 1} : grp(HS.sensors[k]);
-    // y range: from just under the quiet floor to a robust top (the loudest seconds' upper quartile x 2, the alert line, or 4x typical)
+    // y range: from just under the quiet floor to above the loudest second shown (log scale, so quiet detail survives)
     const mx = rows.map(r => r[1]).sort((a, b) => a - b), ty = rows.map(r => r[2]).sort((a, b) => a - b);
     const q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 1;
     const LOG = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-    const want = Math.max(q(mx, 0.75) * 2, (G.thr || 0) * 1.3, q(ty, 0.5) * 4);
+    const want = Math.max((mx[mx.length - 1] || 0) * 1.15, (G.thr || 0) * 1.3, q(ty, 0.5) * 4);
     TOP = LOG.find(v => v >= want) || 5000;
     const lo = q(ty, 0.01) * 0.7; let bot = LOG[0]; for (const v of LOG) if (v <= lo) bot = v;
     G = {...G, bot: Math.min(bot, TOP / 4)};
