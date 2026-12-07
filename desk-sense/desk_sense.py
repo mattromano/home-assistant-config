@@ -374,6 +374,8 @@ def est_mag(peak_g, r_km):
 
 
 def refit(q):
+    """Add a felt USGS match to the magnitude fit. Only felt ones: a faint quake's peak is mostly background,
+    which reads as a stronger small quake and pulls later estimates down (the M3.7 on 2026-12-07 came out 3.4)."""
     c = calib()
     pts = [p for p in c["points"] if p["id"] != q["id"]]
     pts.append({"id": q["id"], "mag": q["mag"], "r": math.hypot(q["dist_km"], q["depth_km"]), "peak_g": q["peak_mg"] / 1000})
@@ -621,7 +623,7 @@ def quake_loop():
                 else: q.update(analyse(q))
                 QS[q["id"]] = q; changed = True
                 log("quake", {k: v for k, v in q.items() if k != "trace"})
-                if q["verdict"] in ("felt", "faint"): refit(q)
+                if q["verdict"] == "felt": refit(q)      # faint peaks are mostly background: they bias the fit
                 if q["verdict"] != "before start":
                     post(CFG["webhook_quake"], {k: v for k, v in q.items() if k != "trace"})
                     quake_alert(q)
