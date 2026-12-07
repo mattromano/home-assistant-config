@@ -1,4 +1,4 @@
-# Desk knocks and the desk seismograph: the desk-sense service on the Office Pi (4gigpi, 192.168.4.34:8768)
+# Desk knocks and the desk seismograph: the desk-sense service on the Kitchen Pi (4gigpi, 192.168.4.34:8768)
 # reads the Sense HAT's accelerometer and calls the three webhooks below (ids in secrets.yaml).
 #   double knock = toggle the office light; triple knock = next office scene (Concentrate -> Bright -> Dimmed)
 #   desk shaking that lasts >= 2 s = logbook entry, plus a notification if it's strong (>= 10 mg)
@@ -68,11 +68,11 @@ automation desk_sense:
         data:
           title: Quake sensors
           message: >-
-            {% if trigger.id == 'down' %}desk-sense on the Office Pi (192.168.4.34:8768) hasn't answered for 15 min.
+            {% if trigger.id == 'down' %}desk-sense on the Kitchen Pi (192.168.4.34:8768) hasn't answered for 15 min.
             {% else %}No data for 15 min from: {{ trigger.to_state.state }}.
             {%- if 'show' in trigger.to_state.state %} Echo Show: check Kitchen Home is in front and has the mic (adb shell pm grant com.kitchenhome android.permission.RECORD_AUDIO).{% endif %}
             {%- if 'phone' in trigger.to_state.state %} S7 phone: open Quake Node; is it on Wi-Fi and charged?{% endif %}
-            {%- if 'lax-fire' in trigger.to_state.state or 'playa' in trigger.to_state.state %} Stations: check station-relay on the Office Pi.{% endif %}{% endif %}
+            {%- if 'lax-fire' in trigger.to_state.state or 'playa' in trigger.to_state.state %} Stations: check station-relay on the Kitchen Pi.{% endif %}{% endif %}
   - id: desk_knock_office
     alias: Desk knock (office)
     description: Double knock toggles the office light; triple knock steps through office scenes.
@@ -181,7 +181,7 @@ automation desk_sense:
         {% if mag is not none %}Estimated M{{ mag }} (±0.3, from the LAX fire station; {{ where }}).
         {% endif %}At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
         office Pi {{ q.hat_x if q.hat_x is not none else '?' }}× their usual.
-        {{ 'Strong station spike.' if q.why == 'lax-fire big' else 'Office Pi felt it too.' }}
+        {{ 'Strong station spike.' if q.why == 'lax-fire big' else 'Kitchen Pi felt it too.' }}
     actions:
       - action: logbook.log
         data:
