@@ -4,6 +4,149 @@ Config for the Home Assistant on the **8gigapi** (Raspberry Pi, `192.168.4.98`),
 `ghcr.io/home-assistant/home-assistant:stable` in Docker with `/config` mounted from
 `/mnt/usb1/homeassistant/config`. SSH in as `matt`. The files there are owned by root, so edit them with `sudo`.
 
+**Modules:** [Home](#home) · [Quakes](#quakes) · [Noise and doors](#noise-and-doors) · [Rain](#rain) · [LAX flights](#lax-flights) · [Network](#network) · [Room temps](#room-temps) · [Setup notes](#setup-notes)
+
+## What it does
+
+A Raspberry Pi 4 runs Home Assistant plus a handful of small Python services. Each service collects one kind of data
+(seismographs, microphones, rain gauges, aircraft, the mesh Wi-Fi) and writes JSON next to a hand-built page in
+HA's `www/`. Each page then shows up as a dashboard tab. Alerts go through Home Assistant automations to the iPhone and
+to two Echo Shows running a custom launcher ([echo-show-8-unlock](https://github.com/mattromano/echo-show-8-unlock)).
+
+```mermaid
+flowchart LR
+  subgraph Sensors
+    HAT[Office Pi<br>Sense HAT accelerometer]
+    S7[Kitchen phone<br>Quake Node app]
+    SH[Echo Shows<br>mic loudness]
+    ST[Public seismic stations<br>LAX fire, Playa del Rey]
+    GA[LA County rain gauges]
+    ADSB[ADS-B aircraft feeds]
+    EERO[eero mesh]
+  end
+  HAT --> DS[desk-sense]
+  S7 --> DS
+  SH --> DS
+  ST --> SR[station-relay] --> DS
+  DS --> QV[quake-views] & QE[quake-events] & AW[away-watch]
+  GA --> RV[rain-views]
+  ADSB --> LR[lax-runways] & LS[lax-spotter]
+  EERO --> NV[network-views]
+  QV & QE & RV & LR & LS & NV & DM[device-monitor] --> WWW[HA www/ pages]
+  DS & LS & AW --> HA[Home Assistant automations] --> PH[iPhone and Echo Show alerts]
+```
+
+Screenshots are from the live system, with distances from home, IP addresses and personal calendar items removed.
+
+### Home
+
+The default dashboard. A 24-hour dial shows the hourly chance of rain on the outer ring and the temperature on the inner ring,
+with sunrise and sunset marked. Beside it are rooms, lights you can tap or drag, the rain season, the LAX runways, the
+network and the F1 schedule. Each section links to its own dashboard.
+
+![Home dashboard](docs/screenshots/home.png)
+
+### Quakes
+
+A home seismograph network, set up for the Manhattan Beach aftershock sequence. Two of our own sensors sit at opposite
+ends of the apartment: the Office Pi's Sense HAT (476 samples/s) and an old Galaxy S7 in the kitchen running a small
+Android app ("Quake Node"). Two public strong-motion stations nearby (LAX fire station, Playa del Rey) are relayed in
+as a measuring stick. Every USGS quake within 125 miles gets checked against the recordings at the moment its shaking
+should have arrived, and scored *felt*, *faint* or *not felt*.
+
+![Quakes overview](docs/screenshots/quakes.png)
+
+**Alerts.**
+- **Shaking detected in the apartment.** The Sense HAT is above 3 mg for 3 seconds, or a sharp 2-second jolt with
+  one second above 10 mg, and another sensor agrees. This goes to the iPhone, and a full-screen card appears on both
+  Echo Shows about 10 s after the shaking starts.
+- **Small quake likely.** Both public stations spike together (and the LAX one is big or the Office Pi lifts too).
+  This is a phone push about 20 s after the shaking, minutes before the USGS apps. It includes a magnitude estimated
+  from the LAX fire station's peak (±0.3).
+- **USGS follow-up.** Once USGS publishes the quake, it's matched to what the sensors recorded.
+
+**Deep dives.** Every recorded quake gets its own page. It shows each sensor's waveform lined up with P and S picks,
+the distance worked out from the S−P gap, our magnitude estimate against USGS, a spectrogram and the numbers. The raw
+recordings are saved to the USB disk.
+
+![Quake deep dive](docs/screenshots/quake-event.png)
+
+It also shows which way the ground moved first. The first 0.8 s of the P wave points back toward the epicenter, so
+each sensor gets its own estimate of the direction, checked against USGS:
+
+![First-motion direction](docs/screenshots/quake-direction.png)
+
+### Noise and doors
+
+The S7 and both Echo Shows turn their microphones into a few numbers a second: average and peak loudness, plus a low band
+(40–250 Hz, where jet roar sits) and a high band (above 2 kHz, voices). No audio is saved or sent. LAX takeoffs are
+marked on the chart. The page guesses whether the sliding doors are open from the kitchen's quiet level. While the
+fridge compressor hums, it uses the spread above the hum instead, calibrated against labelled door tests. It also compares the
+expected loudness of each takeoff, by runway and aircraft class, with what the mics actually heard.
+
+![Noise](docs/screenshots/noise.png)
+
+### Rain
+
+Two LA County ALERT tipping-bucket gauges (El Segundo and Stevenson Ranch), read through the
+[LA Rain](https://github.com/pachterlab/larain) API. The page covers the last storm tip by tip, lightning from the
+GOES-18 satellite, a rainfall explorer, the NWS forecast, a storm log, the season against last season, and a
+calendar of rain days.
+
+![Rain report](docs/screenshots/rain.png)
+
+![Storm log and season race](docs/screenshots/rain-storms.png)
+
+### LAX flights
+
+**South runways.** ADS-B tracking of the LAX south complex: takeoffs from 25L/25R and landings on 7L/7R. It shows
+what's moving now (airline, destination, aircraft, photo), recent movements, the busiest airlines today and the
+day's heavies.
+
+![LAX south runways](docs/screenshots/lax-runways.png)
+
+**Go-arounds.** Aborted landings are counted against a 90-day baseline. The page shows the typical number by this time of day, the rate per
+1,000 approaches and the monthly seasonality.
+
+![Go-arounds](docs/screenshots/lax-goarounds.png)
+
+**VIP and special aircraft.** Phone alerts for Air Force One and other government jets, military, emergency squawks
+(7500/7600/7700) and rare types on any LAX runway. Takeoff alerts are timed so they arrive as the plane becomes
+audible at home.
+
+![VIP and special aircraft](docs/screenshots/lax-spotter.png)
+
+### Network
+
+**History.** From the eero mesh: data per day, who used it, top devices, busy hours and the eero's automatic speed
+tests.
+
+![Network history](docs/screenshots/network.png)
+
+**Devices.** CPU, RAM, temperature, load, disk and uptime for every device that will report them, with 24-hour charts.
+It covers the two Pis (local and SSH), the Echo Shows, the S7 and the Google TV (ADB), the Hue bridge (its API) and a
+ping for the rest. Device-specific checks include Pi under-voltage and throttling, the phone's battery, whether the
+Echo Shows' app is running and still has its mic permission, and how many Hue lights are reachable.
+
+![Devices](docs/screenshots/devices.png)
+
+### Room temps
+
+Bedroom, living room and office temperature, humidity and pressure over 24 h, 7 d or 30 d.
+
+![Room temps](docs/screenshots/room-temps.png)
+
+### Also here, without a page
+
+- **Away watch** (`away-watch/`, `packages/away_watch.yaml`): while nobody's home, it alerts on signs that someone came in:
+  voices on the kitchen mics, a door's pressure jump, footsteps on the seismographs, or a phone joining the Wi-Fi.
+- **Echo Show mic guard** (`show-mic-guard/`): the Echo Shows drop the launcher's microphone permission when they
+  reboot, so a timer grants it back every 5 minutes.
+- **F1 Live**: a timing, lap history, track map and race control dashboard (the `f1_sensor` integration), live
+  during sessions. An F1 flag automation mirrors the track flag onto an office light and the TV's light strip.
+
+# Setup notes
+
 ## What's here
 - `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `blueprints/`
 - `packages/`: loaded by `homeassistant: packages: !include_dir_named packages`
