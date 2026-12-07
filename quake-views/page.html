@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quakes and sensors</title>
 <style>
-/* Quakes and sensors (page.html, loaded fresh by index.html): what the Sense HAT Pi and the office phone felt, checked against every USGS quake nearby.
+/* Quakes and sensors (page.html, loaded fresh by index.html): what the Office Pi and the kitchen phone felt, checked against every USGS quake nearby.
    Data beside this page, written by ~/quake-views/collector.py on the 8gigapi: data.json (desk-sense /page, 60 s),
    live.json (last 10 min per second, 5 s), history.json (24 h per minute, 7 days per 10 min, 5 min).
-   Sensors: green = Sense HAT Pi, purple = office phone, vermillion and sky = public seismic stations (Okabe-Ito).
+   Sensors: green = Office Pi, purple = kitchen phone, vermillion and sky = public seismic stations (Okabe-Ito).
    The stations are about 30x quieter than the Pi and phone, so they get their own charts on a lower log scale.
    Colours: Okabe-Ito (colour-blind safe): blue = felt, sky = faint, grey = not felt, orange = local shaking. */
 :root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;
@@ -99,9 +99,9 @@ a{color:var(--felt)}
       <div class="fig" id="calfig"><svg id="cal"></svg></div>
       <div class="lg" id="calnote"></div></div>
   </div>
-  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the Sense HAT Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background. Scores (×) compare the loudest second in the arrival window with the loudest second ordinary noise gives in a window that long: about 1 is noise, 2 faint, 3 felt. The nearby stations are the measuring stick: if they barely moved, the Pi can't have felt it.</p>
+  <div class="card"><h2>Quakes</h2><p class="sub">Shaking at the Office Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background. Scores (×) compare the loudest second in the arrival window with the loudest second ordinary noise gives in a window that long: about 1 is noise, 2 faint, 3 felt. The nearby stations are the measuring stick: if they barely moved, the Pi can't have felt it.</p>
     <div id="events"></div></div>
-  <div class="card" style="margin-top:16px"><h2>Shaking events</h2><p class="sub">Shaking the Sense HAT Pi caught on its own (2 s or more above the background). Most are people nearby; quakes get matched to USGS. Latest 20.</p>
+  <div class="card" style="margin-top:16px"><h2>Shaking events</h2><p class="sub">Shaking the Office Pi caught on its own (2 s or more above the background). Most are people nearby; quakes get matched to USGS. Latest 20.</p>
     <div class="scroll"><table><thead><tr><th>Time</th><th>Length</th><th>Peak</th><th>Est. MMI</th><th>Matched quake</th></tr></thead><tbody id="shakes"></tbody></table></div></div>
   <p class="note" id="foot"></p>
 </div>
@@ -122,9 +122,9 @@ function render() {
   const minM = heard.length ? Math.min(...heard.map(q => q.mag)) : null;
   const near = qs.filter(q => q.dist_km <= 30);
   $('#title').textContent = heard.length
-    ? `The desk has felt ${heard.length} of ${qs.length} quakes checked`
+    ? `The apartment has felt ${heard.length} of ${qs.length} quakes checked`
     : qs.length ? `No quake has registered yet (${qs.length} checked)` : 'Listening for the next quake';
-  $('#lede').textContent = `Since ${fmtT(D.since)}, every USGS quake within 125 miles has been checked against the Sense HAT Pi's recording at the moment its shaking should have arrived.` +
+  $('#lede').textContent = `Since ${fmtT(D.since)}, every USGS quake within 125 miles has been checked against the Office Pi's recording at the moment its shaking should have arrived.` +
     (minM != null ? ` Smallest registered: M${minM.toFixed(1)}.` : ' Aftershocks near Manhattan Beach (about 6 miles away) are the best test.');
   const kp = [[qs.length, 'quakes checked'], [felt.length, 'felt'], [faint.length, 'faint'],
     [near.length ? `${near.filter(q => q.verdict !== 'not felt').length}/${near.length}` : '–', 'within 20 miles heard'],
@@ -154,7 +154,7 @@ function render() {
     const mmi = 1.78 + 1.55 * Math.log10(Math.max(s.peak_g, 1e-6) * 980.665);
     return `<tr><td>${fmtT(s.time)}</td><td>${s.dur_s} s</td><td>${s.peak_mg} mg</td><td>${roman(mmi)}</td><td>${m ? 'M' + m.mag.toFixed(1) + ' ' + esc(m.place) : '–'}</td></tr>`;
   }).join('') : '<tr><td colspan="5" class="empty">None yet.</td></tr>';
-  $('#foot').textContent = `Sensors: the Sense HAT Pi (LSM9DS1, 476 samples/s) and the office phone (Galaxy S7 edge, ~414 samples/s), both band-passed to 1–15 Hz. The nearby seismic stations are public strong-motion instruments (SCEDC), put through the same 1–15 Hz measure. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
+  $('#foot').textContent = `Sensors: the Office Pi (Sense HAT, LSM9DS1, 476 samples/s) and the kitchen phone (Galaxy S7 edge, ~414 samples/s), both band-passed to 1–15 Hz. The nearby seismic stations are public strong-motion instruments (SCEDC), put through the same 1–15 Hz measure. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
     `MMI from peak shaking (Worden et al. 2012); furniture amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
     `Updated ${fmtT(D.generated)}.`;
 }
@@ -233,7 +233,7 @@ function drawTrace(el, q) {
 }
 
 // ---------- sensors: live and history ----------
-const PLACE = {sense: 'by the kitchen', 'office-phone': 'office'};
+const PLACE = {sense: 'Office Pi', 'office-phone': 'Galaxy S7 edge phone'};
 const THR = 3;
 // Two groups, each with its own log scale: local sensors (Pi, phones) and public seismic stations, ~30x quieter.
 const GROUP = {local: {bot: 0.5, floor: THR * 1.5, ticks: [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000, 3000], hticks: [1, 10, 100, 1000], thr: THR},
