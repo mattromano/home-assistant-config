@@ -1,0 +1,6 @@
+[Unit]
+Description=Re-grant Kitchen Home mic permission on the Echo Shows
+[Service]
+Type=oneshot
+User=matt
+ExecStart=/home/matt/show-mic-guard/guard.sh

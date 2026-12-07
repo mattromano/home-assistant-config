@@ -1,0 +1,14 @@
+[Unit]
+Description=Device monitor: CPU, RAM, temp and more for the home network's devices -> HA www/network/devices.json
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/device-monitor
+ExecStart=/usr/bin/python3 /home/matt/device-monitor/devmon.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
