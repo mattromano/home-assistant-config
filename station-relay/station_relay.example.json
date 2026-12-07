@@ -1,6 +1,6 @@
 {
  "pi_url": "http://<office pi>:8768/remote",
- "poll_s": 10,
+ "poll_s": 1,
  "stations": [
   {"net": "<network, e.g. NP or CI>", "sta": "<station code>", "cha": "HN?", "dev": "<name desk-sense knows it by>", "model": "<instrument>"}
  ]
