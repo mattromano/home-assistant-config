@@ -24,6 +24,19 @@ class T(unittest.TestCase):
         lf, pdr, hat = self.base()
         self.assertIsNone(sq.check(bump(lf, self.Q, 30), pdr, hat, now=1450))
 
+    def test_magnitude(self):
+        lf, pdr, hat = self.base()
+        lf = bump(lf, self.Q, 6)                       # first wave at Q, then the main jolt 3 s later
+        lf = [(s, 1.5 if s == self.Q + 3 else p) for s, p in lf]
+        r = sq.check(lf, bump(pdr, self.Q + 2, 3), hat, now=1450)
+        self.assertEqual((r["dist_from"], r["sp_s"], r["lf_peak_mg"]), ("s-p", 3, 1.5))
+        self.assertAlmostEqual(r["mag"], 0.68 + 0.176 + 1.11 * 1.217, places=1)   # log10(1.5), log10(16.5 km)
+
+    def test_waits_for_the_main_jolt(self):
+        lf, pdr, hat = self.base()
+        lf = [x for x in bump(lf, self.Q, 20) if x[0] < self.Q + 5]    # LAX fire rows stop 5 s after the spike
+        self.assertIsNone(sq.check(lf, bump(pdr, self.Q + 2, 3), hat, now=1450))
+
     def test_big_lax_and_pdr(self):
         lf, pdr, hat = self.base()
         r = sq.check(bump(lf, self.Q, 20), bump(pdr, self.Q + 2, 3), hat, now=1450)

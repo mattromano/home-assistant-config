@@ -2,7 +2,7 @@
 # reads the Sense HAT's accelerometer and calls the three webhooks below (ids in secrets.yaml).
 #   double knock = toggle the office light; triple knock = next office scene (Concentrate -> Bright -> Dimmed)
 #   desk shaking that lasts >= 2 s = logbook entry, plus a notification if it's strong (>= 10 mg)
-#   every USGS quake within 200 km is checked against the recording; felt ones notify
+#   every USGS quake within 200 km (125 mi) is checked against the recording; felt ones notify
 input_select:
   office_knock_scene:
     name: Office knock scene
@@ -14,7 +14,7 @@ rest:
     scan_interval: 30
     timeout: 10
     sensor:
-      - name: Desk shaking
+      - name: Apartment shaking
         unique_id: desk_sense_minute_peak
         icon: mdi:pulse
         unit_of_measurement: mg
@@ -25,7 +25,7 @@ rest:
     scan_interval: 120
     timeout: 10
     sensor:
-      - name: Desk last quake
+      - name: Apartment last quake
         unique_id: desk_sense_last_quake
         icon: mdi:waveform
         value_template: "{{ value_json.verdict }}"
@@ -98,7 +98,7 @@ automation desk_sense:
                   entity_id: "scene.office_office_{{ states('input_select.office_knock_scene') | lower }}"
 
   - id: desk_shake_detected
-    alias: Desk seismograph shaking
+    alias: Shaking detected in the apartment
     description: The Pi measured shaking that lasted at least 2 s. Logged; strong shaking also notifies.
     mode: queued
     triggers:
@@ -109,21 +109,21 @@ automation desk_sense:
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_shaking
           message: "shaking for {{ trigger.json.dur_s }} s, peak {{ trigger.json.peak_mg }} mg"
       - if: "{{ trigger.json.peak_mg | float(0) >= 10 }}"
         then:
           - action: script.notify_matt
             data:
-              title: Shaking at the desk
+              title: Shaking detected in the apartment
               message: >-
                 The office Pi felt {{ trigger.json.dur_s }} s of shaking, peak {{ trigger.json.peak_mg }} mg.
                 If it was a quake, the USGS check follows in a few minutes.
 
   - id: desk_quake_checked
-    alias: Desk seismograph vs USGS quake
-    description: A USGS quake was checked against the desk recording. Logged; felt ones notify.
+    alias: Apartment seismographs vs USGS quake
+    description: A USGS quake was checked against the apartment's recordings. Logged; felt ones notify.
     mode: queued
     triggers:
       - trigger: webhook
@@ -133,28 +133,30 @@ automation desk_sense:
     variables:
       q: "{{ trigger.json }}"
       line: >-
-        M{{ q.mag }} {{ q.place }} ({{ q.dist_km }} km away):
+        {%- set f = q.place | regex_findall('^([0-9.]+) km') -%}
+        M{{ q.mag }} {{ ((f[0] | float * 0.621371) | round(0) | int ~ ' mi' ~ q.place[(f[0] ~ ' km') | length:]) if f else q.place }}
+        ({{ (q.dist_km | float * 0.621371) | round(1) }} mi away):
         {% if q.verdict in ['felt', 'faint'] %}{{ q.verdict }}, peak {{ q.peak_mg }} mg ({{ q.snr }}x background)
         {%- elif q.verdict == 'not felt' %}not felt (background {{ q.noise_mg }} mg)
         {%- else %}{{ q.verdict }}{% endif %}
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_last_quake
           message: "{{ line }}"
       - if: "{{ q.verdict == 'felt' }}"
         then:
           - action: script.notify_matt
             data:
-              title: Your desk felt a quake
+              title: Shaking detected in the apartment
               message: "{{ line }}"
           - action: notify.mobile_app_matts_iphone
             data:
-              title: Your desk felt a quake
+              title: Shaking detected in the apartment
               message: "{{ line }}"
               data:
-                tag: desk-quake
+                tag: "desk-quake-{{ q.time | int(0) }}"
                 push:
                   interruption-level: time-sensitive
 
@@ -162,7 +164,7 @@ automation desk_sense:
     alias: Small quake likely (stations + office Pi)
     description: >-
       desk-sense's smallquake.py: LAX fire station and Playa del Rey both spiked, and either LAX fire was big or the
-      office Pi's Sense HAT lifted too. For quakes below the local alert; arrives ~20 s after the shaking, minutes
+      office Pi's Sense HAT lifted too. Includes a magnitude estimate from LAX fire's peak (±0.3 vs USGS, Dec 2026). For quakes below the local alert; arrives ~20 s after the shaking, minutes
       before USGS/ShakeAlert apps. Phone push only (no Echo card).
     mode: queued
     triggers:
@@ -172,22 +174,26 @@ automation desk_sense:
         local_only: true
     variables:
       q: "{{ trigger.json }}"
+      mag: "{{ q.mag if q.mag is defined and q.mag is not none else none }}"
+      where: >-
+        {% if q.dist_km is defined and q.dist_from == 's-p' %}about {{ (q.dist_km * 0.621371) | round(0) | int }} mi away by LAX fire's wave timing{% else %}assuming ~9 mi away{% endif %}
       line: >-
-        At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
+        {% if mag is not none %}Estimated M{{ mag }} (±0.3, from the LAX fire station; {{ where }}).
+        {% endif %}At {{ q.time_text }}: LAX fire station {{ q.lf_x }}×, Playa del Rey {{ q.pdr_x }}×,
         office Pi {{ q.hat_x if q.hat_x is not none else '?' }}× their usual.
         {{ 'Strong station spike.' if q.why == 'lax-fire big' else 'Office Pi felt it too.' }}
     actions:
       - action: logbook.log
         data:
-          name: Desk seismograph
+          name: Apartment seismographs
           entity_id: sensor.desk_last_quake
           message: "Small quake likely. {{ line }}"
       - action: notify.mobile_app_matts_iphone
         data:
-          title: Small quake likely
+          title: "Small quake likely{{ ', ~M' ~ mag if mag is not none else '' }}"
           message: "{{ line }}"
           data:
-            tag: small-quake
+            tag: "small-quake-{{ q.t }}"
             push:
               interruption-level: time-sensitive
 
@@ -206,14 +212,14 @@ automation desk_sense:
       q: "{{ trigger.json }}"
       line: >-
         Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }} (est. M{{ q.mag }}
-        if ~{{ q.assumed_km }} km away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
+        if ~{{ (q.assumed_km | float * 0.621371) | round(0) | int }} mi away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
     actions:
       - action: notify.mobile_app_matts_iphone
         data:
           title: Earthquake shaking now
           message: "{{ line }}"
           data:
-            tag: desk-quake
+            tag: "desk-quake-{{ q.time | int(0) }}"
             push:
               interruption-level: time-sensitive
       - action: script.notify_matt

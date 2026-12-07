@@ -11,9 +11,10 @@
    Loudness is dBFS from each device's own mic: uncalibrated, so "above usual" (vs the device's 24 h median) is the
    fair comparison between devices. Colours (Okabe-Ito, validated light and dark): phone purple, Show 8 orange, Show 5 blue. */
 :root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;--grid:#ececec;
-  --c0:#CC79A7;--c1:#E69F00;--c2:#0072B2;--c3:#009E73;--ok:#009E73;--stale:#D55E00}
+  --c0:#CC79A7;--c1:#E69F00;--c2:#0072B2;--c3:#009E73;--ok:#009E73;--stale:#D55E00;
+  --d0:#d6e4f0;--d1:#7fa9cf;--d2:#2b5d8c;--fr:#b9b9b9}
 @media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;
-  --c1:#D08C00;--c2:#3D9AD6}}
+  --c1:#D08C00;--c2:#3D9AD6;--d0:#23384b;--d1:#3f6f9a;--d2:#8db8de;--fr:#5a5a5a}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:1180px;margin:0 auto;padding:20px max(16px,4vw) 40px}
@@ -57,18 +58,26 @@ th{color:var(--mut);font-weight:500}
 .scroll{overflow-x:auto}
 .note{font-size:12.5px;color:var(--mut);margin-top:14px;max-width:90ch}
 .empty{color:var(--mut);padding:30px 0;text-align:center}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.badge{font-size:13px;border:1px solid var(--rule);border-radius:99px;padding:2px 10px;color:var(--ink2)}
+.badge b{color:var(--ink);font-weight:600}
+.fig.doors{height:46px;margin-top:2px}
+.heard-yes{color:var(--ok);font-weight:600}.heard-maybe{color:var(--ink2)}.heard-no,.heard-fridge{color:var(--mut)}
+td.num{text-align:right}th.num{text-align:right}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Noise</h1>
-  <p class="lede">How loud each room is, every second, from the microphones on the S7 edge phone and both Echo Shows. Each device turns its mic into two numbers a second (average and peak loudness); no audio is saved or sent. The mics aren't calibrated and differ a lot, so <b>“above usual”</b> (compared with that device’s own typical level over the last 24 hours) is the fair way to compare them.</p>
+  <p class="lede">How loud each room is, every second, from the microphones on the S7 edge phone and both Echo Shows. Each device turns its mic into a few numbers a second (average and peak loudness, plus the loudness of the low 40–250 Hz band where jet roar sits and the high band above 2 kHz where voices and clatter sit); no audio is saved or sent. The mics aren't calibrated and differ a lot, so <b>“above usual”</b> (compared with that device’s own typical level over the last 24 hours) is the fair way to compare them.</p>
 
   <div class="card">
     <div class="ctl"><h2>Right now</h2>
-      <div class="tabbar"><div class="tabs" id="mode"><button data-m="rel" class="on">Above usual</button><button data-m="abs">Level (dBFS)</button></div>
+      <div class="tabbar"><div class="tabs" id="band"><button data-b="all" class="on">All sound</button><button data-b="low">Low (planes)</button><button data-b="high">High (voices)</button></div>
+      <div class="tabs" id="mode"><button data-m="rel" class="on">Above usual</button><button data-m="abs">Level (dBFS)</button></div>
       <div class="tabs" id="win"><button data-w="60">1 min</button><button data-w="300">5 min</button><button data-w="600" class="on">10 min</button></div></div></div>
-    <p class="sub">Average loudness each second; grey ticks with ✈ are LAX takeoffs (hover for the flight). Click a device or its legend chip to hide or show it. The phone and the Echo Show 8 sit close together in the kitchen, so they should move together; the Echo Show 5 is in the office on the other side of the apartment.</p>
+    <div class="badges" id="badges"></div>
+    <p class="sub">Average loudness each second; ticks with ✈ are LAX takeoffs from the south runways (hover for the flight and how loud it should be with the doors as they are), faint ones the north runways, which aren't audible here. The bands only exist from Dec 5, 2:15 pm, when the apps started sending them. Click a device or its legend chip to hide or show it. The phone and the Echo Show 8 sit close together in the kitchen, so they should move together; the Echo Show 5 is in the office on the other side of the apartment.</p>
     <div class="sensors" id="sensors"></div>
     <div class="fig" id="livefig"><svg id="live"></svg><div class="tip"></div></div>
     <div class="lg" id="livelg"></div>
@@ -78,6 +87,7 @@ th{color:var(--mut);font-weight:500}
     <div class="ctl"><h2>History</h2><div class="tabs" id="range"><button data-r="day" class="on">24 hours</button><button data-r="week">7 days</button></div></div>
     <p class="sub" id="histsub">Typical second in each minute (median), per device. Hover for the loudest second and peak. Uses the same “above usual” / dBFS switch as above.</p>
     <div class="fig tall" id="histfig"><svg id="hist"></svg><div class="tip"></div></div>
+    <div class="fig doors" id="doorfig"><svg id="doorstrip"></svg><div class="tip"></div></div>
     <div class="fig strip" id="tkfig"><svg id="tkstrip"></svg><div class="tip"></div></div>
     <div class="lg" id="histlg"></div>
   </div>
@@ -87,6 +97,19 @@ th{color:var(--mut);font-weight:500}
     <p class="sub" id="aroundsub">Each mic’s typical loudness from 1 minute before to 3 minutes after an LAX takeoff (south runways), in dB above its usual level, averaged over every takeoff it heard in the last 7 days. A bump after 0 means the planes are audible there; a flat line means they’re lost in the room’s own noise.</p>
     <div class="fig" id="aroundfig"><svg id="around"></svg><div class="tip"></div></div>
     <div class="lg" id="aroundlg"></div>
+    <h2 style="margin-top:16px">By runway, kitchen phone</h2>
+    <p class="sub">The same curve for the kitchen phone, split by runway. 25L is the southernmost runway, closest to home; the north runways (24L/24R) should stay flat.</p>
+    <div class="fig short" id="rwfig"><svg id="rwaround"></svg><div class="tip"></div></div>
+    <div class="lg" id="rwlg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Takeoffs: what to expect, and what we heard</h2>
+    <p class="sub" id="plsub">How much a south-runway takeoff lifts the kitchen mics, in dB above a random quiet minute (a random minute always has a loudest moment, so only the extra counts). The doors are guessed from the kitchen’s quiet level each minute; the fridge’s runs are left out because its hum hides planes. Learned from the last 7 days of isolated takeoffs.</p>
+    <div class="scroll"><table id="model"></table></div>
+    <h2 style="margin-top:16px">Recent south-runway takeoffs</h2>
+    <p class="sub">Expected vs measured rise for each (raw, before taking off the random-minute level shown in the table header). Heard = louder than 90% of quiet minutes with the same doors; maybe = louder than 75%.</p>
+    <div class="scroll"><table id="recent"></table></div>
   </div>
 
   <div class="grid2">
@@ -114,22 +137,27 @@ th{color:var(--mut);font-weight:500}
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const ORDER = ['office-phone', 'kitchen-show8', 'office-show5'];          // fixed: colour follows the device
-const colOf = k => { const i = ORDER.indexOf(k); return `var(--c${i < 0 ? 3 : i})`; };
+const RWC = {'25L': 'var(--c2)', '25R': 'var(--c1)', north: 'var(--mut)'}, RWN = {'25L': '25L (south, nearest)', '25R': '25R (south)', north: 'North runways (24s)'};
+const colOf = k => { if (RWC[k]) return RWC[k]; const i = ORDER.indexOf(k); return `var(--c${i < 0 ? 3 : i})`; };
 const SHORT = {'office-phone': 'Phone', 'kitchen-show8': 'Show 8', 'office-show5': 'Show 5'};
 const shortName = k => SHORT[k] || k;
-let LV = null, HS = null, mode = 'rel', win = 600, range = 'day';
+let LV = null, HS = null, mode = 'rel', win = 600, range = 'day', band = 'all';
 const hidden = new Set();
-try { mode = localStorage.getItem('noise.mode') || mode; } catch (e) {}
+try { mode = localStorage.getItem('noise.mode') || mode; band = localStorage.getItem('noise.band') || band; } catch (e) {}
+const LCOL = {all: 1, low: 3, high: 4}, HCOL = {all: 1, low: 5, high: 6};     // live row / history bucket column per band
+const BANDTXT = {all: 'all sound', low: 'low band (40–250 Hz: planes, traffic, hum)', high: 'high band (above 2 kHz: voices, clatter)'};
+const med = v => { v = v.filter(x => x != null).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
 const keys = () => {
   const s = new Set([...Object.keys(LV?.sensors || {}), ...Object.keys(HS?.sensors || {})]);
   return [...s].sort((a, b) => (ORDER.indexOf(a) + 99 * (ORDER.indexOf(a) < 0)) - (ORDER.indexOf(b) + 99 * (ORDER.indexOf(b) < 0)));
 };
 const info = k => ({...(HS?.sensors?.[k] || {}), ...(LV?.sensors?.[k] || {})});
-const usual = k => HS?.sensors?.[k]?.stats?.p50;
+const usual = k => band === 'all' ? HS?.sensors?.[k]?.stats?.p50 : med((HS?.sensors?.[k]?.day || []).map(b => b[HCOL[band]]));
 const adj = (k, v) => v == null ? null : mode === 'rel' ? (usual(k) == null ? null : v - usual(k)) : v;
 const fmtDb = (v, rel) => v == null ? '–' : (rel && v > 0 ? '+' : '') + v.toFixed(1) + ' dB';
 const fmtClock = t => new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit'});
 const fmtT = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'});
+const fmtHM = t => new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 
 function setTabs(sel, attr, val) { document.querySelectorAll(sel + ' button').forEach(b => b.classList.toggle('on', b.dataset[attr] == val)); }
 
@@ -162,7 +190,7 @@ function lines(svgSel, series, o) {
     if (o.dots) for (const p of s.pts) if (p[1] != null) g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${colOf(s.k)}" stroke="var(--card)" stroke-width="2"/>`;
   }
   for (const m of (o.marks || [])) if (m[0] >= x0 && m[0] <= x1)
-    g += `<line x1="${X(m[0])}" x2="${X(m[0])}" y1="${T + 12}" y2="${H - B}" stroke="var(--mut)" stroke-opacity=".55" stroke-dasharray="2 3"/><text x="${X(m[0])}" y="${T + 9}" text-anchor="middle" style="font-size:11px">✈</text>`;
+    g += `<g opacity="${m[2] ? .3 : 1}"><line x1="${X(m[0])}" x2="${X(m[0])}" y1="${T + 12}" y2="${H - B}" stroke="var(--mut)" stroke-opacity=".55" stroke-dasharray="2 3"/><text x="${X(m[0])}" y="${T + 9}" text-anchor="middle" style="font-size:11px">✈</text></g>`;
   g += `<line id="xh" y1="${T}" y2="${H - B}" stroke="var(--mut)" stroke-width="1" visibility="hidden"/>`;
   svg.innerHTML = g;
   const xh = svg.querySelector('#xh');
@@ -188,7 +216,7 @@ function lines(svgSel, series, o) {
 }
 
 function legend(sel, ks) {
-  $(sel).innerHTML = ks.map(k => `<span class="chip${hidden.has(k) ? ' off' : ''}" data-k="${esc(k)}"><i class="dot" style="background:${colOf(k)}"></i>${esc(info(k).name || k)}</span>`).join('');
+  $(sel).innerHTML = ks.map(k => `<span class="chip${hidden.has(k) ? ' off' : ''}" data-k="${esc(k)}"><i class="dot" style="background:${colOf(k)}"></i>${esc(info(k).name || RWN[k] || k)}</span>`).join('');
   $(sel).querySelectorAll('.chip').forEach(c => c.onclick = () => toggle(c.dataset.k));
 }
 function toggle(k) { hidden.has(k) ? hidden.delete(k) : hidden.add(k); renderAll(); }
@@ -204,8 +232,9 @@ function renderLive() {
   if (!LV) return;
   const now = LV.generated, ks = keys().filter(k => LV.sensors[k]);
   $('#sensors').innerHTML = ks.map(k => {
-    const s = LV.sensors[k], rows = s.rows || [], last = rows.slice(-5), lm = rows.filter(r => r[0] > now - 60);
-    const cur = last.length ? last.reduce((a, r) => a + r[1], 0) / last.length : null;
+    const s = LV.sensors[k], rows = s.rows || [], lm = rows.filter(r => r[0] > now - 60), c = LCOL[band];
+    const last = rows.slice(-5).filter(r => r[c] != null);
+    const cur = last.length ? last.reduce((a, r) => a + r[c], 0) / last.length : null;
     const pk = lm.length ? Math.max(...lm.map(r => r[2])) : null;
     const u = usual(k), age = rows.length ? now - rows[rows.length - 1][0] : null, stale = age == null || age > 30;
     const rel = cur != null && u != null ? cur - u : null;
@@ -216,26 +245,29 @@ function renderLive() {
       <div class="sm">Now ${fmtDb(cur)} · usual ${fmtDb(u)} · loudest peak last min ${fmtDb(pk)}</div></div>`;
   }).join('') || '<div class="empty">No microphones reporting yet.</div>';
   $('#sensors').querySelectorAll('.sensor').forEach(c => c.onclick = () => toggle(c.dataset.k));
-  lines('#live', ks.map(k => ({k, pts: (LV.sensors[k].rows || []).filter(r => r[0] >= now - win).map(r => [r[0], adj(k, r[1]), r[2]])})),
+  renderBadges();
+  lines('#live', ks.map(k => ({k, pts: (LV.sensors[k].rows || []).filter(r => r[0] >= now - win).map(r => [r[0], adj(k, r[LCOL[band]] ?? null), r[2]])})),
     {x0: now - win, x1: now, gap: 3, thin: win > 120, marks: tkMarks(LV.takeoffs), rel: mode === 'rel', zero: mode === 'rel', xticks: timeTicks((t, st) => st < 60 ? fmtClock(t) : new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})),
-     tlab: fmtClock, tval: (k, p) => `${fmtDb(p[1], mode === 'rel')} (peak ${fmtDb(p[2])})`});
+     tlab: fmtClock, tval: (k, p) => band === 'all' ? `${fmtDb(p[1], mode === 'rel')} (peak ${fmtDb(p[2])})` : fmtDb(p[1], mode === 'rel')});
   legend('#livelg', ks);
 }
 
 function renderHist() {
   if (!HS) return;
   const now = HS.generated, ks = keys().filter(k => HS.sensors[k]), span = range === 'day' ? 86400 : 7 * 86400, step = range === 'day' ? 60 : 600;
-  $('#histsub').textContent = `Typical second in each ${range === 'day' ? 'minute' : '10 minutes'} (median), per device. Hover for the loudest second and peak. Starts when logging began until there's a full ${range === 'day' ? 'day' : 'week'}.`;
+  $('#histsub').textContent = `Typical second in each ${range === 'day' ? 'minute' : '10 minutes'} (median), per device, ${BANDTXT[band]}. Hover for the loudest second and peak. Starts when logging began until there's a full ${range === 'day' ? 'day' : 'week'}. Below: the doors as guessed from the kitchen's quiet level, the fridge's runs, and LAX takeoffs.`;
   // Start at the first logged data until there's a full day / week of it, so the chart isn't squashed into a corner.
   const first = Math.min(...ks.map(k => (HS.sensors[k][range] || [])[0]?.[0] ?? Infinity));
   const hx0 = isFinite(first) ? Math.max(now - span, first - step) : now - span;
-  lines('#hist', ks.map(k => ({k, pts: (HS.sensors[k][range] || []).map(b => [b[0], adj(k, b[1]), b])})),
+  lines('#hist', ks.map(k => ({k, pts: (HS.sensors[k][range] || []).map(b => [b[0], adj(k, b[HCOL[band]] ?? null), b])})),
     {x0: hx0, x1: now, gap: step * 3, thin: true, rel: mode === 'rel', zero: mode === 'rel',
      xticks: timeTicks((t, st) => st >= 86400 ? new Date(t * 1000).toLocaleDateString([], {weekday: 'short'})
        : new Date(t * 1000).toLocaleTimeString([], st >= 3600 ? {hour: 'numeric'} : {hour: 'numeric', minute: '2-digit'})),
      tlab: fmtT, tval: (k, p) => `${fmtDb(p[1], mode === 'rel')} · loudest ${fmtDb(p[2][2])} · peak ${fmtDb(p[2][3])}`});
   legend('#histlg', ks);
+  doorStrip(hx0, now);
   strip(HS.takeoffs || [], hx0, now, now - hx0 <= 3 * 3600 ? 300 : range === 'day' ? 600 : 3600);
+  renderPlanes(ks);
   const tkn = Object.fromEntries(ks.map(k => [k, HS.sensors[k].around?.takeoffs || 0]));
   lines('#around', ks.map(k => ({k, pts: (HS.sensors[k].around?.bins || []).filter(b => b[3] >= 3).map(b => [b[0], b[1], b])})),
     {x0: -60, x1: 180, gap: 10, rel: true, zero: true, marks: [[0, 'takeoff']],
@@ -262,7 +294,8 @@ function renderHist() {
     return `<tr><td><i class="dot" style="background:${colOf(k)}"></i>${esc(s.name || k)}</td><td>${esc(s.place || '')}</td><td>${fmtDb(st.p10)}</td><td>${fmtDb(st.p50)}</td><td>${fmtDb(st.p90)}</td><td>${(st.seconds || 0).toLocaleString()}</td><td>${st.since ? fmtT(st.since) : '–'}</td></tr>`; }).join('');
 }
 
-const tkMarks = tks => (tks || []).map(r => [r[0], `${r[2] || '?'} ${r[3] || ''} · ${r[1]}${r[4] ? ' · military' : ''}`]);
+const tkMarks = tks => (tks || []).map(r => [r[0], `${r[2] || '?'} ${r[3] || ''} · ${r[1]}${r[4] ? ' · military' : ''}` +
+  (r[5] === 'north' ? ' · north runway, not audible here' : r[8] != null ? ` · expect +${r[8].toFixed(0)} dB with ${r[7]}` + (r[9] != null ? `, measured +${r[9].toFixed(0)}` : '') : ''), r[5] === 'north']);
 
 /** Takeoffs per bucket as small bars, sharing the history chart's x range (same left/right margins). */
 function strip(tks, x0, x1, step) {
@@ -270,9 +303,10 @@ function strip(tks, x0, x1, step) {
   const W = fig.clientWidth, H = fig.clientHeight, L = 46, R = 12, T = 6, B = 16;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const b = new Map();
-  for (const r of tks) if (r[0] >= x0) { const k = r[0] - r[0] % step; b.set(k, (b.get(k) || 0) + 1); }
+  const nb = new Map();
+  for (const r of tks) if (r[0] >= x0) { const k = r[0] - r[0] % step, m = r[5] === 'north' ? nb : b; m.set(k, (m.get(k) || 0) + 1); }
   const mx = Math.max(1, ...b.values()), X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
-  let g = `<text x="${L - 6}" y="${T + 10}" text-anchor="end">✈</text><text x="${L}" y="${H - 3}">LAX takeoffs per ${step === 300 ? '5 min' : step === 600 ? '10 min' : 'hour'} (busiest ${mx})</text>`;
+  let g = `<text x="${L - 6}" y="${T + 10}" text-anchor="end">✈</text><text x="${L}" y="${H - 3}">South-runway takeoffs per ${step === 300 ? '5 min' : step === 600 ? '10 min' : 'hour'} (busiest ${mx}); north ones aren't counted</text>`;
   for (const [k, n] of b) {
     const xa = Math.max(L, X(k) + 1), xb = Math.min(W - R, X(k + step) - 1), h = (H - T - B) * n / mx;
     if (xb > xa) g += `<rect x="${xa}" y="${H - B - h}" width="${xb - xa}" height="${h}" rx="1" fill="var(--mut)" fill-opacity=".6"/>`;
@@ -281,10 +315,77 @@ function strip(tks, x0, x1, step) {
   fig.onmousemove = e => {
     const r = fig.getBoundingClientRect(), px = e.clientX - r.left, x = x0 + (px - L) / (W - L - R) * (x1 - x0), k = x - x % step;
     if (px < L || px > W - R) { tip.style.display = 'none'; return; }
-    tip.innerHTML = `<b>${fmtT(k)}</b><br>${b.get(k) || 0} takeoffs`; tip.style.display = 'block';
+    tip.innerHTML = `<b>${fmtT(k)}</b><br>${b.get(k) || 0} south-runway takeoffs<br>${nb.get(k) || 0} north (not audible)`; tip.style.display = 'block';
     tip.style.left = Math.min(W - tip.offsetWidth - 4, px + 12) + 'px'; tip.style.top = '0px';
   };
   fig.onmouseleave = () => { tip.style.display = 'none'; };
+}
+
+
+const DOORC = ['var(--d0)', 'var(--d1)', 'var(--d2)'];
+function renderBadges() {
+  const pl = HS?.planes || {}, d = LV?.door, now = LV?.generated || Date.now() / 1000;
+  const fr = (pl.fridge || []).slice(-1)[0], fridgeOn = fr && now - fr[1] < 180;
+  const tk = (LV?.takeoffs || []), s = tk.filter(r => r[5] === 'south').length, n = tk.length - s;
+  $('#badges').innerHTML = [
+    d ? `<span class="badge">Doors (guess): <b>${esc(d.state)}</b> · kitchen quiet level ${fmtDb(d.floor_db)}</span>` : '',
+    `<span class="badge">Fridge: <b>${fridgeOn ? 'running' : 'quiet'}</b>${fr ? ` · last run ended ${fmtHM(fr[1])}` : ''}</span>`,
+    `<span class="badge">LAX, last 10 min: <b>${s}</b> south-runway takeoffs (audible) · ${n} north</span>`].join('');
+}
+
+/** Door state per minute and fridge runs as two thin rows, on the history chart's x range. */
+function doorStrip(x0, x1) {
+  const svg = $('#doorstrip'), fig = svg.parentElement, tip = fig.querySelector('.tip'), pl = HS?.planes || {};
+  const W = fig.clientWidth, H = fig.clientHeight, L = 46, R = 12, X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const doors = (pl.doors || []).filter(d => d[0] >= x0 - 60), names = pl.door_names || ['closed', 'one door open', 'both open'];
+  let g = `<text x="${L - 6}" y="15" text-anchor="end">doors</text><text x="${L - 6}" y="37" text-anchor="end">fridge</text>`;
+  for (let i = 0; i < doors.length;) {                 // merge equal minutes into one rectangle
+    let j = i; while (j + 1 < doors.length && doors[j + 1][1] === doors[i][1] && doors[j + 1][0] - doors[j][0] <= 120) j++;
+    if (doors[i][1] != null) {
+      const xa = Math.max(L, X(doors[i][0])), xb = Math.min(W - R, X(doors[j][0] + 60));
+      if (xb > xa) g += `<rect x="${xa}" y="4" width="${xb - xa}" height="16" fill="${DOORC[doors[i][1]]}"/>`;
+    }
+    i = j + 1;
+  }
+  for (const [a, b] of (pl.fridge || [])) if (b >= x0) {
+    const xa = Math.max(L, X(a)), xb = Math.min(W - R, X(b));
+    if (xb > xa) g += `<rect x="${xa}" y="28" width="${Math.max(1.5, xb - xa)}" height="12" rx="2" fill="var(--fr)"/>`;
+  }
+  svg.innerHTML = g;
+  fig.onmousemove = e => {
+    const r = fig.getBoundingClientRect(), px = e.clientX - r.left, x = x0 + (px - L) / (W - L - R) * (x1 - x0);
+    if (px < L || px > W - R) { tip.style.display = 'none'; return; }
+    const d = doors.find(d => x >= d[0] && x < d[0] + 60), f = (pl.fridge || []).find(f => x >= f[0] && x <= f[1]);
+    tip.innerHTML = `<b>${fmtT(x)}</b><br>Doors (guess): ${d && d[1] != null ? esc(names[d[1]]) : '–'}${d && d[2] != null ? ` · quiet level ${fmtDb(d[2])}` : ''}` +
+      (f ? `<br>Fridge running ${fmtHM(f[0])}–${fmtHM(f[1])}` : '');
+    tip.style.display = 'block'; tip.style.left = Math.min(W - tip.offsetWidth - 4, px + 12) + 'px'; tip.style.top = '0px';
+  };
+  fig.onmouseleave = () => { tip.style.display = 'none'; };
+}
+
+const CLS = ['widebody', 'older narrowbody', 'regional', 'neo/MAX'];
+const CLSN = {widebody: 'Widebody (777, 787, 767, A350)', 'older narrowbody': 'Older narrowbody (A321, 737-800, 757)', regional: 'Regional jet (E175, CRJ)', 'neo/MAX': 'New-engine narrowbody (A321neo, 737 MAX)'};
+function renderPlanes(ks) {
+  const pl = HS?.planes || {}, m = pl.model || {}, ch = pl.chance || {}, names = pl.door_names || ['closed', 'one door open', 'both open'];
+  const cell = (key, d) => { const v = m[key]; if (!v) return '<td class="num">–</td>'; const c = ch[d]?.median ?? 0, x = v[0] - c;
+    return `<td class="num"><b>${x >= 0 ? '+' : ''}${x.toFixed(0)}</b> <span class="sm" style="color:var(--mut)">(${v[1]})</span></td>`; };
+  let h = `<thead><tr><th></th>${names.map(d => `<th class="num">${esc(d)}<br><span style="font-weight:400">random minute +${(ch[d]?.median ?? 0).toFixed(0)}${ch[d]?.pooled ? '*' : ''}</span></th>`).join('')}</tr></thead><tbody>`;
+  h += `<tr><td><b>Any takeoff</b></td>${names.map(d => cell(`${d}|*|*`, d)).join('')}</tr>`;
+  for (const rw of ['25L', '25R']) h += `<tr><td>Runway ${rw}</td>${names.map(d => cell(`${d}|${rw}|*`, d)).join('')}</tr>`;
+  for (const c of CLS) h += `<tr><td>${esc(CLSN[c])}</td>${names.map(d => cell(`${d}|*|${c}`, d)).join('')}</tr>`;
+  $('#model').innerHTML = h + '</tbody>' + (names.some(d => ch[d]?.pooled) ? `<caption style="caption-side:bottom;text-align:left;font-size:12px;color:var(--mut);padding-top:6px">* too few quiet minutes with these doors yet; uses the level from all door states.</caption>` : '');
+  const rec = (HS.takeoffs || []).filter(r => r[5] === 'south' && r[9] != null).slice(-15).reverse();
+  $('#recent').innerHTML = `<thead><tr><th>Time</th><th>Flight</th><th>Type</th><th>Runway</th><th>Doors</th><th class="num">Expected</th><th class="num">Measured</th><th>Heard</th></tr></thead><tbody>` +
+    rec.map(r => `<tr><td>${fmtT(r[0])}</td><td>${esc(r[2] || '?')}</td><td>${esc(r[3] || '')} <span style="color:var(--mut)">${esc(r[6])}</span></td><td>${esc(r[1])}</td><td>${esc(r[7] || '–')}</td>
+      <td class="num">${r[8] == null ? '–' : '+' + r[8].toFixed(0) + ' dB'}</td><td class="num">${'+' + r[9].toFixed(0) + ' dB'}</td>
+      <td class="heard-${esc(r[10])}">${r[10] === 'fridge' ? 'masked by fridge' : esc(r[10] || '–')}</td></tr>`).join('') + '</tbody>';
+  const ar = HS.around_runway?.groups || {}, rks = ['25L', '25R', 'north'].filter(g => ar[g]);
+  lines('#rwaround', rks.map(g => ({k: g, pts: (ar[g].bins || []).filter(b => b[3] >= 3).map(b => [b[0], b[1], b])})),
+    {x0: -60, x1: 180, gap: 10, rel: true, zero: true, marks: [[0, 'takeoff']],
+     xticks: () => [-60, 0, 60, 120, 180].map(v => [v, v === 0 ? 'takeoff' : (v > 0 ? '+' : '') + v + ' s']),
+     tlab: v => v < 0 ? `${-v} s before` : `${v}–${v + 5} s after`, tval: (k, p) => `${fmtDb(p[1], true)} (${ar[k].takeoffs} takeoffs)`});
+  legend('#rwlg', rks);
 }
 
 function corr(a, b) {
@@ -296,10 +397,11 @@ function corr(a, b) {
 }
 
 function renderAll() { renderLive(); renderHist(); }
+document.querySelectorAll('#band button').forEach(b => b.onclick = () => { band = b.dataset.b; try { localStorage.setItem('noise.band', band); } catch (e) {} setTabs('#band', 'b', band); renderAll(); });
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => { mode = b.dataset.m; try { localStorage.setItem('noise.mode', mode); } catch (e) {} setTabs('#mode', 'm', mode); renderAll(); });
 document.querySelectorAll('#win button').forEach(b => b.onclick = () => { win = +b.dataset.w; setTabs('#win', 'w', win); renderLive(); });
 document.querySelectorAll('#range button').forEach(b => b.onclick = () => { range = b.dataset.r; setTabs('#range', 'r', range); renderHist(); });
-setTabs('#mode', 'm', mode);
+setTabs('#mode', 'm', mode); setTabs('#band', 'b', band);
 const getJ = f => fetch(f + '?t=' + Date.now(), {cache: 'no-store'}).then(r => { if (!r.ok) throw r.status; return r.json(); });
 const loadLive = () => getJ('noise.json').then(d => { LV = d; renderLive(); }).catch(() => {});
 const loadHist = () => getJ('noise-history.json').then(d => { HS = d; renderAll(); }).catch(() => {});

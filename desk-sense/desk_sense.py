@@ -49,6 +49,9 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        # small-quake notice (smallquake.py): station-confirmed quakes below the local alert; overrides of smallquake.DEFAULTS
        "small_quake": {}, "small_quake_stations": ["lax-fire", "playa-del-rey"],
        "alert_local_g": 0.003, "alert_local_secs": 3,
+       # A sharp jolt: alert_jolt_secs in a row over alert_local_g, one of them >= alert_jolt_g (the M3.2 on 2026-12-06
+       # gave 20 mg then 3 mg, then under 3 mg, so the 3 s rule missed it). The other sensor must agree over the same span.
+       "alert_jolt_g": 0.010, "alert_jolt_secs": 2,
        # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
        # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors.
@@ -286,8 +289,12 @@ def main_loop():
                     shake["peak_g"] = max(shake["peak_g"], s_peak); shake["max_ratio"] = max(shake["max_ratio"], ratio)
                     # Seconds in a row at or above alert_local_g (a quake shakes steadily; taps and steps come and go)
                     shake["loud"] = shake["loud"] + 1 if s_peak >= CFG["alert_local_g"] else 0
-                    if not shake.get("alerted") and shake["loud"] >= CFG["alert_local_secs"]:
-                        shake["alerted"] = True; candidate(shake["start"])
+                    shake["run_pk"] = max(shake.get("run_pk", 0.0), s_peak) if shake["loud"] else 0.0
+                    if not shake.get("alerted"):
+                        if shake["loud"] >= CFG["alert_local_secs"]:
+                            shake["alerted"] = True; candidate(shake["start"], CFG["alert_local_secs"])
+                        elif shake["loud"] >= CFG["alert_jolt_secs"] and shake["run_pk"] >= CFG["alert_jolt_g"]:
+                            shake["alerted"] = True; candidate(shake["start"], CFG["alert_jolt_secs"], jolt=True)
                     calm = calm + 1 if ratio < 2 else 0
                     if calm >= 2:
                         dur = sec - shake["start"] - calm + 1
@@ -408,11 +415,12 @@ def set_alert(a):
 PENDING = []             # local shaking waiting for the second sensor: {"start", "since"}
 
 
-def candidate(start):
-    """The Sense HAT crossed its alert threshold: wait for the phone to agree before alerting."""
+def candidate(start, secs, jolt=False):
+    """The Sense HAT crossed its alert threshold: wait for another sensor to agree (over secs seconds) before alerting."""
     with LOCK:
-        if not any(c["start"] == start for c in PENDING): PENDING.append({"start": start, "since": time.time()})
-    log("local shaking, waiting for", ", ".join(x["dev"] for x in CFG["alert_sensors"]), "to agree")
+        if not any(c["start"] == start for c in PENDING):
+            PENDING.append({"start": start, "since": time.time(), "secs": secs, "jolt": jolt})
+    log("local shaking" + (" (sharp jolt)" if jolt else "") + ", waiting for", ", ".join(x["dev"] for x in CFG["alert_sensors"]), "to agree")
 
 
 def sensor_rows():
@@ -438,8 +446,8 @@ def confirm_loop():
             s0 = c["start"] - 10; mine = [r for r in a if r[0] >= s0]; res = None
             for x in live:
                 res = agree.check(mine, [r for r in rows[x["dev"]][0] if r[0] >= s0], CFG["alert_local_g"] * 1000,
-                                  x["mg"], CFG["alert_local_secs"], x.get("ratio", 3.0), x.get("skew", 2))
-                if res: res = dict(res, dev=x["dev"]); break
+                                  x["mg"], c.get("secs", CFG["alert_local_secs"]), x.get("ratio", 3.0), x.get("skew", 2))
+                if res: res = dict(res, dev=x["dev"], jolt=c.get("jolt", False)); break
             done = False
             if res:
                 local_alert(c["start"], res["a_peak_mg"] / 1000, res["end"] - res["start"] + 1, res)

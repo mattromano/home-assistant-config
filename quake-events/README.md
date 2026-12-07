@@ -1,0 +1,23 @@
+# quake-events
+
+Deep dives for quakes our sensors recorded. Runs on the 8gigapi every 10 minutes (`quake-events.timer`),
+with station-relay's venv (obspy, numpy, scipy).
+
+For each quake desk-sense checked that the office Pi felt or faintly felt, or that the LAX fire station saw
+clearly, 20 minutes after it:
+
+- **Saves a bundle for good** in `/mnt/usb1/seismo-archive/quakes/<usgs id>/`: the office Pi's recording
+  (`hat.npz`, read from the archived `wave/*.bin` files with each record's own timestamp), both stations' full
+  3-axis records (`stations.mseed`, fetched from SCEDC), every other sensor's per-second rows (`remote.json`)
+  and the USGS/desk-sense details (`quake.json`).
+- **Writes `www/quakes/events/<id>.json`** for `quake-views/event.html?id=<id>`: every sensor lined up with
+  P and S picks, a map with S-P distance rings and first-motion arrows, first-motion hodograms, a
+  spectrogram of the office Pi, and a table.
+- **Writes `www/quakes/events/index.json`**: every checked quake (kept after desk-sense drops it) plus the
+  calibrations: km per second of S-P gap (fitted, ~5.7 in the LA basin) and how the office Pi's axes are
+  turned to the compass (from the first quakes with a clean first wave).
+
+Re-run one quake: `~/station-relay/.venv/bin/python quake_events.py --force <id>`.
+
+Install: copy `quake_events.py` to `~/quake-events/`, the unit files to `/etc/systemd/system/`, then
+`sudo systemctl enable --now quake-events.timer`.
