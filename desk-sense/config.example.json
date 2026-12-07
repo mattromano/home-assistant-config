@@ -9,5 +9,6 @@
  "influx": "http://192.168.4.98:8086/write?db=seismo&precision=ms",
  "quake_reference": [
   "<station dev, as station-relay posts it>"
- ]
+ ],
+ "quake_station_seen": 3.0
 }
