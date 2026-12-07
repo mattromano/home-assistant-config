@@ -30,6 +30,8 @@ DETECT = "/mnt/usb1/lax-spotter/takeoff-detect.jsonl"
 KITCHEN = ["office-phone", "kitchen-show8"]          # the two kitchen mics; the first is the reference for doors/fridge
 DOOR_NAMES = ["closed", "one door open", "both open"]
 DOOR_CUTS = (-67.5, -59.0)
+FRIDGE_BAND = (-59.5, -55.5)                          # a 10-min floor here is the fridge's hum, not the doors
+SPREAD_CUTS = (1.5, 3.5)  # then judge by p50 - p10 above the hum (2026-12-07 labelled test: closed 1.0, living 2.0, both 4.9)
 SOUTH = {"25L", "25R", "7L", "7R"}
 WIDE = {"B744", "B748", "A388", "B77W", "B77L", "B772", "B773", "B779", "A359", "A35K", "B789", "B788", "B78X", "B763",
         "B764", "A332", "A333", "A339", "A343", "A346", "MD11", "A306", "A310", "B762"}
@@ -97,17 +99,23 @@ def fridge_mask(a):
 def door_states(ref, alt, fr, t0):
     """Per minute [[t, state 0/1/2, floor_db]]: 10-min quiet floor of the reference mic (the second mic, shifted by the
     typical difference, where the first has no data), cut into closed / one open / both open, smoothed over 30 min."""
-    n = len(ref) // 60; fl = np.full(n, np.nan); fa = np.full(n, np.nan)
+    n = len(ref) // 60; fl = np.full(n, np.nan); fa = np.full(n, np.nan); hum = np.full(n, -1)
     for m in range(n):
         lo, hi = max(0, (m - 5) * 60), min(len(ref), (m + 5) * 60)
         s = ref[lo:hi][~fr[lo:hi]]; s = s[~np.isnan(s)]
         if len(s) >= 200: fl[m] = np.percentile(s, 10)
+        w = ref[lo:hi]; w = w[~np.isnan(w)]          # fridge humming: the floor is the fridge, so use the spread above it
+        if len(w) >= 200:
+            p10, p50 = np.percentile(w, [10, 50])
+            if FRIDGE_BAND[0] <= p10 <= FRIDGE_BAND[1]:
+                hum[m] = 0 if p50 - p10 < SPREAD_CUTS[0] else 1 if p50 - p10 < SPREAD_CUTS[1] else 2
         if alt is not None:
             s = alt[lo:hi][~fr[lo:hi]]; s = s[~np.isnan(s)]
             if len(s) >= 200: fa[m] = np.percentile(s, 10)
     both = ~np.isnan(fl) & ~np.isnan(fa)
     if both.sum() > 60: fl = np.where(np.isnan(fl), fa + np.median(fl[both] - fa[both]), fl)
     st = np.where(np.isnan(fl), -1, np.where(fl < DOOR_CUTS[0], 0, np.where(fl < DOOR_CUTS[1], 1, 2)))
+    st = np.where(hum >= 0, hum, st)
     last, since = -1, 0                      # carry the last guess through gaps (fridge runs) of up to 90 min
     for m in range(n):
         if st[m] >= 0: last, since = st[m], 0
