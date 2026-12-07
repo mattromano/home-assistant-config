@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devices</title>
+<style>
+/* Device monitor page (devices.json beside it, written by ~/device-monitor/devmon.py every 30 s).
+   Shown on the Network dashboard's Devices tab. Same tokens as the History tab. */
+:root {
+  --bg: #fafafa; --surface: #ffffff; --surface-2: #f2f2f2; --ink: #141414; --ink-2: #4a4a4a; --muted: #757575;
+  --grid: #e8e8e8; --line: #0072B2; --line2: #D55E00;
+  --good: #1a7f37; --warn: #9a6700; --crit: #cf222e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --body: Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #111111; --surface: #1c1c1c; --surface-2: #262626; --ink: #eeeeee; --ink-2: #bdbdbd; --muted: #8a8a8a;
+  --grid: #2a2a2a; --line: #3a9ad9; --line2: #f08a4b;
+  --good: #4ac26b; --warn: #d4a72c; --crit: #ff6b6b; color-scheme: dark } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 14px; line-height: 1.45; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 12px 16px 24px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 10px; }
+.top h1 { font-size: 18px; font-weight: 500; margin: 0; }
+.top .sub { color: var(--muted); font-size: 12.5px; }
+.alerts { margin-bottom: 10px; display: grid; gap: 6px; }
+.alert { background: var(--surface); border-left: 3px solid var(--warn); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.alert.crit { border-left-color: var(--crit); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+@media (max-width: 420px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.head h2 { font-size: 16px; font-weight: 500; margin: 0; }
+.status { font-size: 12.5px; white-space: nowrap; }
+.status.good { color: var(--good); } .status.warn { color: var(--warn); } .status.crit { color: var(--crit); }
+.role { color: var(--ink-2); font-size: 12.5px; }
+.model { color: var(--muted); font-size: 12px; font-family: var(--mono); margin-bottom: 8px; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stat { background: var(--surface-2); border-radius: 8px; padding: 5px 8px; min-width: 0; }
+.stat .k { font-size: 11.5px; color: var(--muted); }
+.stat .v { font-family: var(--mono); font-size: 17px; font-variant-numeric: tabular-nums; }
+.stat .v small { font-size: 11.5px; color: var(--muted); }
+.stat.warn .v { color: var(--warn); } .stat.crit .v { color: var(--crit); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 8px; }
+.chip { font-size: 12px; background: var(--surface-2); border-radius: 999px; padding: 2px 9px; color: var(--ink-2); }
+.chip.warn { color: var(--warn); } .chip.crit { color: var(--crit); } .chip.good { color: var(--good); }
+.sparks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+.spark .k { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; }
+.spark svg { display: block; width: 100%; height: 44px; overflow: visible; }
+.spark svg .g { stroke: var(--grid); stroke-width: 1; }
+.err { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 3px 7px;
+  border-radius: 6px; font-family: var(--mono); display: none; z-index: 9; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1>Devices</h1><span class="sub" id="upd">loading…</span></div>
+  <div class="alerts" id="alerts"></div>
+  <div class="grid" id="grid"></div>
+</div>
+<div id="tip"></div>
+<script>
+const TEMP = {warn: 70, crit: 80};           // °C; the Pis throttle at 80
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = (v, d = 0) => v == null ? '–' : Number(v).toFixed(d);
+function dur(s) { if (s == null) return '–'; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
+  return d ? `${d}d ${h}h` : `${h}h ${Math.floor(s % 3600 / 60)}m`; }
+function lvl(v, w, c) { return v == null ? '' : v >= c ? 'crit' : v >= w ? 'warn' : ''; }
+function throttled(hex) {           // vcgencmd get_throttled bits
+  const v = parseInt(hex, 16); if (isNaN(v)) return null;
+  const now = [], past = [];
+  [[0, 'under-voltage'], [1, 'frequency capped'], [2, 'throttled'], [3, 'soft temp limit']].forEach(([b, n]) => {
+    if (v & (1 << b)) now.push(n); if (v & (1 << (b + 16))) past.push(n); });
+  return {now, past};
+}
+function status(d) {
+  if (!d.online) return ['crit', '✕ Offline'];
+  if (!d.ok) return ['warn', '◐ Online, no stats'];
+  const t = d.extra && d.extra.throttled && throttled(d.extra.throttled);
+  if ((t && t.now.length) || lvl(d.temp_c, TEMP.warn, TEMP.crit) || (d.extra && d.extra.mic_ok === false)) return ['warn', '▲ Check'];
+  return ['good', '● OK'];
+}
+function stat(k, v, unit, cls = '') { return `<div class="stat ${cls}"><div class="k">${k}</div><div class="v">${v}${unit ? `<small> ${unit}</small>` : ''}</div></div>`; }
+function chips(d) {
+  const x = d.extra || {}, out = [];
+  const t = x.throttled && throttled(x.throttled);
+  if (t) {
+    if (t.now.length) out.push(['crit', '⚠ Now: ' + t.now.join(', ')]);
+    if (t.past.length) out.push(['warn', 'Since boot: ' + t.past.join(', ')]);
+    if (!t.now.length && !t.past.length) out.push(['good', '✓ Power and clocks normal']);
+  }
+  if (x.battery_pct != null) out.push(['', `Battery ${x.battery_pct}%${x.charging ? ' charging' : ''}, ${num(x.battery_c, 1)} °C`]);
+  if (x.kitchenhome_running != null) out.push([x.kitchenhome_running ? 'good' : 'crit', `${x.kitchenhome_running ? '✓' : '✕'} Kitchen Home`]);
+  if (x.quakenode_running != null) out.push([x.quakenode_running ? 'good' : 'crit', `${x.quakenode_running ? '✓' : '✕'} Quake Node`]);
+  if (x.mic_ok != null) out.push([x.mic_ok ? 'good' : 'crit', `${x.mic_ok ? '✓ Mic allowed' : '✕ Mic permission lost'}`]);
+  if (x.lights != null) out.push([x.lights_unreachable ? 'warn' : 'good', `${x.lights - x.lights_unreachable} of ${x.lights} lights reachable`]);
+  if (x.zigbee_channel != null) out.push(['', `Zigbee ch ${x.zigbee_channel}`]);
+  if (x.containers) Object.entries(x.containers).forEach(([n, c]) => out.push(['', `${n} ${num(c, 1)}% CPU`]));
+  return out.length ? `<div class="chips">${out.map(([c, t]) => `<span class="chip ${c}">${esc(t)}</span>`).join('')}</div>` : '';
+}
+let HIST = {};
+function spark(id, col, label, unit, color, fixed) {
+  const h = (HIST[id] || []).filter(r => r[col] != null);
+  if (h.length < 2) return `<div class="spark"><div class="k"><span>${label}, 24 h</span><span>–</span></div></div>`;
+  const W = 300, H = 44, t0 = h[0][0], t1 = h[h.length - 1][0];
+  const vs = h.map(r => r[col]); let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (fixed) { lo = 0; hi = 100; } else { const p = Math.max(2, (hi - lo) * .15); lo -= p; hi += p; }
+  const x = t => (t - t0) / Math.max(1, t1 - t0) * W, y = v => H - 2 - (v - lo) / (hi - lo) * (H - 4);
+  let d = '', gap = false;
+  h.forEach((r, i) => { const brk = i && r[0] - h[i - 1][0] > 300; d += `${!i || brk ? 'M' : 'L'}${x(r[0]).toFixed(1)},${y(r[col]).toFixed(1)}`; });
+  const pts = esc(JSON.stringify(h.map(r => [r[0], r[col]])));
+  return `<div class="spark"><div class="k"><span>${label}, 24 h</span><span>${num(Math.min(...vs), 0)}–${num(Math.max(...vs), 0)} ${unit}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-pts="${pts}" data-unit="${unit}" data-w="${W}">
+      <line class="g" x1="0" x2="${W}" y1="${H - 1}" y2="${H - 1}"/>
+      <path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <line class="cur" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke" style="display:none"/>
+    </svg></div>`;
+}
+function card(d) {
+  const [sc, st] = status(d);
+  let body = '';
+  if (d.ok && d.cpu !== undefined || d.mem_pct != null) {
+    body = `<div class="stats">
+      ${stat('CPU', num(d.cpu, 0), '%', lvl(d.cpu, 85, 97))}
+      ${stat('RAM', num(d.mem_pct, 0), `% of ${num(d.mem_total_gb, 1)} GB`, lvl(d.mem_pct, 85, 95))}
+      ${stat('Temp', num(d.temp_c, 1), '°C', lvl(d.temp_c, TEMP.warn, TEMP.crit))}
+      ${stat('Load', num(d.load, 1), d.cpus ? `/ ${d.cpus} cores` : '')}
+      ${stat(`Disk · ${num(d.disk_free_gb, d.disk_free_gb < 10 ? 1 : 0)} GB free`, num(d.disk_pct, 0), '%', lvl(d.disk_pct, 85, 95))}
+      ${stat('Up', dur(d.uptime_s), '')}
+    </div>
+    <div class="sparks">${spark(d.id, 1, 'CPU', '%', 'var(--line)', true)}${spark(d.id, 3, 'Temp', '°C', 'var(--line2)')}</div>`;
+  } else {
+    body = `<div class="stats">${stat('Ping', num(d.ping_ms, 1), 'ms')}</div>
+      <div class="sparks">${spark(d.id, 4, 'Ping', 'ms', 'var(--line)')}</div>`;
+  }
+  const note = !d.ok && d.id === 'onn' ? `<div class="err">No stats: ADB is off on the TV. Turn on Network debugging in its Developer options.</div>`
+    : !d.ok && d.error ? `<div class="err">No stats: ${esc(d.error)}</div>` : '';
+  return `<div class="card"><div class="head"><h2>${esc(d.name)}</h2><span class="status ${sc}">${st}</span></div>
+    <div class="role">${esc(d.role)} · ${esc(d.ip)}${d.ping_ms != null ? ` · ${num(d.ping_ms, 1)} ms` : ''}</div>
+    <div class="model">${esc(d.model || '')}&nbsp;</div>${body}${chips(d)}${note}</div>`;
+}
+function alerts(devs) {
+  const a = [];
+  devs.forEach(d => {
+    const x = d.extra || {}, t = x.throttled && throttled(x.throttled);
+    if (!d.online) a.push(['crit', `${d.name} is offline.`]);
+    if (t && t.now.includes('under-voltage')) a.push(['crit', `${d.name}: under-voltage right now. Check its power supply and cable.`]);
+    if (d.temp_c >= TEMP.warn) a.push([d.temp_c >= TEMP.crit ? 'crit' : '', `${d.name} is running hot: ${num(d.temp_c, 1)} °C.`]);
+    if (x.mic_ok === false) a.push(['crit', `${d.name}: Kitchen Home lost its mic permission (the guard re-grants it within 5 min).`]);
+  });
+  document.getElementById('alerts').innerHTML = a.map(([c, t]) => `<div class="alert ${c}">${esc(t)}</div>`).join('');
+}
+const tip = document.getElementById('tip');
+document.addEventListener('pointermove', e => {
+  const svg = e.target.closest && e.target.closest('svg[data-pts]');
+  document.querySelectorAll('svg .cur').forEach(l => { if (!svg || !svg.contains(l)) l.style.display = 'none'; });
+  if (!svg) { tip.style.display = 'none'; return; }
+  const pts = JSON.parse(svg.dataset.pts), r = svg.getBoundingClientRect(), W = +svg.dataset.w;
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0], t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
+  let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+  const cx = (best[0] - t0) / Math.max(1, t1 - t0) * W, cur = svg.querySelector('.cur');
+  cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.style.display = '';
+  tip.textContent = `${new Date(best[0] * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}  ${num(best[1], 1)} ${svg.dataset.unit}`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY - 30) + 'px';
+});
+async function load() {
+  try {
+    const j = await (await fetch('devices.json?t=' + Date.now())).json();
+    HIST = {}; Object.entries(j.hist || {}).forEach(([k, v]) => HIST[k] = v);
+    document.getElementById('grid').innerHTML = j.devices.map(card).join('');
+    alerts(j.devices);
+    const age = Math.round(Date.now() / 1000 - j.updated);
+    document.getElementById('upd').textContent = `Updated ${age < 90 ? age + ' s' : Math.round(age / 60) + ' min'} ago · every ${j.poll_s} s`;
+  } catch (e) { document.getElementById('upd').textContent = 'Could not load devices.json'; }
+}
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>
