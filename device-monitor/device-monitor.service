@@ -4,6 +4,7 @@ After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
+Environment=ADB_VENDOR_KEYS=/home/matt/.android/adbkey-pc
 User=matt
 WorkingDirectory=/home/matt/device-monitor
 ExecStart=/usr/bin/python3 /home/matt/device-monitor/devmon.py

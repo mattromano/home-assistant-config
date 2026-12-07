@@ -23,6 +23,7 @@ PI = PROBE + r"""echo "@throttled $(vcgencmd get_throttled 2>/dev/null)"; echo "
 ANDROID = PROBE + r"""echo "@model $(getprop ro.product.model) / Android $(getprop ro.build.version.release)"
 dumpsys battery | grep -E '^  (AC powered|USB powered|level|temperature|status):' | sed 's/^ */@batt /'
 for p in com.kitchenhome com.quakenode; do echo "@app $p $(pidof $p)"; done
+echo "@cputemp $(dumpsys hardware_properties 2>/dev/null | grep '^CPU temperatures')"
 echo "@mic $(dumpsys package com.kitchenhome 2>/dev/null | grep -c 'RECORD_AUDIO: granted=true')" """
 
 DEVICES = [
@@ -97,13 +98,17 @@ def parse(d, out, prev):
         elif tag == "model": r["model"] = v.strip()
         elif tag == "batt": k, _, x = v.partition(":"); batt[k.strip()] = x.strip()
         elif tag == "app" and f: apps[f[0]] = len(f) > 1
+        elif tag == "cputemp" and "[" in v:     # Android's own reading, for devices whose thermal zones are locked
+            r["_cputemp"] = [float(x) for x in re.findall(r"[-\d.]+", v.split("[", 1)[1]) if float(x) > 0]
         elif tag == "mic" and f and "com.kitchenhome" in d.get("apps", []): r["extra"]["mic_ok"] = f[0] != "0"
     if r.get("_MemTotal"):
         r["mem_pct"] = round(100 * (1 - r.pop("_MemAvailable", 0) / r["_MemTotal"]), 1)
         r["mem_total_gb"] = round(r.pop("_MemTotal") / 1048576, 1)
+    cpu_t = r.pop("_cputemp", None)
     if temps:
         div = d.get("temp_div", 1000)
         r["temp_c"] = round(max(temps) / div, 1)
+    elif cpu_t: r["temp_c"] = round(max(cpu_t), 1)
     if d.get("battery") and batt.get("level"):
         r["extra"]["battery_pct"] = int(batt["level"])
         if batt.get("temperature", "").isdigit(): r["extra"]["battery_c"] = int(batt["temperature"]) / 10

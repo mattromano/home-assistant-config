@@ -1,6 +1,7 @@
 [Unit]
 Description=Re-grant Kitchen Home mic permission on the Echo Shows
 [Service]
+Environment=ADB_VENDOR_KEYS=/home/matt/.android/adbkey-pc
 Type=oneshot
 User=matt
 ExecStart=/home/matt/show-mic-guard/guard.sh
