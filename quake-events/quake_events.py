@@ -397,7 +397,7 @@ def usgs_coords(qs):
 
 
 def wanted(q):
-    s = (q.get("stations") or {}).get("lax-fire", {})
+    s = (q.get("stations") or {}).get("lax-fire") or {}
     return q.get("verdict") in ("felt", "faint") or (s.get("snr") or 0) >= 10
 
 
