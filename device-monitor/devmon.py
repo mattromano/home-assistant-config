@@ -29,18 +29,18 @@ echo "@mic $(dumpsys package com.kitchenhome 2>/dev/null | grep -c 'RECORD_AUDIO
 DEVICES = [
     {"id": "8gigapi", "name": "8gigapi", "role": "Home Assistant, InfluxDB, all the views", "ip": "192.168.4.98",
      "how": "local", "temp": ["cpu-thermal"]},
-    {"id": "4gigpi", "name": "Office Pi", "role": "Sense HAT seismograph (desk-sense)", "ip": "192.168.4.34",
+    {"id": "4gigpi", "name": "Kitchen Pi", "role": "Kitchen: Sense HAT seismograph (desk-sense)", "ip": "192.168.4.34",
      "how": "ssh", "ssh": "pi@192.168.4.34", "temp": ["cpu-thermal"]},
-    {"id": "show8", "name": "Echo Show 8", "role": "Kitchen: Kitchen Home, mic", "ip": "192.168.4.113",
+    {"id": "show8", "name": "Kitchen Echo Show", "role": "Echo Show 8: Kitchen Home, mic", "ip": "192.168.4.113",
      "how": "adb", "temp": ["mtktscpu"], "apps": ["com.kitchenhome"]},
-    {"id": "show5", "name": "Echo Show 5", "role": "Office: Kitchen Home, mic, Echo Cam", "ip": "192.168.4.131",
+    {"id": "show5", "name": "Office Echo Show", "role": "Echo Show 5: Kitchen Home, mic, Echo Cam", "ip": "192.168.4.131",
      "how": "adb", "temp": ["mtktscpu"], "apps": ["com.kitchenhome"]},
     {"id": "s7", "name": "Galaxy S7", "role": "Kitchen: Quake Node (accelerometer, mic)", "ip": "192.168.4.38",
      "how": "adb", "temp": ["tsens_tz_sensor"], "temp_div": 10, "apps": ["com.quakenode"], "battery": True},
     {"id": "onn", "name": "onn. 4K Plus", "role": "Living room Google TV", "ip": "192.168.4.22", "how": "adb",
      "temp": ["cpu", "soc", "thermal"]},
     {"id": "hue", "name": "Hue Bridge", "role": "Lights", "ip": "192.168.4.2", "how": "hue"},
-    {"id": "oldha", "name": "Old HA Pi", "role": "Room temps, Govee strip relay", "ip": "192.168.4.37", "how": "ping"},
+    {"id": "oldha", "name": "Living Room Pi", "role": "Old Home Assistant: room temps, Govee strip relay", "ip": "192.168.4.37", "how": "ping"},
 ]
 
 
