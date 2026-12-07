@@ -417,7 +417,7 @@ def main():
     except Exception: pass
     for q in qs:                                    # keep quakes desk-sense has since dropped from its list
         old[q["id"]] = {k: q.get(k) for k in ("id", "time", "mag", "place", "dist_km", "depth_km", "verdict", "snr", "peak_mg", "noise_mg")}
-        old[q["id"]]["lax_snr"] = (q.get("stations") or {}).get("lax-fire", {}).get("snr")
+        old[q["id"]]["lax_snr"] = (q.get("stations") or {}).get("lax-fire") or {}.get("snr")
         old[q["id"]]["pdr_snr"] = (q.get("stations") or {}).get("playa-del-rey", {}).get("snr")
     for k, v in old.items(): v["page"] = k in done
     # calibrations from every quake with a page: km per second of S-P (the LA basin's soft sediments slow S waves a lot),
