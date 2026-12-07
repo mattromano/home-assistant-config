@@ -56,7 +56,10 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
        # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors;
        # an entry's "secs" (default: the Sense HAT's run length) lets a quiet station confirm after 2 s.
-       "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 3.0, "skew": 2}],
+       # The phone posts each second within ~0.7 s (Quake Node 0.5.0), so it confirms first: 1 s at 5 mg, peaks
+       # within 5x (the M3.65 on 2026-12-07 read 38.5 mg on the Pi, 11.2 mg on the phone). Over 12 days it caught
+       # all 3 felt quakes 7-8 s after origin and agreed with none of 59 household runs.
+       "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 5.0, "skew": 2, "secs": 1}],
        # Public stations (POST /remote devices) used as the measuring stick for USGS quake checks (quakecheck.py):
        # if they were quiet, the Pi can't have felt it. Set in config.json, e.g. ["<station dev>", ...].
        "quake_reference": [], "quake_reference_frac": 0.25, "quake_station_seen": 3.0,
