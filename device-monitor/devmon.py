@@ -29,7 +29,7 @@ echo "@mic $(dumpsys package com.kitchenhome 2>/dev/null | grep -c 'RECORD_AUDIO
 DEVICES = [
     {"id": "8gigapi", "name": "8gigapi", "role": "Home Assistant, InfluxDB, all the views", "ip": "192.168.4.98",
      "how": "local", "temp": ["cpu-thermal"]},
-    {"id": "4gigpi", "name": "Kitchen Pi", "role": "Kitchen: Sense HAT seismograph (desk-sense)", "ip": "192.168.4.34",
+    {"id": "4gigpi", "name": "Office Pi", "role": "Office: Sense HAT seismograph (desk-sense)", "ip": "192.168.4.34",
      "how": "ssh", "ssh": "pi@192.168.4.34", "temp": ["cpu-thermal"]},
     {"id": "show8", "name": "Kitchen Echo Show", "role": "Echo Show 8: Kitchen Home, mic", "ip": "192.168.4.113",
      "how": "adb", "temp": ["mtktscpu"], "apps": ["com.kitchenhome"]},
