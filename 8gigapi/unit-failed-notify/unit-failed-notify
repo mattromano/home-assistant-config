@@ -1,0 +1,18 @@
+#!/bin/bash
+# Called by unit-failed-notify@<unit>.service (systemd OnFailure=): tells Matt through Home Assistant's
+# script.notify_matt that a service failed, with its last log lines. At most once per unit every 6 hours,
+# so a 10-minute timer that keeps failing doesn't flood the bell.
+unit="$1"
+state=/var/lib/unit-failed-notify; mkdir -p "$state"
+stamp="$state/$unit"
+if [ -f "$stamp" ] && [ $(( $(date +%s) - $(stat -c %Y "$stamp") )) -lt 21600 ]; then exit 0; fi
+token=$(tr -d '\n\r ' < /etc/kitchen-ha/api_token)
+logs=$(journalctl -u "$unit" -n 6 --no-pager -o cat 2>/dev/null | cut -c1-160)
+body=$(python3 -c 'import json,sys; print(json.dumps({"title": "Service failed: " + sys.argv[1],
+  "message": "On the 8gigapi, " + sys.argv[1] + " failed at " + sys.argv[3] + ". Last log lines:\n" + sys.argv[2] +
+  "\n\nCheck: systemctl status " + sys.argv[1] + ". (Repeats for this service are muted for 6 hours.)"}))' \
+  "$unit" "$logs" "$(date '+%a %b %-d %-I:%M %p')")
+if curl -s --noproxy '*' -m 20 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" \
+     -H 'Content-Type: application/json' -d "$body" http://127.0.0.1:8123/api/services/script/notify_matt | grep -q '^2'; then
+  touch "$stamp"
+fi
