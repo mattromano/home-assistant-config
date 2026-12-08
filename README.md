@@ -167,6 +167,10 @@ Bedroom, living room and office temperature, humidity and pressure over 24 h, 7 
   current totals and rates, a 7-day rain-per-day chart, range buttons (1h to 90 days), and a cumulative
   mode toggle (from chart start / season total). Each range shows a cumulative line and 15m-rate bars. The live copy is in `.storage`.
   To restore it, paste the JSON into the dashboard's raw configuration editor.
+- `dashboards/home-screens.json`: the **Screens** sidebar dashboard (`/home-screens`): one full-page tab per screen,
+  so you can flip between them. *Living room TV* and *Rain now* are the TV screensaver pages (`/local/tv/`,
+  published from echo-show-8-unlock's `app/living-room-tv/publish-ha.sh`); *Home*, *LAX*, *Rain report*, *Quakes*
+  and *Network* are the same pages the other dashboards show. The live copy is in `.storage`.
 - `secrets.example.yaml`: the key names only. The real `secrets.yaml` stays on the Pi.
 
 ## Home dashboard (the default)

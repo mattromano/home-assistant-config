@@ -1,0 +1,12 @@
+{
+  "title": "Screens",
+  "views": [
+    {"title": "Living room TV", "path": "tv", "icon": "mdi:television", "type": "panel", "cards": [{"type": "iframe", "url": "/local/tv/ha.html?v=1"}]},
+    {"title": "Rain now", "path": "rain-now", "icon": "mdi:weather-pouring", "type": "panel", "cards": [{"type": "iframe", "url": "/local/tv/rain.html?v=1"}]},
+    {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel", "cards": [{"type": "iframe", "url": "/local/home/index.html?v=8"}]},
+    {"title": "LAX", "path": "lax", "icon": "mdi:airplane-takeoff", "type": "panel", "cards": [{"type": "iframe", "url": "/local/lax/index.html?v=1&skin=ha"}]},
+    {"title": "Rain report", "path": "rain-report", "icon": "mdi:chart-bar", "type": "panel", "cards": [{"type": "iframe", "url": "/local/rain/index.html?v=11&skin=ha"}]},
+    {"title": "Quakes", "path": "quakes", "icon": "mdi:waveform", "type": "panel", "cards": [{"type": "iframe", "url": "/local/quakes/index.html?v=3"}]},
+    {"title": "Network", "path": "network", "icon": "mdi:router-network", "type": "panel", "cards": [{"type": "iframe", "url": "/local/network/index.html?v=1"}]}
+  ]
+}
