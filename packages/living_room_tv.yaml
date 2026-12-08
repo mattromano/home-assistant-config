@@ -1,0 +1,67 @@
+# Living Room TV (the onn 4K Plus at 192.168.4.22): on-screen notifications from Home Assistant.
+# The "Lights" app on the onn (echo-show-8-unlock repo, app/living-room-tv) listens on port 8771 and draws a card over
+# whatever is playing: normal = bottom-right for 10 s, high = top-centre with an amber edge for 30 s.
+# Quake alerts don't come through here: the app long-polls desk-sense itself, like the Echo Shows.
+# Use: action: script.notify_tv  data: {title: ..., message: ..., priority: high, seconds: 20}
+
+rest_command:
+  living_room_tv_notify:
+    url: http://192.168.4.22:8771/notify
+    method: POST
+    content_type: application/json
+    timeout: 5
+    payload: >-
+      {% set d = {"title": title | default(""), "message": message | default(""), "priority": priority | default("normal")} %}
+      {% if seconds is defined and seconds %}{% set d = dict(d, seconds=seconds | int) %}{% endif %}
+      {{ d | to_json }}
+
+script:
+  notify_tv:
+    alias: Notify on the Living Room TV
+    description: A card over whatever the living room TV is showing (the onn's Lights app). Fails quietly if the TV is off.
+    mode: queued
+    fields:
+      title: {description: Heading, example: S7 battery hot}
+      message: {description: Body text, example: "46 °C, charging"}
+      priority: {description: "normal (corner, 10 s) or high (top centre, amber, 30 s)", example: high}
+      seconds: {description: How long it stays up (optional), example: 20}
+    sequence:
+      - action: rest_command.living_room_tv_notify
+        continue_on_error: true
+        data:
+          title: "{{ title | default('') }}"
+          message: "{{ message | default('') }}"
+          priority: "{{ priority | default('normal') }}"
+          seconds: "{{ seconds | default(0) }}"
+
+# Coming home: wake the TV into the screensaver dashboard (DashActivity in the Lights app shows the same page as the
+# screensaver; apps can't start the real screensaver without root). After 5 idle minutes the screensaver takes over,
+# and the onn sleeps 45 minutes after that (screen_off_timeout 300000, sleep_timeout 3000000 on the onn).
+# Leaves the TV alone if something is already playing.
+automation:
+  - id: living_room_tv_dashboard_on_arrival
+    alias: Living Room TV - dashboard when Matt gets home
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: person.matt
+        from: not_home
+        to: home
+    conditions:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: media_player.android_tv_192_168_4_22
+            state: [playing, unavailable]
+    actions:
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.android_tv_192_168_4_22
+        data:
+          command: input keyevent KEYCODE_WAKEUP
+      - delay: {seconds: 4}
+      - action: androidtv.adb_command
+        target:
+          entity_id: media_player.android_tv_192_168_4_22
+        data:
+          command: am start -n com.livingroomtv/.DashActivity
