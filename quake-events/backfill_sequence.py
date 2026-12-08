@@ -47,6 +47,31 @@ def usgs():
     return out
 
 
+FORECAST = os.path.join(qe.OUT, "forecast.json")
+
+
+def forecast():
+    """USGS's aftershock forecast (OAF) for the mainshock: every version they've issued, oldest first, into
+    forecast.json for sequence.html. Versions already saved aren't fetched again. Never fatal."""
+    try: old = json.load(open(FORECAST))
+    except Exception: old = {"issues": []}
+    have = {i["issued"] for i in old["issues"]}
+    url = f"https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&eventid={MAIN['id']}&includesuperseded=true"
+    try:
+        prods = json.load(urllib.request.urlopen(url, timeout=60))["properties"]["products"].get("oaf", [])
+        for p in sorted(prods, key=lambda p: p["updateTime"]):
+            if p["updateTime"] / 1000 in have or "forecast.json" not in p.get("contents", {}): continue
+            f = json.load(urllib.request.urlopen(p["contents"]["forecast.json"]["url"], timeout=60))
+            old["issues"].append({"issued": p["updateTime"] / 1000, "fc": {
+                fc["label"]: {str(int(b["magnitude"])): round(b["probability"], 5) for b in fc["bins"]} for fc in f["forecast"]}})
+        old["issues"].sort(key=lambda i: i["issued"])
+        old["page"] = f"https://earthquake.usgs.gov/earthquakes/eventpage/{MAIN['id']}/oaf/forecast"
+        json.dump(old, open(FORECAST + ".tmp", "w"), separators=(",", ":")); os.replace(FORECAST + ".tmp", FORECAST)
+        qe.log("forecast:", len(old["issues"]), "USGS versions")
+    except Exception as e:
+        qe.log("forecast failed:", repr(e))
+
+
 def desk_checked():
     try: return {q["id"]: q for q in json.load(open(os.path.join(qe.WWW, "data.json")))["quakes"]}
     except Exception: return {}
@@ -124,6 +149,7 @@ def main():
                "rule": {"felt_mg": FELT_MG, "faint_x": FAINT_X}, "quakes": rows},
               open(SEQ + ".tmp", "w"), separators=(",", ":"))
     os.replace(SEQ + ".tmp", SEQ)
+    forecast()
     claude_progress("-n", "quake-backfill", "done", f"{len(rows)} quakes")
     qe.log("sequence.json:", len(rows), "quakes")
 
