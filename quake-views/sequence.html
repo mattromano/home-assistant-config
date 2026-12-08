@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quake sequence</title></head>
+<body style="background:Canvas;color:CanvasText;font:15px system-ui,sans-serif;color-scheme:light dark">
+<!-- Home Assistant serves /local with a 31-day cache, so this loader never changes: it fetches the real page
+     (sequence-page.html, beside it) fresh on every load. Deploys only replace sequence-page.html. -->
+<p style="padding:20px">Loading…</p>
+<script>
+fetch('sequence-page.html?t=' + Date.now(), {cache: 'no-store'}).then(r => r.text())
+  .then(h => { document.open(); document.write(h); document.close(); })
+  .catch(() => { location.replace('sequence-page.html?t=' + Date.now()); });
+</script>
+</body></html>

@@ -1,0 +1,10 @@
+[Unit]
+Description=Manhattan Beach sequence: deep dives for new aftershocks and sequence.json for sequence.html
+After=network-online.target quake-events.service
+
+[Service]
+Type=oneshot
+User=matt
+WorkingDirectory=/home/matt/quake-events
+ExecStart=/home/matt/station-relay/.venv/bin/python -W ignore /home/matt/quake-events/backfill_sequence.py
+TimeoutStartSec=1800
