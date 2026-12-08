@@ -70,5 +70,5 @@ def magnitude(lf, t, c):
     measured = peak / bg >= c["lf_big"] and c["sp_min"] <= gap <= c["sp_max"]
     r_km = gap * c["sp_km_per_s"] if measured else c["assume_km"]
     mag = c["mag_a"] + math.log10(peak) + c["mag_r"] * math.log10(r_km)
-    return {"mag": round(mag, 1), "lf_peak_mg": round(peak, 3), "dist_km": round(r_km, 1),
+    return {"mag": round(mag, 2), "lf_peak_mg": round(peak, 3), "dist_km": round(r_km, 1),
             "dist_from": "s-p" if measured else "assumed", "sp_s": gap}

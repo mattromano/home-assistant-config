@@ -8,6 +8,9 @@ scores about 1 (its 95th percentile is about 1.2-1.5 on the Pi); a quake that st
 The stations sit in quiet ground about 30x below the Pi's noise, so they see far more than the Pi can. If the
 stations had data and their loudest second in the window was still well under the Pi's own noise, the Pi cannot
 have registered the quake, whatever its score says.
+
+Verdicts (classify): "felt" is ours alone (3x our noise, stations allowing). Below that our score is mostly
+background, so the stations decide: "faint" means not felt here but recorded by a station (3x its noise).
 """
 import json, os, time
 
@@ -30,7 +33,28 @@ def window_score(per_sec, a, b, noise_s=600, gap=10, step=5):
 
 
 def verdict(snr):
-    return "felt" if snr >= 3 else "faint" if snr >= 2 else "not felt"
+    """Our own sensor only says felt or not: a score between 2 and 3 is mostly background (see classify)."""
+    return "felt" if snr >= 3 else "not felt"
+
+
+def stations_saw(stations, thr=3.0):
+    """[(dev, score)] of the reference stations that recorded the quake (score >= thr), loudest first."""
+    seen = [(d, s) for d, s in stations.items() if s and s["snr"] >= thr]
+    return sorted(seen, key=lambda v: -v[1]["snr"])
+
+
+def classify(own, stations, frac=0.25, thr=3.0):
+    """(verdict, why). felt: our sensor scored 3x and the stations allow it. Otherwise the stations decide:
+    faint if any of them recorded it (thr x their own noise), else not felt."""
+    why = None
+    if verdict(own["snr"]) == "felt":
+        why = station_gate(own["noise_mg"], stations, frac)
+        if not why: return "felt", None
+    seen = stations_saw(stations, thr)
+    if seen:
+        txt = "not felt here; recorded by " + ", ".join(f"{d} {s['snr']:.1f}x" for d, s in seen)
+        return "faint", (why + "; " + txt) if why else txt
+    return "not felt", why
 
 
 def station_gate(own_noise_mg, stations, frac=0.25):

@@ -1,5 +1,5 @@
 import random, unittest
-from quakecheck import window_score, verdict, station_gate
+from quakecheck import window_score, verdict, station_gate, classify
 
 
 def noise(t0, t1, base, seed=1):
@@ -27,6 +27,19 @@ class T(unittest.TestCase):
         loud = {"lax": {"peak_mg": 3.0, "noise_mg": 0.07, "snr": 40, "noise_p95": 2.0}}
         self.assertIsNone(station_gate(2.0, loud))
         self.assertIsNone(station_gate(2.0, {"lax": None}))               # no station data: our verdict stands
+
+
+    def test_classify(self):
+        own_felt = {"peak_mg": 38.5, "noise_mg": 1.5, "snr": 26.1}
+        own_weak = {"peak_mg": 3.0, "noise_mg": 1.5, "snr": 2.0}          # used to be "faint": mostly background
+        loud = {"lax": {"peak_mg": 17.7, "noise_mg": 0.04, "snr": 400}, "pdr": None}
+        quiet = {"lax": {"peak_mg": 0.05, "noise_mg": 0.04, "snr": 1.2}}
+        self.assertEqual(classify(own_felt, loud), ("felt", None))
+        v, why = classify(own_weak, loud); self.assertEqual(v, "faint"); self.assertIn("lax", why)
+        self.assertEqual(classify(own_weak, quiet), ("not felt", None))
+        self.assertEqual(classify(own_weak, {"lax": None}), ("not felt", None))   # no station data: not felt
+        v, why = classify({"peak_mg": 5, "noise_mg": 1.5, "snr": 3.3}, {"lax": {"peak_mg": 0.1, "noise_mg": 0.04, "snr": 2.5}})
+        self.assertEqual(v, "not felt"); self.assertIn("under", why)              # gate: stations far below our noise
 
 
 if __name__ == "__main__": unittest.main()

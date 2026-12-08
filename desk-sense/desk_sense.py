@@ -58,7 +58,7 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 3.0, "skew": 2}],
        # Public stations (POST /remote devices) used as the measuring stick for USGS quake checks (quakecheck.py):
        # if they were quiet, the Pi can't have felt it. Set in config.json, e.g. ["<station dev>", ...].
-       "quake_reference": [], "quake_reference_frac": 0.25,
+       "quake_reference": [], "quake_reference_frac": 0.25, "quake_station_seen": 3.0,
        # alert_remote_offline_s: a sensor whose newest row is older than this doesn't vote; none live -> HAT alone
        "alert_confirm_wait": 45, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
@@ -370,10 +370,12 @@ def calib():
 def est_mag(peak_g, r_km):
     """log10(peak g) = a + b*M - log10(R): a starts as a guess (M3 at 15 km -> ~6 mg) and is fitted to our USGS matches."""
     c = calib()
-    return round((math.log10(max(peak_g, 1e-6)) + math.log10(max(r_km, 1)) - c["a"]) / c["b"], 1)
+    return round((math.log10(max(peak_g, 1e-6)) + math.log10(max(r_km, 1)) - c["a"]) / c["b"], 2)
 
 
 def refit(q):
+    """Add a felt USGS match to the magnitude fit. Only felt ones: a faint quake's peak is mostly background,
+    which reads as a stronger small quake and pulls later estimates down (the M3.7 on 2026-12-07 came out 3.4)."""
     c = calib()
     pts = [p for p in c["points"] if p["id"] != q["id"]]
     pts.append({"id": q["id"], "mag": q["mag"], "r": math.hypot(q["dist_km"], q["depth_km"]), "peak_g": q["peak_mg"] / 1000})
@@ -389,7 +391,7 @@ def refit(q):
 def assumed_km():
     """Distance to assume for a local detection: the median of recent felt quakes (the aftershock zone), else 15 km."""
     felt = [math.hypot(q["dist_km"], q["depth_km"]) for q in sorted(QS.values(), key=lambda q: -q["time"])
-            if q.get("verdict") in ("felt", "faint")][:10]
+            if q.get("verdict") == "felt"][:10]
     return round(float(np.median(felt)), 1) if felt else 15.0
 
 
@@ -535,16 +537,14 @@ def analyse(q):
         if v > per.get(k, 0): per[k] = v
     own = quakecheck.window_score(per, a, b)
     if not own: return {"verdict": "gap"}
-    verdict = quakecheck.verdict(own["snr"])
     refs = {dev: quakecheck.window_score(quakecheck.remote_per_sec(REMOTE_DIR, dev, a - 620, b + 2), a, b)
             for dev in CFG["quake_reference"]}
-    why = quakecheck.station_gate(own["noise_mg"], refs, CFG["quake_reference_frac"]) if verdict != "not felt" else None
-    if why: verdict = "not felt"
+    verdict, why = quakecheck.classify(own, refs, CFG["quake_reference_frac"], CFG["quake_station_seen"])
     win = (t >= a) & (t <= b); tpk = float(t[win][m[win].argmax()]) if win.any() else tp
     peak = own["peak_mg"] / 1000; mmi, txt = est_mmi(peak)
     out = {"verdict": verdict, "peak_mg": round(own["peak_mg"], 2), "noise_mg": round(own["noise_mg"], 2), "snr": round(own["snr"], 1),
            "peak_after_origin_s": round(tpk - q["time"], 1), "p_s": round(d / VP, 1), "s_s": round(d / VS, 1),
-           "our_mmi": mmi, "our_mag": est_mag(peak, d), "stations": refs, "trace": envelope(q["time"] - 20, ts + 40, q["time"])}
+           "our_mmi": mmi, "our_mag": est_mag(peak, d) if verdict == "felt" else None, "stations": refs, "trace": envelope(q["time"] - 20, ts + 40, q["time"])}
     if why: out["why"] = why
     return out
 
@@ -559,7 +559,7 @@ def quake_alert(q):
     with LOCK: a = dict(ALERT)
     d = math.hypot(q["dist_km"], q["depth_km"]); arrive = q["time"] + d / VS
     # Confirm only with a quake whose arrival the desk actually saw (a far-off M1 at the right moment is chance).
-    seen = q.get("verdict") in ("felt", "faint")
+    seen = q.get("verdict") == "felt"          # faint = only the stations recorded it
     if a.get("kind") == "local" and a["status"] in ("detected", "unconfirmed") and seen and abs(a["time"] - arrive) <= 90:
         a["status"] = "confirmed"; a["usgs"] = usgs_fields(q)
         if not a.get("trace"): a["trace"] = q.get("trace")
@@ -621,7 +621,7 @@ def quake_loop():
                 else: q.update(analyse(q))
                 QS[q["id"]] = q; changed = True
                 log("quake", {k: v for k, v in q.items() if k != "trace"})
-                if q["verdict"] in ("felt", "faint"): refit(q)
+                if q["verdict"] == "felt": refit(q)      # faint peaks are mostly background: they bias the fit
                 if q["verdict"] != "before start":
                     post(CFG["webhook_quake"], {k: v for k, v in q.items() if k != "trace"})
                     quake_alert(q)

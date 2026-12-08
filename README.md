@@ -376,7 +376,9 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   keeps those within 200 km, and once the shaking should have arrived it scores the recording like for like
   (`quakecheck.py`): the loudest second between the predicted P arrival and the S coda (6.0 and 3.5 km/s), divided
   by the loudest second ordinary noise gives in a window that long (the median over the 10 minutes before). Noise
-  scores about 1: **felt** at 3x, **faint** at 2x, else **not felt**. The public stations in `quake_reference`
+  scores about 1: **felt** at 3x. Below that the Pi's score is mostly background, so the stations decide: **faint**
+  if one of them recorded it (3x its own noise, `quake_station_seen`), else **not felt**. Only felt quakes adjust
+  the magnitude fit, and estimates are given to 0.01. The public stations in `quake_reference`
   (config.json) are the measuring stick: they sit about 30x below the Pi's noise, so if their loudest second was
   under a quarter of the Pi's noise the Pi can't have felt it, and the verdict is `not felt` with a `why`. Each
   check stores every station's score too (`stations`), shown on the Quakes page. Results go to `~/desk-sense/quakes.json` and the desk-quake webhook (logbook; felt ones notify).
@@ -406,7 +408,7 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   but can't raise the alert. Sensors post every ~10 s, so the Pi waits up to 45 s. A sensor is live while its newest
   row is under 60 s old; if none is, the Sense HAT's 3 mg / 3 s rule alerts alone (the alert's `agree` says
   `fallback`). `/status` shows each sensor's age. The alert starts as
-  "detected", then becomes "confirmed" when USGS posts a matching quake the desk felt or faintly saw (within 90 s of
+  "detected", then becomes "confirmed" when USGS posts a matching quake the desk felt (within 90 s of
   the predicted arrival), or "unconfirmed" after 10 min. A USGS quake the desk felt (3x background), or any M3.0+ within 30 km,
   raises a "confirmed" alert by itself. The USGS real-time feed (last hour, worldwide summary) is checked every 30 s.
   Test: `curl -X POST http://192.168.4.34:8768/alert/test`, then `.../alert/clear`.
