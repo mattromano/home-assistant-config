@@ -103,7 +103,7 @@ a{color:var(--felt)}
       <div class="fig" id="calfig"><svg id="cal"></svg></div>
       <div class="lg" id="calnote"></div></div>
   </div>
-  <div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2>Quakes</h2><a href="sequence.html" style="font-size:14px"><b>Manhattan Beach sequence: every aftershock →</b></a></div><p class="sub">Shaking at the Office Pi (1–15 Hz, mg) around each quake. P and S mark the predicted wave arrivals; the dashed line is the background. Scores (×) compare the loudest second in the arrival window with the loudest second ordinary noise gives in a window that long: about 1 is noise, 3 felt. Below that the nearby stations decide: faint means they recorded it (3× their noise) but the Pi didn't feel it.</p>
+  <div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><h2>Quakes</h2><a href="sequence.html" style="font-size:14px"><b>Manhattan Beach sequence: every aftershock →</b></a></div><p class="sub">Shaking at the Office Pi (1–15 Hz, mg) around each quake. P and S mark the wave arrivals: solid where they were picked from the Office Pi's own recording, dashed where predicted (shifted by how late waves actually reach us; the basin slows them); the dashed line is the background. Scores (×) compare the loudest second in the arrival window with the loudest second ordinary noise gives in a window that long: about 1 is noise, 3 felt. Below that the nearby stations decide: faint means they recorded it (3× their noise) but the Pi didn't feel it.</p>
     <p class="sub" id="evfil" style="margin:-4px 0 6px"></p><div id="events"></div></div>
   <div class="card" style="margin-top:16px"><h2>Shaking events</h2><p class="sub">Shaking the Office Pi caught on its own (2 s or more above the background). Most are people nearby; quakes get matched to USGS. Latest 20.</p>
     <div class="scroll"><table><thead><tr><th>Time</th><th>Length</th><th>Peak</th><th>Est. MMI</th><th>Matched quake</th></tr></thead><tbody id="shakes"></tbody></table></div></div>
@@ -221,6 +221,21 @@ function drawCal(heard) {
   $('#calnote').textContent = err.length ? `Typical miss: ±${(err.sort((a, b) => a - b)[Math.floor(err.length / 2)]).toFixed(2)} magnitude units over ${err.length} quakes.` : 'Fills in as the Pi registers quakes.';
 }
 
+// P and S on the Quakes traces: the Office Pi's own picks (from the deep dive) where the quake is clear in its recording
+// (S at least 10x the noise); otherwise desk-sense's prediction shifted by the median lateness of those picks here
+// (the basin's soft sediments slow the waves: S arrives about a second later than the textbook speed says)
+const pickOf = q => (QI && QI.quakes || []).find(x => x.id === q.id && x.hat_s != null && x.hat_s_ratio >= 10);
+function siteDelay() {
+  const dp = [], ds = [];
+  for (const q of (D && D.quakes) || []) { const x = pickOf(q); if (x && q.p_s != null) { dp.push(x.hat_p - q.p_s); ds.push(x.hat_s - q.s_s); } }
+  return {p: dp.length >= 3 ? median(dp) : 0, s: ds.length >= 3 ? median(ds) : 0, n: ds.length};
+}
+function arrivals(q) {
+  const x = pickOf(q);
+  if (x) return [['P', x.hat_p, true], ['S', x.hat_s, true]];
+  const d = siteDelay();
+  return [['P', q.p_s != null ? q.p_s + d.p : null, false], ['S', q.s_s != null ? q.s_s + d.s : null, false]];
+}
 function drawTrace(el, q) {
   const svg = el.querySelector('svg'), W = el.clientWidth, H = el.clientHeight, tr = q.trace;
   if (!tr) { svg.innerHTML = `<text x="8" y="${H / 2}">no recording</text>`; return; }
@@ -233,8 +248,8 @@ function drawTrace(el, q) {
   const c = COL[q.verdict] || 'var(--not)';
   let s = `<path d="${p}" fill="${c}" fill-opacity=".35" stroke="${c}" stroke-width="1"/>`;
   s += `<line x1="${L}" x2="${W - R}" y1="${Y(q.noise_mg)}" y2="${Y(q.noise_mg)}" stroke="var(--mut)" stroke-dasharray="3 3"/>`;
-  for (const [lab, t] of [['P', q.p_s], ['S', q.s_s]]) if (t != null)
-    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 2}" y2="${H - B}" stroke="var(--ink2)" stroke-width="1"/><text x="${X(t) + 3}" y="${T + 6}" style="fill:var(--ink2)">${lab}</text>`;
+  for (const [lab, t, seen] of arrivals(q)) if (t != null)
+    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${T - 2}" y2="${H - B}" stroke="var(--ink2)" stroke-width="${seen ? 1.4 : 1}"${seen ? '' : ' stroke-dasharray="3 3"'}><title>${lab} wave ${seen ? 'picked from the Office Pi\'s recording' : 'predicted (corrected for how late waves arrive here)'}: ${t >= 0 ? '+' : ''}${t.toFixed(1)} s</title></line><text x="${X(t) + 3}" y="${T + 6}" style="fill:var(--ink2)">${lab}</text>`;
   for (let t = Math.ceil(t1 / 10) * 10; t <= t2; t += 10) s += `<text x="${X(t)}" y="${H - 3}" text-anchor="middle">${t === 0 ? 'origin' : (t > 0 ? '+' : '') + t + ' s'}</text>`;
   s += `<text x="${W - R}" y="${T - 2}" text-anchor="end">${top.toFixed(1)} mg</text>`;
   svg.innerHTML = s;
