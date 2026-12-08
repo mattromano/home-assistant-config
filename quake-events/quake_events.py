@@ -428,6 +428,8 @@ def main():
         try: e = json.load(open(os.path.join(OUT, k + ".json")))
         except Exception: continue
         for x in e.get("sites", []):
+            if x.get("key") == "hat" and k in old:      # the Office Pi's own P/S picks, for the Quakes page traces
+                old[k].update({f"hat_{w}": x.get(w) for w in ("p", "s", "p_ratio", "s_ratio")})
             if x.get("sp_s") and x.get("hypo_true_km") and 1.0 <= x["sp_s"] <= 15: ks.append(x["hypo_true_km"] / x["sp_s"])
             fm = x.get("first_motion")
             if x["key"] in offs and fm and fm["linearity"] >= 0.7 and x.get("true_baz") is not None:

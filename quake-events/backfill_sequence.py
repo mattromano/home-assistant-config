@@ -138,7 +138,7 @@ def main():
             json.dump(ev, open(fn + ".tmp", "w"), separators=(",", ":")); os.replace(fn + ".tmp", fn)
         lf, pd, hat = site(ev, "lax-fire"), site(ev, "playa-del-rey"), site(ev, "hat")
         rows.append({"id": q["id"], "time": q["time"], "mag": q["mag"], "place": q["place"], "depth_km": q["depth_km"],
-                     "lat": round(q["lat"], 4), "lon": round(q["lon"], 4),
+                     "lat": round(q["lat"], 4), "lon": round(q["lon"], 4), "dist_km": q.get("dist_km"),
                      "km_from_main": round(qe.km((MAIN["lat"], MAIN["lon"]), (q["lat"], q["lon"])), 1),
                      "verdict": verdict, "verdict_source": src, "pi_verdict": pi, "est_verdict": est,
                      "lax_mg": lf and lf["peak_mg"], "pdr_mg": pd and pd["peak_mg"], "hat_mg": hat and hat["peak_mg"],
