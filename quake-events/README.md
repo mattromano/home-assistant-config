@@ -17,7 +17,13 @@ clearly, 20 minutes after it:
   calibrations: km per second of S-P gap (fitted, ~5.7 in the LA basin) and how the office Pi's axes are
   turned to the compass (from the first quakes with a clean first wave).
 
+**Manhattan Beach sequence** (`backfill_sequence.py`): builds a deep dive for the M5.0 mainshock (ci41581136, Nov 28)
+and every USGS quake within 20 km of it since, then writes `www/quakes/events/sequence.json` for
+`quake-views/sequence.html` (filter felt / faint / not felt, felt by default). Each quake's verdict is the office Pi's
+where it has one; before the Pi was recording (Dec 4) it is estimated from the LAX fire station: felt at 4 mg or
+more, faint when the peak is 6x its noise. `quake-sequence.timer` re-runs it hourly to add new aftershocks (`--force` rebuilds all).
+
 Re-run one quake: `~/station-relay/.venv/bin/python quake_events.py --force <id>`.
 
-Install: copy `quake_events.py` to `~/quake-events/`, the unit files to `/etc/systemd/system/`, then
-`sudo systemctl enable --now quake-events.timer`.
+Install: copy `quake_events.py` and `backfill_sequence.py` to `~/quake-events/`, the unit files to `/etc/systemd/system/`, then
+`sudo systemctl enable --now quake-events.timer quake-sequence.timer`.

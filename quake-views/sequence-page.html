@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quake sequence</title>
+<style>
+/* Manhattan Beach sequence (sequence-page.html, loaded fresh by sequence.html): every quake within 20 km of the
+   M5.0 mainshock, from events/sequence.json (quake-events' backfill_sequence.py). Same tokens as the deep-dive page. */
+:root{color-scheme:light dark;--bg:#fafafa;--card:#fff;--ink:#141414;--ink2:#4a4a4a;--mut:#767676;--rule:#e6e6e6;--grid:#ececec;
+  --lax:#D55E00;--pdr:#0072B2;--felt:#08519c;--faint:#6baed6;--not:#b8b8b8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;
+  --pdr:#56B4E9;--felt:#9ecae1;--faint:#3a7cb8;--not:#5a5f64}}
+:root[data-theme="dark"]{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;--pdr:#56B4E9;--felt:#9ecae1;--faint:#3a7cb8;--not:#5a5f64}
+/* map: days since the mainshock, one hue light (old) to dark (recent); flipped in dark mode so recent stays most visible */
+:root{--d0:#fdd0a2;--d1:#fdae6b;--d2:#fd8d3c;--d3:#d94801;--d4:#7f2704;--coast:#9ecae1}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--d0:#5a2a0c;--d1:#8c3a0a;--d2:#d94801;--d3:#fd8d3c;--d4:#fdd0a2;--coast:#2c5a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:24px;line-height:1.25;margin:4px 0}
+h2{font-size:17px;margin:0 0 4px}
+a{color:var(--pdr)}
+.lede{color:var(--ink2);margin:0 0 16px;max-width:80ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpi span{font-size:13px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:16px;position:relative}
+.sub{font-size:13px;color:var(--mut);margin:0 0 10px;max-width:90ch}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
+.tabs{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.tabs button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--ink2);padding:4px 12px;cursor:pointer}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+svg{display:block;width:100%;overflow:visible}
+svg text{font:12px system-ui,sans-serif;fill:var(--mut)}
+.lg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink2);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:12px;
+  white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:9}
+.list{display:grid;gap:0}
+.row{display:grid;grid-template-columns:64px minmax(0,1fr) 220px 92px;gap:4px 14px;align-items:center;padding:10px 4px;border-top:1px solid var(--rule);
+  color:inherit;text-decoration:none}
+.row:hover{background:var(--grid)}
+.mag{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.when{font-size:14px}.where{font-size:12.5px;color:var(--mut)}
+.nums{font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:12px;border-radius:999px;padding:1px 9px;font-weight:600;white-space:nowrap}
+.badge.felt{background:var(--felt);color:var(--bg)}.badge.faint{background:var(--faint);color:var(--bg)}.badge.not{background:var(--not);color:var(--ink)}
+.est{font-size:11.5px;color:var(--mut);margin-left:4px}
+.go{font-size:13px;text-align:right}
+.spark{height:34px}
+.more{font:inherit;font-size:13px;margin-top:10px;border:1px solid var(--rule);background:transparent;color:var(--ink2);border-radius:8px;padding:5px 14px;cursor:pointer}
+.note{font-size:12.5px;color:var(--mut);margin-top:10px;max-width:90ch}
+@media (max-width:640px){.row{grid-template-columns:52px minmax(0,1fr)}.row .spark{grid-column:1/-1;order:5}.row .go{display:none}.mag{font-size:18px}}
+</style></head><body><main>
+<div class="back" style="font-size:13px"><a href="index.html">← Quakes</a></div>
+<h1 id="title">Loading…</h1><p class="lede" id="lede"></p>
+<div class="kpis" id="kpis"></div>
+
+<div class="card"><div class="head"><h2>Every quake in the sequence</h2></div>
+<p class="sub">Each dot is one quake: when it happened and how big. The filled dots match the filter below; tap one for its deep dive. Aftershocks thin out over time, the way they always do (Omori's law).</p>
+<svg id="chart"></svg><div class="lg" id="chartlg"></div></div>
+
+<div class="card"><div class="head"><h2>Where they are</h2></div>
+<p class="sub">Each quake at its USGS epicenter, coloured by when it happened (darker is more recent) and sized by magnitude; the star is the M5.0. Nearly all are offshore, 7 to 12 km down; a few small ones sit right at the coast. Follows the filter below.</p>
+<svg id="map"></svg><div class="lg" id="maplg"></div></div>
+
+<div class="card"><div class="head"><h2 id="listh">Quakes</h2>
+  <div class="tabs" id="filter"><button data-v="felt">Felt</button><button data-v="faint">Faint</button><button data-v="not felt">Not felt</button><button data-v="all">All</button></div></div>
+<p class="sub">Newest first. The trace is the LAX fire station's shaking from 5 s before to 40 s after each quake, all on one scale, so bigger quakes stand out. <i>est.</i> means our home sensors weren't recording yet (before Dec 4), so the verdict is estimated from the LAX fire station: felt above <span id="feltmg"></span> mg, faint when it clearly rose above its noise.</p>
+<div class="list" id="list"></div>
+<button class="more" id="more" style="display:none">Show more</button>
+</div>
+<p class="note" id="foot"></p>
+<div class="tip" id="tip"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const TZ = 'America/Los_Angeles';
+const fmtT = t => new Date(t * 1000).toLocaleString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+const fmtD = t => new Date(t * 1000).toLocaleDateString('en-US', {timeZone: TZ, month: 'short', day: 'numeric'});
+const mi = km => km == null ? '–' : `${(km * 0.621371).toFixed(km < 16 ? 1 : 0)} mi`;
+const VCLS = {felt: 'felt', faint: 'faint', 'not felt': 'not'};
+const VCOL = {felt: 'var(--felt)', faint: 'var(--faint)', 'not felt': 'var(--not)'};
+let D = null, F = 'felt', SHOWN = 60;
+
+function kpis(qs) {
+  const n = v => qs.filter(q => q.verdict === v).length, big = qs.filter(q => q.mag >= 3).length;
+  const home = qs.filter(q => q.home).length;
+  $('#kpis').innerHTML = [[qs.length, 'quakes in the sequence'], [n('felt'), 'felt'], [n('faint'), 'faint'], [n('not felt'), 'not felt'],
+    [big, 'magnitude 3 or more'], [home, 'with our own recordings']].map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+
+function chart(qs) {
+  const svg = $('#chart'), W = Math.max(320, svg.clientWidth || 1000), H = W < 600 ? 200 : 230, L = 34, R = 8, T = 10, B = 26;
+  const t0 = D.mainshock.time - 3600 * 6, t1 = Math.max(...qs.map(q => q.time)) + 3600 * 6;
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = m => T + (6 - m) / 6 * (H - T - B);
+  let s = '';
+  for (let m = 1; m <= 5; m++) s += `<line x1="${L}" x2="${W - R}" y1="${y(m)}" y2="${y(m)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(m) + 4}" text-anchor="end">M${m}</text>`;
+  const day = 86400; let d0 = Math.ceil(t0 / day) * day + 8 * 3600;
+  for (let t = d0; t < t1; t += day) { const xx = x(t); s += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`; if (((t - d0) / day) % (W < 600 ? 3 : 2) === 0) s += `<text x="${xx}" y="${H - 8}" text-anchor="middle">${fmtD(t)}</text>`; }
+  const on = q => F === 'all' || q.verdict === F;
+  for (const q of [...qs].sort((a, b) => on(a) - on(b) || a.mag - b.mag)) {
+    const r = (W < 600 ? 2 : 2.5) + Math.max(0, q.mag - 1) * (W < 600 ? 1.6 : 2.2), c = VCOL[q.verdict] || 'var(--not)';
+    s += `<a href="event.html?id=${encodeURIComponent(q.id)}"><circle cx="${x(q.time).toFixed(1)}" cy="${y(q.mag).toFixed(1)}" r="${r.toFixed(1)}" data-id="${q.id}"
+      fill="${on(q) ? c : 'none'}" stroke="${on(q) ? 'var(--card)' : c}" stroke-width="${on(q) ? 1.5 : 1}" opacity="${on(q) ? 1 : .55}"/></a>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+  $('#chartlg').innerHTML = ['felt', 'faint', 'not felt'].map(v => `<span><i class="dot" style="background:${VCOL[v]}"></i>${v}</span>`).join('') +
+    `<span style="color:var(--mut)">Dot size grows with magnitude</span>`;
+}
+
+const AGE = [[1, 'first day'], [3, 'days 2–3'], [6, 'days 4–6'], [null, 'day 7 to 2 days ago'], [0, 'last 48 h']];
+function ageBin(q) {
+  const d = (q.time - D.mainshock.time) / 86400, last = (D.generated - q.time) / 86400;
+  return last <= 2 ? 4 : d < 1 ? 0 : d < 3 ? 1 : d < 6 ? 2 : 3;
+}
+// rough shoreline and piers, for orientation only
+const COAST = [[33.9, -118.4225], [33.8847, -118.4109], [33.8617, -118.4005], [33.8394, -118.391], [33.814, -118.392]];
+const PIERS = [[33.8847, -118.4109, 'Manhattan Beach'], [33.8617, -118.4005, 'Hermosa Beach'], [33.8394, -118.391, 'Redondo Beach']];
+function map(qs) {
+  const svg = $('#map'), W = Math.max(320, svg.clientWidth || 1000), H = W < 600 ? 260 : 340;
+  const la0 = 33.812, la1 = 33.902, lo0 = W < 600 ? -118.545 : -118.58, lo1 = W < 600 ? -118.325 : -118.375, kx = Math.cos(33.86 * Math.PI / 180);
+  const sc = Math.min((W - 20) / ((lo1 - lo0) * kx), (H - 20) / (la1 - la0));
+  const ox = (W - (lo1 - lo0) * kx * sc) / 2, oy = (H - (la1 - la0) * sc) / 2;
+  const X = lo => ox + (lo - lo0) * kx * sc, Y = la => oy + (la1 - la) * sc;
+  let s = `<path d="M${COAST.map(([a, o]) => `${X(o).toFixed(1)},${Y(a).toFixed(1)}`).join('L')}" fill="none" stroke="var(--coast)" stroke-width="2"/>`;
+  s += `<text x="${X(-118.39) + 6}" y="${Y(33.895)}" font-style="italic">land</text><text x="${X(-118.53)}" y="${Y(33.895)}" font-style="italic">ocean</text>`;
+  for (const [a, o, n] of PIERS) s += `<circle cx="${X(o)}" cy="${Y(a)}" r="2.5" fill="var(--mut)"/><text x="${X(o) + 6}" y="${Y(a) + 4}">${n}</text>`;
+  const kpx = 5 / 111.32 * sc;
+  s += `<line x1="${X(-118.535)}" x2="${X(-118.535) + kpx}" y1="${H - 14}" y2="${H - 14}" stroke="var(--ink2)" stroke-width="2"/><text x="${X(-118.535)}" y="${H - 20}">5 km (3 mi)</text>`;
+  const on = q => F === 'all' || q.verdict === F;
+  const main = qs.find(q => q.id === D.mainshock.id);
+  for (const q of [...qs].filter(q => q !== main && q.lat != null).sort((a, b) => on(a) - on(b) || ageBin(a) - ageBin(b) || b.mag - a.mag)) {
+    const r = 2 + Math.max(0, q.mag - 1) * (W < 600 ? 1.6 : 2.2), c = `var(--d${ageBin(q)})`;
+    s += `<a href="event.html?id=${encodeURIComponent(q.id)}"><circle cx="${X(q.lon).toFixed(1)}" cy="${Y(q.lat).toFixed(1)}" r="${r.toFixed(1)}" data-id="${q.id}"
+      fill="${on(q) ? c : 'none'}" stroke="${on(q) ? 'var(--card)' : c}" stroke-width="${on(q) ? 1 : 1}" opacity="${on(q) ? .95 : .7}"/></a>`;
+  }
+  if (main && main.lat != null) {
+    const cx = X(main.lon), cy = Y(main.lat), R = 11, pts = [...Array(10)].map((_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * .45 : R; return `${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`; }).join(' ');
+    s += `<a href="event.html?id=${encodeURIComponent(main.id)}"><polygon points="${pts}" fill="var(--ink)" stroke="var(--card)" stroke-width="1.5" data-id="${main.id}"/></a>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+  $('#maplg').innerHTML = [0, 1, 2, 3, 4].map(i => `<span><i class="dot" style="background:var(--d${i})"></i>${AGE[i][1]}</span>`).join('') +
+    `<span><b style="font-size:15px">★</b> M5.0 mainshock</span><span style="color:var(--mut)">Blue line: shoreline (approximate)</span>`;
+}
+
+function spark(tr, top) {
+  if (!tr) return '<svg class="spark"></svg>';
+  const W = 220, H = 34, n = tr.length, lt = v => Math.log10(Math.max(v, .02) / .02) / Math.log10(top / .02);
+  let d = '';
+  tr.forEach((v, i) => { if (v == null) return; const xx = i / (n - 1) * W, h = Math.max(.5, lt(v) * (H - 2)); d += `M${xx.toFixed(1)},${H}V${(H - h).toFixed(1)}`; });
+  const o = (5 / 45) * W;
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="${o}" x2="${o}" y1="0" y2="${H}" stroke="var(--grid)"/>
+    <path d="${d}" stroke="var(--lax)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function list(qs) {
+  const sel = qs.filter(q => F === 'all' || q.verdict === F).sort((a, b) => b.time - a.time);
+  $('#listh').textContent = `${sel.length} ${F === 'all' ? '' : F + ' '}quake${sel.length === 1 ? '' : 's'}`;
+  const top = Math.max(...qs.flatMap(q => (q.trace || []).filter(v => v != null)), 1);
+  $('#list').innerHTML = sel.slice(0, SHOWN).map(q => `<a class="row" href="event.html?id=${encodeURIComponent(q.id)}">
+      <div class="mag">M${q.mag.toFixed(1)}</div>
+      <div><div class="when">${esc(fmtT(q.time))} <span class="badge ${VCLS[q.verdict] || 'not'}">${esc(q.verdict || '?')}</span>${q.verdict_source === 'office Pi' ? '' : '<span class="est">est.</span>'}</div>
+        <div class="where">${esc(q.place)} · ${mi(q.depth_km)} deep${q.swamped_by ? ' · inside a bigger quake\'s shaking' : ''}</div>
+        <div class="nums">LAX fire ${q.lax_mg != null ? q.lax_mg.toFixed(2) + ' mg' : '–'}${q.hat_mg != null ? ` · Office Pi ${q.hat_mg.toFixed(1)} mg` : ''}${q.usgs_felt ? ` · ${q.usgs_felt} felt reports to USGS` : ''}</div></div>
+      ${spark(q.trace, top)}
+      <div class="go">Deep dive →</div></a>`).join('') || `<p class="sub" style="margin-top:8px">None yet.</p>`;
+  $('#more').style.display = sel.length > SHOWN ? '' : 'none';
+  $('#more').textContent = `Show ${Math.min(60, sel.length - SHOWN)} more`;
+}
+
+function render() {
+  const qs = D.quakes, m = qs.find(q => q.id === D.mainshock.id) || qs[0];
+  $('#title').textContent = `Manhattan Beach sequence: ${qs.length} quakes since the M${m.mag.toFixed(1)}`;
+  $('#lede').textContent = `The M${m.mag.toFixed(1)} hit ${fmtT(m.time)}, ${m.place}, ${mi(m.depth_km)} deep. ` +
+    `This is it and every quake USGS has located within ${Math.round(D.radius_km * 0.621)} miles of it since, each with a deep dive from the nearby seismic stations ` +
+    `and, from Dec 4 on, our own sensors too.`;
+  $('#feltmg').textContent = D.rule.felt_mg;
+  document.querySelectorAll('#filter button').forEach(b => b.classList.toggle('on', b.dataset.v === F));
+  kpis(qs); chart(qs); map(qs); list(qs);
+  $('#foot').textContent = `Updated ${new Date(D.generated * 1000).toLocaleString('en-US', {timeZone: TZ})}. Locations and magnitudes from USGS; station records from SCEDC (Caltech/USGS).`;
+}
+
+$('#filter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; F = b.dataset.v; SHOWN = 60; render(); });
+$('#more').addEventListener('click', () => { SHOWN += 60; list(D.quakes); });
+const tip = $('#tip');
+const hover = e => {
+  const c = e.target.closest('circle[data-id],polygon[data-id]'); if (!c) { tip.style.display = 'none'; return; }
+  const q = D.quakes.find(x => x.id === c.dataset.id);
+  tip.innerHTML = `<b>M${q.mag.toFixed(2)}</b> · ${esc(q.verdict)}${q.verdict_source === 'office Pi' ? '' : ' (est.)'}<br>${esc(fmtT(q.time))}`;
+  tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY - 44) + 'px';
+};
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => D && (chart(D.quakes), map(D.quakes)), 150); });
+for (const id of ['#chart', '#map']) { $(id).addEventListener('pointermove', hover); $(id).addEventListener('pointerleave', () => tip.style.display = 'none'); }
+fetch('events/sequence.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()).then(d => { D = d; render(); })
+  .catch(() => { $('#title').textContent = 'No sequence data yet'; });
+</script>
+</main></body></html>
