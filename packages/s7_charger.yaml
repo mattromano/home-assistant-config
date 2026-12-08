@@ -77,6 +77,13 @@ automation s7_battery:
                 tag: s7-battery-hot
                 push:
                   interruption-level: time-sensitive
+          - action: script.notify_tv
+            data:
+              title: "{{ 'S7 battery very hot - unplug it' if trigger.id == 'danger' else 'S7 battery hot' }}"
+              message: >-
+                {{ state_attr('sensor.s7_battery', 'temperature_c') }} °C, {{ states('sensor.s7_battery') }}%,
+                {{ 'charging' if is_state('binary_sensor.s7_charging', 'on') else 'not charging' }}.
+              priority: high
       - action: script.notify_matt
         data:
           title: S7 quake node
