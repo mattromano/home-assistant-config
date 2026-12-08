@@ -10,6 +10,8 @@
   --pdr:#56B4E9;--felt:#9ecae1;--faint:#3a7cb8;--not:#5a5f64}}
 :root[data-theme="dark"]{--bg:#111315;--card:#1b1e21;--ink:#ececec;--ink2:#c4c4c4;--mut:#929292;--rule:#2c3034;--grid:#262a2e;--pdr:#56B4E9;--felt:#9ecae1;--faint:#3a7cb8;--not:#5a5f64}
 /* map: days since the mainshock, one hue light (old) to dark (recent); flipped in dark mode so recent stays most visible */
+:root{--f3:#0072B2;--f4:#D55E00;--f5:#CC79A7}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--f3:#56B4E9;--f4:#E69F00;--f5:#CC79A7}}
 :root{--d0:#fdd0a2;--d1:#fdae6b;--d2:#fd8d3c;--d3:#d94801;--d4:#7f2704;--coast:#9ecae1}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--d0:#5a2a0c;--d1:#8c3a0a;--d2:#d94801;--d3:#fd8d3c;--d4:#fdd0a2;--coast:#2c5a7a}}
 *{box-sizing:border-box}
@@ -47,12 +49,20 @@ svg text{font:12px system-ui,sans-serif;fill:var(--mut)}
 .go{font-size:13px;text-align:right}
 .spark{height:34px}
 .more{font:inherit;font-size:13px;margin-top:10px;border:1px solid var(--rule);background:transparent;color:var(--ink2);border-radius:8px;padding:5px 14px;cursor:pointer}
+table.fc{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px;margin:4px 0 10px}table.fc th,table.fc td{padding:4px 12px;text-align:right;border-bottom:1px solid var(--rule)}table.fc th:first-child,table.fc td:first-child{text-align:left}table.fc th{font-weight:600;color:var(--ink2);font-size:13px}
+@media (max-width:640px){table.fc{font-size:13.5px}table.fc th,table.fc td{padding:4px 7px}.fcnote,.fcnext{display:none}}
 .note{font-size:12.5px;color:var(--mut);margin-top:10px;max-width:90ch}
 @media (max-width:640px){.row{grid-template-columns:52px minmax(0,1fr)}.row .spark{grid-column:1/-1;order:5}.row .go{display:none}.mag{font-size:18px}}
 </style></head><body><main>
 <div class="back" style="font-size:13px"><a href="index.html">← Quakes</a></div>
 <h1 id="title">Loading…</h1><p class="lede" id="lede"></p>
 <div class="kpis" id="kpis"></div>
+
+<div class="card" id="fccard" style="display:none"><div class="head"><h2>USGS aftershock forecast</h2><a id="fclink" target="_blank" rel="noopener" style="font-size:13px">USGS page →</a></div>
+<p class="sub" id="fcsub"></p>
+<div style="overflow-x:auto"><table class="fc" id="fctab"></table></div>
+<p class="sub" style="margin-top:6px">How the chance of at least one quake <b>in the following week</b> has changed with each USGS update (log scale). Ticks along the bottom are the M3+ aftershocks; each one bumps the odds up for a while.</p>
+<svg id="fcchart"></svg><div class="lg" id="fclg"></div></div>
 
 <div class="card"><div class="head"><h2>Every quake in the sequence</h2></div>
 <p class="sub">Each dot is one quake: when it happened and how big. The filled dots match the filter below; tap one for its deep dive. Aftershocks thin out over time, the way they always do (Omori's law).</p>
@@ -142,6 +152,42 @@ function map(qs) {
     `<span><b style="font-size:15px">★</b> M5.0 mainshock</span><span style="color:var(--mut)">Blue line: shoreline (approximate)</span>`;
 }
 
+let FC = null;
+const pct = p => p >= .995 ? '>99%' : p >= .1 ? `${Math.round(p * 100)}%` : p >= .01 ? `${(p * 100).toFixed(1)}%` : p >= .001 ? `${(p * 100).toFixed(1)}%` : '<0.1%';
+const fmtI = t => new Date(t * 1000).toLocaleString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+function forecast() {
+  if (!FC || !FC.issues.length) return;
+  $('#fccard').style.display = '';
+  const cur = FC.issues[FC.issues.length - 1], cols = ['1 Day', '1 Week', '1 Month', '1 Year'];
+  const since = D.quakes.filter(q => q.time > cur.issued && q.mag >= 3).sort((a, b) => a.time - b.time);
+  $('#fclink').href = FC.page;
+  $('#fcsub').innerHTML = `Chance of at least one quake this size or bigger, starting from USGS's latest update (${esc(fmtI(cur.issued))}). USGS updates it about daily, from the sequence's own aftershocks.` +
+    (since.length ? ` <b>Not yet counted:</b> ${since.map(q => `M${q.mag.toFixed(1)} ${esc(fmtI(q.time))}`).join(', ')}; the next update should nudge these up.` : '');
+  $('#fctab').innerHTML = `<tr><th>Size</th>${cols.map(c => `<th><span class="fcnext">Next </span>${c.replace('1 ', '').toLowerCase()}</th>`).join('')}</tr>` +
+    ['3', '4', '5', '6'].map(m => `<tr><td>M${m}+${m === '5' ? ' <span class="fcnote" style="color:var(--mut);font-size:12px">(as big as the mainshock)</span>' : ''}</td>${cols.map(c => `<td>${pct((cur.fc[c] || {})[m] ?? 0)}</td>`).join('')}</tr>`).join('');
+  // chart: weekly probability per update
+  const svg = $('#fcchart'), W = Math.max(320, svg.clientWidth || 1000), H = W < 600 ? 190 : 220, L = 40, R = W < 600 ? 44 : 56, T = 10, B = 34;
+  const t0 = D.mainshock.time, t1 = Math.max(Date.now() / 1000, cur.issued);
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R), lo = .001, hi = 1;
+  const y = p => T + (Math.log10(hi) - Math.log10(Math.max(p, lo))) / (Math.log10(hi) - Math.log10(lo)) * (H - T - B);
+  let g = '';
+  for (const p of [.001, .01, .1, 1]) g += `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(p) + 4}" text-anchor="end">${p * 100 >= 1 ? p * 100 : p * 100}%</text>`;
+  const day = 86400; for (let t = Math.ceil((t0 - 8 * 3600) / day) * day + 8 * 3600; t < t1; t += day) {
+    const xx = x(t); if (xx < L) continue; g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
+    if (Math.round((t - t0) / day) % (W < 600 ? 3 : 2) === 0) g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${fmtD(t)}</text>`; }
+  for (const q of D.quakes) if (q.mag >= 3 && q.id !== D.mainshock.id) g += `<line x1="${x(q.time)}" x2="${x(q.time)}" y1="${H - B}" y2="${H - B + 7}" stroke="var(--ink2)" stroke-width="1.5"/>`;
+  const S = [['3', 'M3+', 'var(--f3)'], ['4', 'M4+', 'var(--f4)'], ['5', 'M5+', 'var(--f5)']];
+  for (const [m, lab, c] of S) {
+    const pts = FC.issues.map(i => [x(i.issued), y(i.fc['1 Week'][m])]);
+    g += `<path d="M${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>`;
+    g += pts.map((p, k) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="9" fill="transparent" data-fc="${k}"/>`).join('');
+    const last = pts[pts.length - 1];
+    g += `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${c}"/><text x="${last[0] + 7}" y="${last[1] + 4}" style="fill:var(--ink)">${pct(cur.fc['1 Week'][m])}</text>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = g;
+  $('#fclg').innerHTML = S.map(([m, lab, c]) => `<span><i class="dot" style="background:${c}"></i>${lab} within a week</span>`).join('') + `<span style="color:var(--mut)">▏ M3+ aftershock</span>`;
+}
+
 function spark(tr, top) {
   if (!tr) return '<svg class="spark"></svg>';
   const W = 220, H = 34, n = tr.length, lt = v => Math.log10(Math.max(v, .02) / .02) / Math.log10(top / .02);
@@ -175,7 +221,7 @@ function render() {
     `and, from Dec 4 on, our own sensors too.`;
   $('#feltmg').textContent = D.rule.felt_mg;
   document.querySelectorAll('#filter button').forEach(b => b.classList.toggle('on', b.dataset.v === F));
-  kpis(qs); chart(qs); map(qs); list(qs);
+  kpis(qs); forecast(); chart(qs); map(qs); list(qs);
   $('#foot').textContent = `Updated ${new Date(D.generated * 1000).toLocaleString('en-US', {timeZone: TZ})}. Locations and magnitudes from USGS; station records from SCEDC (Caltech/USGS).`;
 }
 
@@ -183,14 +229,19 @@ $('#filter').addEventListener('click', e => { const b = e.target.closest('button
 $('#more').addEventListener('click', () => { SHOWN += 60; list(D.quakes); });
 const tip = $('#tip');
 const hover = e => {
+  const f = e.target.closest('[data-fc]');
+  if (f && FC) { const i = FC.issues[+f.dataset.fc], w = i.fc['1 Week'];
+    tip.innerHTML = `<b>USGS update ${esc(fmtI(i.issued))}</b><br>within a week: M3+ ${pct(w['3'])} · M4+ ${pct(w['4'])} · M5+ ${pct(w['5'])}`;
+    tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY - 50) + 'px'; return; }
   const c = e.target.closest('circle[data-id],polygon[data-id]'); if (!c) { tip.style.display = 'none'; return; }
   const q = D.quakes.find(x => x.id === c.dataset.id);
   tip.innerHTML = `<b>M${q.mag.toFixed(2)}</b> · ${esc(q.verdict)}${q.verdict_source === 'office Pi' ? '' : ' (est.)'}<br>${esc(fmtT(q.time))}`;
   tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY - 44) + 'px';
 };
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => D && (chart(D.quakes), map(D.quakes)), 150); });
-for (const id of ['#chart', '#map']) { $(id).addEventListener('pointermove', hover); $(id).addEventListener('pointerleave', () => tip.style.display = 'none'); }
-fetch('events/sequence.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()).then(d => { D = d; render(); })
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => D && (forecast(), chart(D.quakes), map(D.quakes)), 150); });
+for (const id of ['#chart', '#map', '#fcchart']) { $(id).addEventListener('pointermove', hover); $(id).addEventListener('pointerleave', () => tip.style.display = 'none'); }
+Promise.all([fetch('events/sequence.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()),
+  fetch('events/forecast.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()).catch(() => null)]).then(([d, f]) => { D = d; FC = f; render(); })
   .catch(() => { $('#title').textContent = 'No sequence data yet'; });
 </script>
 </main></body></html>
