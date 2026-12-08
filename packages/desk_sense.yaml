@@ -112,7 +112,8 @@ automation desk_sense:
           name: Apartment seismographs
           entity_id: sensor.desk_shaking
           message: "shaking for {{ trigger.json.dur_s }} s, peak {{ trigger.json.peak_mg }} mg"
-      - if: "{{ trigger.json.peak_mg | float(0) >= 10 }}"
+      # strong shaking rings, unless the local quake alert already did for it (local_alert)
+      - if: "{{ trigger.json.peak_mg | float(0) >= 10 and not (trigger.json.local_alert | default(false)) }}"
         then:
           - action: script.notify_matt
             data:
@@ -217,15 +218,15 @@ automation desk_sense:
       q: "{{ trigger.json }}"
       stage: "{{ q.stage | default('detected') }}"
       tag: "desk-local-{{ q.time | int(0) }}"
-      where: >-
-        {%- if q.dist_from | default('') == 's-p' %}~{{ (q.dist_km | float * 0.621371) | round(0) | int }} mi away (LAX timing)
-        {%- else %}if ~{{ (q.assumed_km | float(15) * 0.621371) | round(0) | int }} mi away{% endif %}
+      where: "if ~{{ (q.assumed_km | float(15) * 0.621371) | round(0) | int }} mi away"
+      lax: >-
+        {%- if q.lax_km %} LAX station puts it ~{{ (q.lax_km | float * 0.621371) | round(0) | int }} mi from LAX.{% endif %}
       line: >-
         {%- if stage == 'usgs' %}USGS: M{{ q.usgs_mag }} {{ q.usgs_place }}. Felt at home at {{ q.time_text }}, peak {{ q.peak_mg }} mg.
         {%- else %}Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }}
         (est. M{{ q.mag }} {{ where }}).
         {%- if stage == 'detected' %} Kitchen + Office sensors agree; checking seismic stations.
-        {%- else %} Seismic stations confirm: {{ q.stations }}. USGS details follow.{% endif %}{% endif %}
+        {%- else %} Seismic stations confirm: {{ q.stations }}.{{ lax }} USGS details follow.{% endif %}{% endif %}
     actions:
       - if: "{{ stage == 'withdrawn' }}"
         then:
