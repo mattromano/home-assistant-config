@@ -406,7 +406,8 @@ def main():
     qs = json.load(open(os.path.join(WWW, "data.json")))["quakes"]
     try: usgs_coords(qs)
     except Exception as e: log("usgs coords:", e)
-    done = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(OUT, "*.json")) if not f.endswith("index.json")}
+    done = {os.path.basename(f)[:-5] for f in glob.glob(os.path.join(OUT, "*.json"))
+            if os.path.basename(f) not in ("index.json", "sequence.json", "forecast.json")}   # the rest are quake pages
     for q in qs:
         if not wanted(q) or time.time() - q["time"] < 1200: continue
         if q["id"] in done and q["id"] != force: continue
@@ -426,7 +427,7 @@ def main():
     for k in done:
         try: e = json.load(open(os.path.join(OUT, k + ".json")))
         except Exception: continue
-        for x in e["sites"]:
+        for x in e.get("sites", []):
             if x.get("sp_s") and x.get("hypo_true_km") and 1.0 <= x["sp_s"] <= 15: ks.append(x["hypo_true_km"] / x["sp_s"])
             fm = x.get("first_motion")
             if x["key"] in offs and fm and fm["linearity"] >= 0.7 and x.get("true_baz") is not None:
