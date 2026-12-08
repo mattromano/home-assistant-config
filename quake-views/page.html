@@ -70,6 +70,7 @@ th{color:var(--mut);font-weight:500}
 .sensor{cursor:pointer}.sensor.off{opacity:.5}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:2px}
 .ctl .tabs{float:none}
+.qfil{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:13px;color:var(--ink2);margin:0 0 8px}.qfil .tabs{float:none}.qfil .tabs button{font-size:13px}
 .tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:2}
 a{color:var(--felt)}
 </style>
@@ -89,7 +90,9 @@ a{color:var(--felt)}
     <div class="live" id="stlivefig"><svg id="stlive"></svg></div>
     <div class="lg" id="stlivelg"></div></div>
   <div class="card" style="margin-bottom:16px"><div class="tabs" id="tabs"><button data-r="h3">3 hours</button><button data-r="day" class="on">24 hours</button><button data-r="week">7 days</button></div><button class="chipbtn" id="unzoom" style="display:none">Reset zoom</button>
-    <h2>Movement history</h2><p class="sub" id="histsub">Loudest second in each minute (shaded) and the typical second (line), per sensor. Vertical lines mark USGS quakes: blue registered, grey didn't.</p>
+    <h2>Movement history</h2><p class="sub" id="histsub">Loudest second in each minute (shaded) and the typical second (line), per sensor. Vertical lines mark USGS quakes: dark blue felt, light blue faint, grey not felt.</p>
+    <div class="qfil"><span>Quake lines:</span><div class="tabs" id="qverd" title="Tap to show or hide each kind"><button data-v="felt">Felt</button><button data-v="faint">Faint</button><button data-v="not felt">Not felt</button></div>
+      <span>within</span><div class="tabs" id="qdist"><button data-d="10">10 mi</button><button data-d="25">25 mi</button><button data-d="100">100 mi</button><button data-d="any">Any distance</button></div></div>
     <div id="hists"></div></div>
   <div class="grid2">
     <div class="card"><h2>What the Pi can feel</h2><p class="sub">Every USGS quake checked, by size and distance. Filled dots registered on the Pi. The curve is the Pi's edge: quakes above it should shake the Pi to at least 2× its background (from its fitted size-distance formula). A ring around a dot means it has a deep-dive page: tap it.</p>
@@ -260,6 +263,7 @@ let STATIONS = [];   // station keys in display order, for their colours
 const SCOL = k => k === 'sense' ? 'var(--s-sense)' : /phone/.test(k) ? 'var(--s-phone)' : STATIONS.includes(k) ? `var(--s-st${STATIONS.indexOf(k) % 2})` : 'var(--s-other)';
 const fmtHM = t => new Date(t * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 const fmtMg = v => v == null ? '–' : (v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(1) : v >= 0.1 ? v.toFixed(2) : v.toFixed(3)) + ' mg';
+let QV = load_('quakes.qverd', ['felt', 'faint']), QD = load_('quakes.qdist', 'any');   // movement-history quake lines: which verdicts, within how many miles
 let LV = null, HS = null, RANGE = load_('quakes.range', 'day'), ZOOM = null;   // ZOOM: [t1, t2] dragged on a history chart
 const median = a => { const v = a.slice().sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
 
@@ -354,8 +358,13 @@ function renderHist() {
   if (ZOOM) { t1 = Math.max(t1, ZOOM[0]); t2 = Math.min(now, ZOOM[1]); if (t2 - t1 < 6 * step) { ZOOM = null; t1 = Math.max(now - full, first - 3 * step); t2 = now; } }
   const span = t2 - t1;
   $('#unzoom').style.display = ZOOM ? '' : 'none';
-  $('#histsub').textContent = `Loudest second (shaded) and the typical second (line), per sensor, in steps as fine as the screen allows (${RANGE === 'h3' ? '10 s' : RANGE === 'day' ? '1 min' : '10 min'} at most). Each chart runs from its sensor's quiet floor to its loudest second, on a log scale. Drag across a chart to zoom in. Vertical lines mark USGS quakes within 30 miles and anything the Pi registered: blue registered, grey didn't.`;
-  const qs = D ? D.quakes.filter(q => q.time >= t1 && q.time <= t2 && ['felt', 'faint', 'not felt'].includes(q.verdict) && (q.dist_km <= 50 || q.verdict !== 'not felt')) : [];
+  $('#histsub').textContent = `Loudest second (shaded) and the typical second (line), per sensor, in steps as fine as the screen allows (${RANGE === 'h3' ? '10 s' : RANGE === 'day' ? '1 min' : '10 min'} at most). Each chart runs from its sensor's quiet floor to its loudest second, on a log scale. Drag across a chart to zoom in. Vertical lines mark USGS quakes, picked with the buttons below: dark blue felt, light blue faint, grey not felt at the Office Pi.`;
+  // every quake with a verdict: desk-sense's current list, then quakes it has since dropped (events index), then the
+  // Manhattan Beach sequence's estimates for days before the Office Pi was recording
+  const seen = new Set(), pool = [];
+  for (const q of [...((D && D.quakes) || []), ...((QI && QI.quakes) || []), ...((SQ && SQ.quakes) || []).map(x => x.verdict_source === 'office Pi' ? x : {...x, est: true})])
+    if (!seen.has(q.id) && q.dist_km != null) { seen.add(q.id); pool.push(q); }
+  const qs = pool.filter(q => q.time >= t1 && q.time <= t2 && QV.includes(q.verdict) && (QD === 'any' || q.dist_km <= QD * 1.609));
   // Quake signal: each station's loudest second over its own rolling typical (an hour around it), then the smaller of
   // the two. Traffic or surf lifts one station; a quake lifts both, so this stays near 1x except for quakes.
   const SIGK = ['lax-fire', 'playa-del-rey'], sigOK = SIGK.every(k => HS.sensors[k] && (HS.sensors[k][RANGE] || []).length);
@@ -423,13 +432,13 @@ function renderHist() {
     // quake lines go behind the data; labels go in the strip above the plot, biggest first, skipping any that would overlap
     const placed = [];
     for (const q of qs.slice().sort((a, b) => b.mag - a.mag)) {
-      const c = q.verdict === 'not felt' ? 'var(--not)' : 'var(--felt)', x = X(q.time);
-      s += `<line x1="${x}" x2="${x}" y1="${A.y1 - 4}" y2="${A.y0}" stroke="${c}" stroke-width="1.2" opacity=".8"><title>M${q.mag} ${esc(place(q.place))}: ${q.verdict}</title></line>`;
+      const c = COL[q.verdict] || 'var(--not)', x = X(q.time);
+      s += `<line x1="${x}" x2="${x}" y1="${A.y1 - 4}" y2="${A.y0}" stroke="${c}" stroke-width="1.2" opacity=".8"><title>M${q.mag} ${esc(place(q.place))}: ${q.verdict}${q.est ? ' (estimated from the LAX fire station)' : ''}</title></line>`;
       if (q.mag < 2 && q.verdict === 'not felt') continue;
       const lab = 'M' + q.mag.toFixed(1), w = lab.length * 6.5 + 4, x0 = Math.min(x - w / 2, A.x1 - w);
       if (placed.some(([a, b]) => x0 < b && x0 + w > a)) continue;
       placed.push([x0, x0 + w]);
-      s += `<text x="${x0 + w / 2}" y="${A.y1 - 6}" text-anchor="middle" style="fill:${c};font-size:11px">${lab}</text>`;
+      s += `<text x="${x0 + w / 2}" y="${A.y1 - 6}" text-anchor="middle" style="fill:var(--ink2);font-size:11px">${lab}</text>`;
     }
     const col = isSig ? 'var(--ink2)' : SCOL(k);
     s += `<path d="${area}" fill="${col}" fill-opacity="${isSig ? .45 : .3}" stroke="${col}" stroke-opacity=".7" stroke-width=".8"/>`;
@@ -460,6 +469,13 @@ function renderHist() {
 
 $('#unzoom').onclick = () => { ZOOM = null; renderHist(); };
 document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.r === RANGE));
+const qfilShow = () => { document.querySelectorAll('#qverd button').forEach(x => x.classList.toggle('on', QV.includes(x.dataset.v)));
+  document.querySelectorAll('#qdist button').forEach(x => x.classList.toggle('on', String(QD) === x.dataset.d)); };
+qfilShow();
+$('#qverd').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  QV = QV.includes(b.dataset.v) ? QV.filter(v => v !== b.dataset.v) : QV.concat(b.dataset.v); store('quakes.qverd', QV); qfilShow(); renderHist(); });
+$('#qdist').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  QD = b.dataset.d === 'any' ? 'any' : +b.dataset.d; store('quakes.qdist', QD); qfilShow(); renderHist(); });
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   RANGE = b.dataset.r; ZOOM = null; store('quakes.range', RANGE); document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); renderHist();
 });
@@ -469,7 +485,9 @@ function load() {
   getJ('data.json').then(d => { D = d; render(); renderHist(); })
     .catch(() => { $('#lede').textContent = 'Could not load data.json yet.'; });
 }
-let QI = null;
+let QI = null, SQ = null;
+function loadSeq() { getJ('events/sequence.json').then(d => { SQ = d; renderHist(); }).catch(() => {}); }
+loadSeq(); setInterval(loadSeq, 600000);
 function loadIdx() { getJ('events/index.json').then(d => { QI = d; if (D) render(); }).catch(() => {}); }
 loadIdx(); setInterval(loadIdx, 300000);
 function loadLive() { getJ('live.json').then(d => { LV = d; renderLive(); }).catch(() => {}); }
