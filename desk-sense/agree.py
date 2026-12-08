@@ -28,11 +28,12 @@ def runs(rows, thr, secs):
     return out
 
 
-def check(a_rows, b_rows, a_thr, b_thr, secs=3, ratio=3.0, skew=2):
-    """First pair of runs where both sensors agree, else None.
+def check(a_rows, b_rows, a_thr, b_thr, secs=3, ratio=3.0, skew=2, b_secs=None):
+    """First pair of runs where both sensors agree, else None. b_secs: the other sensor's run length, if not secs
+    (a quiet public station can confirm after 2 s: its threshold is ~25x its noise).
     Returns {"start", "end", "a_peak_mg", "b_peak_mg", "amp_ratio"} (ratio = bigger peak / smaller peak)."""
     for a0, a1, _ in runs(a_rows, a_thr, secs):
-        for b0, b1, _ in runs(b_rows, b_thr, secs):
+        for b0, b1, _ in runs(b_rows, b_thr, secs if b_secs is None else b_secs):
             s, e = max(a0, b0) - skew, min(a1, b1) + skew          # the shared stretch, widened by the skew
             if s > e: continue
             ap = max((p for t, p in a_rows if s <= t <= e), default=0.0)

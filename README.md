@@ -390,11 +390,13 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   assumes the distance of recent felt quakes (the Manhattan Beach aftershock zone, ~15 km).
 - **Second sensor.** The Quake Node app on a spare Galaxy S7 edge (echo-show-8-unlock repo, `app/quake-node`) filters
   its accelerometer to the same 1-15 Hz and posts per-second rows `[epoch_s, peak_mg, rms_mg, n, screen_on]` to
-  `POST :8768/remote` every 10 s. They are logged to `~/desk-sense/remote/<dev>-YYYYMMDD.jsonl`; `GET /remote` shows
+  `POST :8768/remote` as soon as each second is complete (Quake Node 0.5.0: about 0.7 s after it ends; earlier
+  versions every 10 s). They are logged to `~/desk-sense/remote/<dev>-YYYYMMDD.jsonl`; `GET /remote` shows
   the latest rows and how old they are.
 - **Public stations** (`station-relay/`, runs on the 8gigapi). Caltech/USGS strong-motion stations near home stream
-  continuously through SCEDC's public FDSN service, a few seconds behind real time. `station_relay.py` polls the
-  last ~90 s every 10 s, computes the same per-second 1-15 Hz peak/RMS in mg (each channel's own sensitivity; only
+  continuously through SCEDC's public FDSN service, a few seconds behind real time. `station_relay.py` polls
+  each station every second (one loop per station; SCEDC is 3-5 s behind, so rows reach the Pi ~4 s (Playa del Rey)
+  and ~6.6 s (LAX) after the fact), computes the same per-second 1-15 Hz peak/RMS in mg (each channel's own sensitivity; only
   seconds all three axes cover, no filtering across gaps, 10 s to settle) and posts them to `POST :8768/remote`, one
   device per station. `station_relay.py backfill N` writes the last N days to day files for `~/desk-sense/remote/`.
   The station list lives in `station_relay.json` on the 8gigapi (not committed; `station_relay.example.json` shows
@@ -403,9 +405,10 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   echo-show-8-unlock repo). A local alert needs **the Sense HAT and at least one other live sensor to agree**
   (`agree.py`): the Sense HAT at 3 mg or more for 3 seconds in a row, and another sensor at or above its own threshold
   for 3 seconds in a row, overlapping in time, with peaks within its allowed ratio. Each sensor in `alert_sensors`
-  has its own `mg`, `ratio` and `skew`: the phone is built in (5 mg, 3x, 2 s); stations are added in the Pi's
-  `config.json`. A bump, footsteps, or someone moving one sensor shakes only that one, so it is still logged as a shake
-  but can't raise the alert. Sensors post every ~10 s, so the Pi waits up to 45 s. A sensor is live while its newest
+  has its own `mg`, `ratio`, `skew` and `secs` (its run length; default the Sense HAT's): the phone is built in (5 mg for
+  1 s, peaks within 5x, 2 s skew), the stations go in the Pi's `config.json` (2 s each). Over 12 days (2026-12-04 to
+  12-07) Pi + phone caught all 3 felt quakes 7-8 s after origin and agreed with none of 59 household shakes. A bump, footsteps, or someone moving one sensor shakes only that one, so it is still logged as a shake
+  but can't raise the alert. The Pi checks every second and waits up to 45 s. A sensor is live while its newest
   row is under 60 s old; if none is, the Sense HAT's 3 mg / 3 s rule alerts alone (the alert's `agree` says
   `fallback`). `/status` shows each sensor's age. The alert starts as
   "detected", then becomes "confirmed" when USGS posts a matching quake the desk felt (within 90 s of

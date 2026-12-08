@@ -30,6 +30,8 @@ expect("both, 2 s each (too short)", agree.check(burst(100, 2, 12), burst(100, 2
 expect("both, 10 vs 400 mg (not similar)", agree.check(burst(100, 6, 10), burst(100, 6, 400), PI, PH), False)
 expect("phone between 3 and 5 mg only", agree.check(burst(100, 6, 4), burst(100, 6, 4.5), PI, PH), False)
 dup = burst(100, 6, 15); dup = dup + dup[8:14]                      # a re-sent batch
+expect("station 2 s with b_secs=2", agree.check(burst(100, 6, 12), burst(100, 2, 15), PI, PH, b_secs=2), True)
+expect("station 1 s with b_secs=2", agree.check(burst(100, 6, 12), burst(100, 1, 15), PI, PH, b_secs=2), False)
 expect("re-sent phone rows", agree.check(burst(100, 6, 12), dup, PI, PH), True)
 
 if len(sys.argv) == 3:

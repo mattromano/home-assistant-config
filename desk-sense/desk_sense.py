@@ -54,8 +54,12 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        "alert_jolt_g": 0.010, "alert_jolt_secs": 2,
        # second sensor: thresholds from the 2026-12-04 quiet baseline, agree.threshold(p99, max):
        # Sense HAT p99 2.00 / max 2.24 mg -> 3.0 mg; S7 phone p99 3.08 / max 3.97 mg -> 5.0 mg
-       # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors.
-       "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 3.0, "skew": 2}],
+       # Other sensors that can confirm local shaking (POST /remote rows). More go in config.json's alert_sensors;
+       # an entry's "secs" (default: the Sense HAT's run length) lets a quiet station confirm after 2 s.
+       # The phone posts each second within ~0.7 s (Quake Node 0.5.0), so it confirms first: 1 s at 5 mg, peaks
+       # within 5x (the M3.65 on 2026-12-07 read 38.5 mg on the Pi, 11.2 mg on the phone). Over 12 days it caught
+       # all 3 felt quakes 7-8 s after origin and agreed with none of 59 household runs.
+       "alert_sensors": [{"dev": "office-phone", "mg": 5.0, "ratio": 5.0, "skew": 2, "secs": 1}],
        # Public stations (POST /remote devices) used as the measuring stick for USGS quake checks (quakecheck.py):
        # if they were quiet, the Pi can't have felt it. Set in config.json, e.g. ["<station dev>", ...].
        "quake_reference": [], "quake_reference_frac": 0.25, "quake_station_seen": 3.0,
@@ -448,7 +452,8 @@ def confirm_loop():
             s0 = c["start"] - 10; mine = [r for r in a if r[0] >= s0]; res = None
             for x in live:
                 res = agree.check(mine, [r for r in rows[x["dev"]][0] if r[0] >= s0], CFG["alert_local_g"] * 1000,
-                                  x["mg"], c.get("secs", CFG["alert_local_secs"]), x.get("ratio", 3.0), x.get("skew", 2))
+                                  x["mg"], c.get("secs", CFG["alert_local_secs"]), x.get("ratio", 3.0), x.get("skew", 2),
+                                  x.get("secs"))
                 if res: res = dict(res, dev=x["dev"], jolt=c.get("jolt", False)); break
             done = False
             if res:
