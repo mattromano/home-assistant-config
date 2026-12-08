@@ -408,11 +408,12 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   both raw waveforms (2026-12-05 to 12-07) it fired for exactly the two felt quakes and nothing else. The alert then
   fills in as evidence lands, each step a new `stage` (and an HA webhook that updates the same iPhone notification):
   `detected` -> `stations` (LAX fire / Playa del Rey over their `alert_sensors` mg and ratio, ~3-5 s later) ->
-  `distance` (LAX fire's S-P gap via `smallquake.magnitude`, ~13 s; the magnitude is re-estimated from the Pi's peak at
-  that distance) -> `usgs` (USGS polled every `usgs_fast_s` = 10 s while an alert is open; confirmed as soon as a quake
+  `distance` (the quake's distance from the LAX fire station by its S-P gap, ~10-13 s; shown only: it is measured from
+  LAX, not home, so the magnitude keeps the assumed distance - on 12-07 16:43 LAX said 11 km, home was 15.9 km) -> `usgs` (USGS polled every `usgs_fast_s` = 10 s while an alert is open; confirmed as soon as a quake
   whose P arrival is within 30 s shows up). If both stations have their seconds through 8 s after it and stayed under
   `station_withdraw_mg` (0.3 mg) it is `withdrawn`: the Echo card says "Not an earthquake" and closes, and HA removes
-  the notification. The per-second rule below still runs and adds its sensor to the same alert (`also`).
+  the notification. The per-second rule below still runs and adds its sensor to the same alert (`also`). A shake that a local alert covers is
+  posted with `local_alert: true`, so HA's shake notification doesn't ring a second time.
   `GET /alert?wait=25&have=<id>:<rev>` holds the request until the alert changes (Kitchen Home 0.11.0 long-polls it),
   `/remote` shows the phone's `last_fast`, and `POST /alert/test-flow` walks a test alert through every stage.
 - **Alerts** (`/alert`, long-polled by Kitchen Home 0.11.0's full-screen card on both Echo Shows; see the

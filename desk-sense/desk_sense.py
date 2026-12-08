@@ -318,6 +318,8 @@ def main_loop():
                         if dur >= CFG["shake_min_dur"]:
                             ev = {"time": shake["start"], "dur_s": dur, "peak_g": round(shake["peak_g"], 4),
                                   "peak_mg": round(shake["peak_g"] * 1000, 1), "max_ratio": round(shake["max_ratio"], 1)}
+                            with LOCK:          # a quake alert already rang for this shaking: HA stays quiet
+                                ev["local_alert"] = ALERT.get("kind") == "local" and not ALERT.get("test")                                     and ALERT.get("status") in ("detected", "confirmed") and abs(ALERT.get("time", 0) - shake["start"]) <= 30
                             log("shake", ev); STATE["last_shake"] = ev; post(CFG["webhook_shake"], ev)
                             threading.Thread(target=shake_done, args=(ev, bool(shake.get("alerted"))), daemon=True).start()
                             influx_q.append(f"shake dur={dur}i,peak={ev['peak_g']} {shake['start']*1000}")
@@ -556,7 +558,7 @@ def alert_hook(a, stage):
     post(CFG["webhook_local_alert"], {
         "stage": stage, "time": a["time"], "time_text": time.strftime("%H:%M:%S", time.localtime(a["time"])),
         "peak_mg": m.get("peak_mg"), "mmi": e.get("mmi"), "mmi_text": e.get("mmi_text"), "mag": e.get("mag"),
-        "assumed_km": e.get("assumed_km"), "dist_km": e.get("dist_km"), "dist_from": e.get("dist_from", "assumed"),
+        "assumed_km": e.get("assumed_km"), "lax_km": e.get("lax_km"),
         "agree_dev": ag.get("dev") or ag.get("fallback") or "?",
         "stations": ", ".join(f"{STNAME.get(k, k)} {v:.2f} mg" for k, v in st.items()),
         "usgs_mag": u.get("mag"), "usgs_place": u.get("place"), "why": a.get("why")})
@@ -650,9 +652,10 @@ def progress_step(a, fast, st, now):
         a["why"] = "The seismic stations didn't move (" + ", ".join(f"{STNAME.get(d, d)} {p:.2f} mg" for d, p in peaks.items()) + \
                    "), so it wasn't an earthquake: probably something shook both sensors."
         return a, "withdrawn"
-    # 3. distance from LAX fire's S-P gap (smallquake.magnitude finds the S peak and walks back to the P onset):
-    #    a first figure once LAX covers 6 s past the shaking (LAX is ~5 km from home, so its S peak is in by then),
-    #    re-checked until it covers the whole peak window
+    # 3. the quake's distance from the LAX fire station, from its S-P gap (smallquake.magnitude finds the S peak and
+    #    walks back to the P onset): a first figure once LAX covers 6 s past the shaking, re-checked until it covers
+    #    the whole peak window. It is the distance from LAX, not from home (12-07 16:43: 11 km from LAX, 15.9 km from
+    #    home), so it is shown but doesn't change the magnitude estimate, which keeps assumed_km.
     lf = st.get("lax-fire"); sq = dict(smallquake.DEFAULTS, **CFG["small_quake"])
     if lf and not e.get("lax_done") and max(lf) >= t + 6 and max(lf) > e.get("lax_seen", 0):
         e["lax_seen"] = max(lf); changed = True
@@ -660,13 +663,13 @@ def progress_step(a, fast, st, now):
         try:
             if sum(1 for x in range(t - 300, t - 10) if x in lf) > 60:
                 mq = smallquake.magnitude(lf, t, sq)
-                if mq["dist_from"] == "s-p" and mq["dist_km"] != e.get("dist_km"):
-                    if e.get("dist_from") != "s-p" and stage is None: stage = "distance"
-                    e.update(dist_km=mq["dist_km"], dist_from="s-p", lax_mag=mq["mag"])
+                if mq["dist_from"] == "s-p" and mq["dist_km"] != e.get("lax_km"):
+                    if e.get("lax_km") is None and stage is None: stage = "distance"
+                    e.update(lax_km=mq["dist_km"], lax_mag=mq["mag"])
         except Exception as ex:
             log("alert distance:", ex)
     if not changed: return None, None
-    r = e.get("dist_km") or e.get("assumed_km") or 15.0
+    r = e.get("assumed_km") or 15.0
     pg = (m.get("peak_mg") or 0) / 1000
     if pg: e["mmi"], e["mmi_text"] = est_mmi(pg); e["mag"] = est_mag(pg, r)
     a["est"], a["measured"] = e, m
@@ -685,7 +688,7 @@ def shake_done(ev, alerted):
         m0 = a.get("measured") or {}
         if m0.get("dur_s") and (m0.get("peak_mg") or 0) >= ev["peak_mg"]: return None     # a smaller later shake
         pk = max(ev["peak_mg"], m0.get("peak_mg") or 0)
-        e = dict(a["est"]); r = e.get("dist_km") or e["assumed_km"]; mmi, txt = est_mmi(pk / 1000)
+        e = dict(a["est"]); r = e["assumed_km"]; mmi, txt = est_mmi(pk / 1000)
         e.update(mmi=mmi, mmi_text=txt, mag=est_mag(pk / 1000, r))
         a["est"] = e; a["measured"] = {"peak_mg": pk, "dur_s": ev["dur_s"]}; a["trace"] = tr
         return a
@@ -730,7 +733,7 @@ def test_flow():
     a = dict(a, measured={"peak_mg": 38.5, "dur_s": None}, est=dict(a["est"], mmi=4.2, mag=3.56)); set_alert(a); time.sleep(3)
     a = dict(a, stage="stations", stations={"playa-del-rey": 6.12}); set_alert(a); time.sleep(2)
     a = dict(a, stage="distance", stations={"playa-del-rey": 6.12, "lax-fire": 17.74},
-             est=dict(a["est"], dist_km=16.5, dist_from="s-p", mag=3.6)); set_alert(a); time.sleep(4)
+             est=dict(a["est"], lax_km=11.0)); set_alert(a); time.sleep(4)
     a = dict(a, status="confirmed", stage="usgs", measured={"peak_mg": 38.5, "dur_s": 11},
              usgs={"mag": 3.65, "place": "9 km WSW of Manhattan Beach, CA (test)", "dist_km": 11.8, "depth_km": 10.5})
     set_alert(a)
