@@ -401,8 +401,22 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
   device per station. `station_relay.py backfill N` writes the last N days to day files for `~/desk-sense/remote/`.
   The station list lives in `station_relay.json` on the 8gigapi (not committed; `station_relay.example.json` shows
   the shape). Only stations with continuous public data work: triggered-only networks (CSMIP `CE`) have none.
-- **Alerts** (`/alert`, polled every 3 s by Kitchen Home 0.8.0's full-screen card on both Echo Shows; see the
-  echo-show-8-unlock repo). A local alert needs **the Sense HAT and at least one other live sensor to agree**
+- **Quarter-second alert** (`fastrule.py`, since 2026-12-07). The Pi keeps each 0.25 s's peak shaking, and Quake Node
+  0.6.0 posts the phone's own quarter peaks as they finish (`"fast"` in its `/remote` posts, arriving ~0.3 s later). The
+  moment the Pi has at least 2 quarters at 4 mg or more within 1.5 s **and** the phone has one at 4 mg or more received
+  in that window (peaks within 5x), the local alert goes up: about 1 s after the shaking reaches home. Replaying 48 h of
+  both raw waveforms (2026-12-05 to 12-07) it fired for exactly the two felt quakes and nothing else. The alert then
+  fills in as evidence lands, each step a new `stage` (and an HA webhook that updates the same iPhone notification):
+  `detected` -> `stations` (LAX fire / Playa del Rey over their `alert_sensors` mg and ratio, ~3-5 s later) ->
+  `distance` (LAX fire's S-P gap via `smallquake.magnitude`, ~13 s; the magnitude is re-estimated from the Pi's peak at
+  that distance) -> `usgs` (USGS polled every `usgs_fast_s` = 10 s while an alert is open; confirmed as soon as a quake
+  whose P arrival is within 30 s shows up). If both stations have their seconds through 8 s after it and stayed under
+  `station_withdraw_mg` (0.3 mg) it is `withdrawn`: the Echo card says "Not an earthquake" and closes, and HA removes
+  the notification. The per-second rule below still runs and adds its sensor to the same alert (`also`).
+  `GET /alert?wait=25&have=<id>:<rev>` holds the request until the alert changes (Kitchen Home 0.11.0 long-polls it),
+  `/remote` shows the phone's `last_fast`, and `POST /alert/test-flow` walks a test alert through every stage.
+- **Alerts** (`/alert`, long-polled by Kitchen Home 0.11.0's full-screen card on both Echo Shows; see the
+  echo-show-8-unlock repo). A per-second local alert needs **the Sense HAT and at least one other live sensor to agree**
   (`agree.py`): the Sense HAT at 3 mg or more for 3 seconds in a row, and another sensor at or above its own threshold
   for 3 seconds in a row, overlapping in time, with peaks within its allowed ratio. Each sensor in `alert_sensors`
   has its own `mg`, `ratio`, `skew` and `secs` (its run length; default the Sense HAT's): the phone is built in (5 mg for

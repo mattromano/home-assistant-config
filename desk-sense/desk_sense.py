@@ -38,6 +38,7 @@ import lsm
 import agree
 import quakecheck
 import smallquake
+import fastrule
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_gap": 0.7,
@@ -64,7 +65,12 @@ CFG = {"knock_g": 0.02, "knock_floor_g": 0.012, "knock_max_dur": 0.25, "knock_ga
        # if they were quiet, the Pi can't have felt it. Set in config.json, e.g. ["<station dev>", ...].
        "quake_reference": [], "quake_reference_frac": 0.25, "quake_station_seen": 3.0,
        # alert_remote_offline_s: a sensor whose newest row is older than this doesn't vote; none live -> HAT alone
-       "alert_confirm_wait": 45, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6}
+       "alert_confirm_wait": 45, "alert_remote_offline_s": 60, "alert_felt_mag": 3.0, "alert_felt_km": 30, "alert_hours": 6,
+       # Quarter-second alert (fastrule.py): the Office Pi and fast_alert_dev (the Kitchen phone, Quake Node 0.6.0+)
+       # shaking together. fast_alert overrides fastrule.DEFAULTS. While a local alert is open: USGS is polled every
+       # usgs_fast_s, and the alert is withdrawn if both stations' rows reach 8 s past it and stayed under
+       # station_withdraw_mg (an earthquake that shakes the Pi 4 mg moves them several mg).
+       "fast_alert": {}, "fast_alert_dev": "office-phone", "usgs_fast_s": 10, "station_withdraw_mg": 0.3}
 CFG.update(json.load(open(os.path.join(HERE, "config.json"))))
 if not CFG["home"]: sys.exit("config.json needs \"home\": [lat, lon]")
 FS = 476.0          # accelerometer output rate
@@ -225,6 +231,7 @@ def wave_prune():
 # ---------- live state for /status ----------
 STATE = {"minute": collections.deque(maxlen=60), "noise": collections.deque(maxlen=600),
          "secs": collections.deque(maxlen=600),          # (epoch_s, peak_mg), for the two-sensor check
+         "fast": collections.deque(maxlen=2400),         # (quarter start, peak_mg) per 0.25 s, for fastrule
          "last_knock": None, "last_shake": None, "samples": 0, "overruns": 0}
 
 
@@ -235,6 +242,7 @@ def main_loop():
     g = None; led_off = 0; led((0, 0, 0))
     ev_start = None; ev_peak = 0.0; ev_last = 0.0; group = []; group_end = 0.0
     sec = int(time.time()); s_peak = 0.0; s_sq = 0.0; s_n = 0; lta = None
+    q_cur = 0; q_pk = 0.0                     # the current quarter-second (int(t * 4)) and its peak
     shake = None; calm = 0
     dec_buf = []; wave_t0 = None; wave_rows = []; first = True
     while True:
@@ -250,6 +258,11 @@ def main_loop():
             mag = np.sqrt((bp ** 2).sum(axis=1))
             if time.time() - START > 20:            # let the filter settle
                 s_peak = max(s_peak, float(mag.max())); s_sq += float((mag ** 2).sum()); s_n += n
+                qk = int(now * 4)
+                if qk != q_cur:                     # a quarter ended: hand it to the fast check at once
+                    if q_cur and q_pk > 0: STATE["fast"].append((q_cur / 4, round(q_pk * 1000, 2))); FAST_EVT.set()
+                    q_cur = qk; q_pk = 0.0
+                q_pk = max(q_pk, float(mag.max()))
             # ---- waveform: average blocks of DEC samples ----
             if wave_t0 is None: wave_t0 = now - (n - 1) / FS
             dec_buf.extend(raw)
@@ -327,6 +340,8 @@ VP, VS = 6.0, 3.5        # km/s, typical crust
 CALIB = os.path.join(HERE, "calib.json")
 ALERT_FILE = os.path.join(HERE, "alert.json")
 LOCK = threading.Lock()
+COND = threading.Condition(LOCK)       # notified on every alert change: GET /alert?wait= returns at once
+FAST_EVT = threading.Event()           # a new quarter from the Pi or the phone: run the fast check now
 ALERT = json.load(open(ALERT_FILE)) if os.path.exists(ALERT_FILE) else {}
 QS = {}                  # id -> checked quake (quakes.json)
 SHAKES = os.path.join(HERE, "shakes.json")
@@ -335,10 +350,12 @@ REMOTE = {}                                     # dev -> {"model", "rate", "got"
 
 
 def remote_add(d):
-    """Rows from another sensor: [epoch_s, peak_mg, rms_mg, n, screen_on] per second."""
+    """Rows from another sensor: [epoch_s, peak_mg, rms_mg, n, screen_on] per second, and optionally "fast":
+    [[quarter start, peak_mg], ...] per 0.25 s (Quake Node 0.6.0), kept in memory only for the fast check."""
     dev = "".join(c for c in str(d["dev"]) if c.isalnum() or c in "-_")[:40] or "unknown"
+    rows = d.get("rows") or []
     by_day = {}
-    for r in d["rows"]: by_day.setdefault(time.strftime("%Y%m%d", time.localtime(r[0])), []).append(r)
+    for r in rows: by_day.setdefault(time.strftime("%Y%m%d", time.localtime(r[0])), []).append(r)
     try: os.makedirs(REMOTE_DIR, exist_ok=True)
     except OSError: pass
     for day, rs in by_day.items():         # the log; a full folder must not stop the rows counting for alerts
@@ -346,8 +363,12 @@ def remote_add(d):
                     REMOTE_DIR, "*.jsonl", mode="a")
     with LOCK:
         e = REMOTE.setdefault(dev, {"rows": collections.deque(maxlen=600)})
-        e.update(model=d.get("model"), rate=d.get("rate"), got=time.time()); e["rows"].extend(d["rows"])
-    return len(d["rows"])
+        e.update(model=d.get("model"), rate=d.get("rate"), got=time.time()); e["rows"].extend(rows)
+        if d.get("fast"):
+            now = time.time()
+            e.setdefault("fast", collections.deque(maxlen=2400)).extend((float(t), float(p), now) for t, p in d["fast"])
+    if d.get("fast"): FAST_EVT.set()
+    return len(rows)
 MMI_TEXT = ["", "Not felt", "Weak", "Weak", "Light", "Moderate", "Strong", "Very strong", "Severe", "Violent", "Extreme"]
 
 
@@ -409,13 +430,34 @@ def envelope(t1, t2, ref, step=0.1):
     return {"t0": round(t1 - ref, 2), "dt": step, "mg": out.round(2).tolist()}
 
 
-def set_alert(a):
+def _commit(a):
+    """Make a the alert (LOCK held)."""
     global ALERT
-    with LOCK:
-        a["rev"] = ALERT.get("rev", 0) + 1 if ALERT.get("id") == a["id"] else 1
-        ALERT = a
-        json.dump(ALERT, open(ALERT_FILE + ".tmp", "w")); os.replace(ALERT_FILE + ".tmp", ALERT_FILE)
-    log("alert", a["status"], a["id"], a.get("usgs", {}).get("mag"))
+    a["rev"] = ALERT.get("rev", 0) + 1 if ALERT.get("id") == a["id"] else 1
+    ALERT = a
+    json.dump(ALERT, open(ALERT_FILE + ".tmp", "w")); os.replace(ALERT_FILE + ".tmp", ALERT_FILE)
+    COND.notify_all()
+
+
+def set_alert(a):
+    with LOCK: _commit(a)
+    log("alert", a["status"], a.get("stage", ""), a["id"], (a.get("usgs") or {}).get("mag"))
+
+
+def update_alert(fn):
+    """Change the current alert without losing another thread's change: fn(copy of the alert) returns the new alert
+    (copy any nested dict it edits) or None for no change; it is re-run on a fresh copy if the alert moved on
+    meanwhile. Returns what was committed, or None."""
+    for _ in range(5):
+        with LOCK: base = dict(ALERT)
+        a = fn(dict(base))
+        if a is None: return None
+        with LOCK:
+            if ALERT.get("id") != base.get("id") or ALERT.get("rev") != base.get("rev"): continue
+            _commit(a)
+        log("alert", a["status"], a.get("stage", ""), a["id"], (a.get("usgs") or {}).get("mag"))
+        return a
+    return None
 
 
 PENDING = []             # local shaking waiting for the second sensor: {"start", "since"}
@@ -502,17 +544,134 @@ def small_quake_loop():
             log("small quake check failed:", e)
 
 
-def local_alert(start, peak_g, dur, agreed=None):
-    r = assumed_km(); mmi, txt = est_mmi(peak_g)
-    set_alert({"id": f"local-{start}", "kind": "local", "status": "detected", "time": start,
-               "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r},
-               "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur},
-               "agree": agreed})
-    post(CFG["webhook_local_alert"], {"time": start, "time_text": time.strftime("%H:%M:%S", time.localtime(start)),
-                                     "peak_mg": round(peak_g * 1000, 1), "mmi": mmi, "mmi_text": txt,
-                                     "mag": est_mag(peak_g, r), "assumed_km": r,
-                                     "agree_dev": (agreed or {}).get("dev") or (agreed or {}).get("fallback") or "?"})
+STNAME = {"lax-fire": "LAX fire station", "playa-del-rey": "Playa del Rey"}
 
+
+def alert_hook(a, stage):
+    """The local alert's webhook, once per stage (detected, stations, distance, usgs, withdrawn): HA updates the
+    iPhone notification in place (same tag) and rings only for detected."""
+    if a.get("test"): return
+    e, m, u, st = a.get("est") or {}, a.get("measured") or {}, a.get("usgs") or {}, a.get("stations") or {}
+    ag = a.get("agree") or {}
+    post(CFG["webhook_local_alert"], {
+        "stage": stage, "time": a["time"], "time_text": time.strftime("%H:%M:%S", time.localtime(a["time"])),
+        "peak_mg": m.get("peak_mg"), "mmi": e.get("mmi"), "mmi_text": e.get("mmi_text"), "mag": e.get("mag"),
+        "assumed_km": e.get("assumed_km"), "dist_km": e.get("dist_km"), "dist_from": e.get("dist_from", "assumed"),
+        "agree_dev": ag.get("dev") or ag.get("fallback") or "?",
+        "stations": ", ".join(f"{STNAME.get(k, k)} {v:.2f} mg" for k, v in st.items()),
+        "usgs_mag": u.get("mag"), "usgs_place": u.get("place"), "why": a.get("why")})
+
+
+def local_alert(start, peak_g, dur, agreed=None):
+    with LOCK: a0 = dict(ALERT)
+    if a0.get("kind") == "local" and not a0.get("test") and abs(a0.get("time", 0) - start) <= 60:
+        # already alerting for this shaking (usually the quarter-second check got there first): note the sensor
+        dev = (agreed or {}).get("dev") or (agreed or {}).get("fallback")
+        also = list(a0.get("also") or [])
+        if dev and dev not in also and dev != (a0.get("agree") or {}).get("dev"):
+            a0["also"] = also + [dev]; set_alert(a0)
+        return
+    r = assumed_km(); mmi, txt = est_mmi(peak_g)
+    a = {"id": f"local-{start}", "kind": "local", "status": "detected", "stage": "detected", "time": start,
+         "est": {"mmi": mmi, "mmi_text": txt, "mag": est_mag(peak_g, r), "assumed_km": r, "dist_from": "assumed"},
+         "measured": {"peak_mg": round(peak_g * 1000, 1), "dur_s": dur or None},
+         "agree": agreed}
+    set_alert(a); alert_hook(a, "detected")
+
+
+def fast_loop():
+    """Wakes on every new quarter-second (the Pi's own, or a phone post) and runs fastrule; while a local alert is
+    open, folds in each new piece of evidence as it arrives (alert_progress)."""
+    c = CFG["fast_alert"]
+    while True:
+        FAST_EVT.wait(0.5); FAST_EVT.clear()
+        try:
+            now = time.time()
+            alert_progress(now)
+            with LOCK:
+                a = dict(ALERT)
+                e = REMOTE.get(CFG["fast_alert_dev"])
+                ph = [x for x in list(e.get("fast", ())) if x[2] >= now - 5] if e else []
+            if a.get("kind") == "local" and not a.get("test") and now - a.get("time", 0) < 60: continue
+            pi = [x for x in list(STATE["fast"]) if x[0] >= now - 5]
+            r = fastrule.check(pi, ph, now, c)
+            if not r: continue
+            log("fast agreement", r, "after", round(now - r["t"], 2), "s")
+            local_alert(int(r["t"]), r["pi_peak_mg"] / 1000, None,
+                        dict(r, dev=CFG["fast_alert_dev"], fast=True, start=r["t"], a_peak_mg=r["pi_peak_mg"],
+                             b_peak_mg=r["ph_peak_mg"], amp_ratio=r["ratio"]))
+        except Exception as ex:
+            log("fast loop:", ex)
+
+
+def alert_progress(now):
+    """An open local alert gets each new piece of evidence as it lands: the Pi's peak as it grows, then the stations
+    (confirm, or withdraw if they stayed quiet), then the distance from LAX fire's S-P wave timing."""
+    with LOCK:
+        a = ALERT
+        if a.get("kind") != "local" or a.get("test") or a.get("status") not in ("detected", "confirmed") \
+                or now - a.get("time", 0) > 120: return
+        st = {d: {int(r[0]): float(r[1]) for r in list(REMOTE.get(d, {}).get("rows", [])) if r[1] is not None}
+              for d in CFG["small_quake_stations"]}
+    fast = list(STATE["fast"])
+    out = {}
+    def step(a):
+        if a.get("kind") != "local" or a.get("test") or a.get("status") not in ("detected", "confirmed"): return None
+        r, out["stage"] = progress_step(a, fast, st, now)
+        return r
+    a = update_alert(step)
+    if a is not None and out.get("stage"): alert_hook(a, out["stage"])
+
+
+def progress_step(a, fast, st, now):
+    """alert_progress's work on one snapshot: (new alert or None, the new stage it reached or None)."""
+    t = a["time"]; e = dict(a.get("est") or {}); m = dict(a.get("measured") or {}); stage = None; changed = False
+    # 1. the Pi's peak so far, until shake_done has the final numbers
+    pk = max((v for tt, v in fast if t - 2 <= tt <= t + 60), default=0.0)
+    if not m.get("dur_s") and pk > (m.get("peak_mg") or 0) * 1.05:
+        m["peak_mg"] = round(pk, 1); changed = True
+    # 2. the stations (per-second rows, ~4-7 s behind): moved = over their alert_sensors mg and ratio x background
+    st = {d: v for d, v in st.items() if v}
+    sens = {x["dev"]: x for x in CFG["alert_sensors"]}
+    peaks, moved = {}, {}
+    for d, v in st.items():
+        peaks[d] = max([v.get(x, 0.0) for x in range(t - 3, t + 13)] or [0.0])
+        bg = sorted(v[x] for x in range(t - 300, t - 10) if x in v)
+        b = bg[len(bg) // 2] if len(bg) > 60 else None
+        sc = sens.get(d, {})
+        if b and peaks[d] >= sc.get("mg", 1.0) and peaks[d] >= sc.get("ratio", 5.0) * b: moved[d] = round(peaks[d], 2)
+    if moved:
+        if not a.get("stations"): stage = "stations"
+        if moved != a.get("stations"): a["stations"] = moved; changed = True
+    elif not a.get("stations") and st and all(sum(1 for x in range(t - 1, t + 9) if x in v) >= 8 for v in st.values()) \
+            and all(p < CFG["station_withdraw_mg"] for p in peaks.values()):
+        # both stations have (almost) every second through 8 s after the shaking, and stayed still
+        a["status"] = "withdrawn"; a["stage"] = "withdrawn"
+        a["why"] = "The seismic stations didn't move (" + ", ".join(f"{STNAME.get(d, d)} {p:.2f} mg" for d, p in peaks.items()) + \
+                   "), so it wasn't an earthquake: probably something shook both sensors."
+        return a, "withdrawn"
+    # 3. distance from LAX fire's S-P gap (smallquake.magnitude finds the S peak and walks back to the P onset):
+    #    a first figure once LAX covers 6 s past the shaking (LAX is ~5 km from home, so its S peak is in by then),
+    #    re-checked until it covers the whole peak window
+    lf = st.get("lax-fire"); sq = dict(smallquake.DEFAULTS, **CFG["small_quake"])
+    if lf and not e.get("lax_done") and max(lf) >= t + 6 and max(lf) > e.get("lax_seen", 0):
+        e["lax_seen"] = max(lf); changed = True
+        if max(lf) >= t + sq["peak_win"]: e["lax_done"] = True
+        try:
+            if sum(1 for x in range(t - 300, t - 10) if x in lf) > 60:
+                mq = smallquake.magnitude(lf, t, sq)
+                if mq["dist_from"] == "s-p" and mq["dist_km"] != e.get("dist_km"):
+                    if e.get("dist_from") != "s-p" and stage is None: stage = "distance"
+                    e.update(dist_km=mq["dist_km"], dist_from="s-p", lax_mag=mq["mag"])
+        except Exception as ex:
+            log("alert distance:", ex)
+    if not changed: return None, None
+    r = e.get("dist_km") or e.get("assumed_km") or 15.0
+    pg = (m.get("peak_mg") or 0) / 1000
+    if pg: e["mmi"], e["mmi_text"] = est_mmi(pg); e["mag"] = est_mag(pg, r)
+    a["est"], a["measured"] = e, m
+    if stage: a["stage"] = stage
+    return a, stage
 
 def shake_done(ev, alerted):
     """After a shake ends: keep its trace, and finish the alert's numbers."""
@@ -520,11 +679,17 @@ def shake_done(ev, alerted):
     tr = envelope(ev["time"] - 10, ev["time"] + ev["dur_s"] + 10, ev["time"])
     sh = json.load(open(SHAKES)) if os.path.exists(SHAKES) else []
     sh.insert(0, dict(ev, trace=tr)); json.dump(sh[:300], open(SHAKES, "w"))
-    if alerted and ALERT.get("id") == f"local-{ev['time']}" and ALERT["status"] == "detected":
-        a = dict(ALERT); r = a["est"]["assumed_km"]; mmi, txt = est_mmi(ev["peak_g"])
-        a["est"] = {"mmi": mmi, "mmi_text": txt, "mag": est_mag(ev["peak_g"], r), "assumed_km": r}
-        a["measured"] = {"peak_mg": ev["peak_mg"], "dur_s": ev["dur_s"]}; a["trace"] = tr
-        set_alert(a)
+    def fin(a):
+        if a.get("kind") != "local" or a.get("test") or a.get("status") not in ("detected", "confirmed") \
+                or abs(a["time"] - ev["time"]) > 30: return None
+        m0 = a.get("measured") or {}
+        if m0.get("dur_s") and (m0.get("peak_mg") or 0) >= ev["peak_mg"]: return None     # a smaller later shake
+        pk = max(ev["peak_mg"], m0.get("peak_mg") or 0)
+        e = dict(a["est"]); r = e.get("dist_km") or e["assumed_km"]; mmi, txt = est_mmi(pk / 1000)
+        e.update(mmi=mmi, mmi_text=txt, mag=est_mag(pk / 1000, r))
+        a["est"] = e; a["measured"] = {"peak_mg": pk, "dur_s": ev["dur_s"]}; a["trace"] = tr
+        return a
+    update_alert(fin)
 
 
 def analyse(q):
@@ -554,13 +719,58 @@ def analyse(q):
     return out
 
 
+def test_flow():
+    """POST /alert/test-flow: a test alert that goes through every stage a few seconds apart."""
+    now = int(time.time()); a = {"id": f"test-{now}", "test": True, "kind": "local", "status": "detected",
+                                 "stage": "detected", "time": now,
+                                 "est": {"mmi": 4.0, "mmi_text": "Light", "mag": 3.41, "assumed_km": 15.3, "dist_from": "assumed"},
+                                 "measured": {"peak_mg": 22.7, "dur_s": None},
+                                 "agree": {"dev": "office-phone", "fast": True}}
+    set_alert(a); time.sleep(1.5)
+    a = dict(a, measured={"peak_mg": 38.5, "dur_s": None}, est=dict(a["est"], mmi=4.2, mag=3.56)); set_alert(a); time.sleep(3)
+    a = dict(a, stage="stations", stations={"playa-del-rey": 6.12}); set_alert(a); time.sleep(2)
+    a = dict(a, stage="distance", stations={"playa-del-rey": 6.12, "lax-fire": 17.74},
+             est=dict(a["est"], dist_km=16.5, dist_from="s-p", mag=3.6)); set_alert(a); time.sleep(4)
+    a = dict(a, status="confirmed", stage="usgs", measured={"peak_mg": 38.5, "dur_s": 11},
+             usgs={"mag": 3.65, "place": "9 km WSW of Manhattan Beach, CA (test)", "dist_km": 11.8, "depth_km": 10.5})
+    set_alert(a)
+
+
 def usgs_fields(q):
     return {k: q.get(k) for k in ("id", "mag", "place", "dist_km", "depth_km", "time", "mmi", "cdi", "felt", "url",
                                   "verdict", "peak_mg", "noise_mg", "snr", "our_mmi", "our_mag")}
 
 
+def usgs_early(q):
+    """USGS just published a quake that explains the open local alert: confirm it now (the full check runs later)."""
+    arrive = q["time"] + math.hypot(q["dist_km"], q["depth_km"]) / VP
+    def conf(a):
+        if a.get("kind") != "local" or a.get("test") or a.get("status") not in ("detected", "unconfirmed"): return None
+        if q["dist_km"] > 100 or abs(a["time"] - arrive) > 30: return None
+        a["status"] = "confirmed"; a["stage"] = "usgs"; a["usgs"] = usgs_fields(q)
+        return a
+    a = update_alert(conf)
+    if a: log("local alert confirmed by USGS", q["id"], q["mag"]); alert_hook(a, "usgs")
+
+
+def alert_usgs_refresh(q):
+    """USGS revised a quake the open alert shows (magnitude, place, felt reports): show the new numbers."""
+    def ref(a):
+        u = a.get("usgs") or {}
+        if u.get("id") != q["id"]: return None
+        new = {k: q.get(k) for k in ("mag", "place", "mmi", "cdi", "felt") if q.get(k) is not None}
+        if all(u.get(k) == v for k, v in new.items()): return None
+        a["usgs"] = dict(u, **new); return a
+    update_alert(ref)
+
+
 def quake_alert(q):
     """A checked USGS quake: confirm a local alert it explains, or raise its own if the desk felt it."""
+    def full(a):
+        if a.get("kind") != "local" or (a.get("usgs") or {}).get("id") != q["id"]: return None
+        a["usgs"] = usgs_fields(q); return a
+    with LOCK: early = ALERT.get("kind") == "local" and (ALERT.get("usgs") or {}).get("id") == q["id"]
+    if early: update_alert(full); return                   # confirmed early: add the full check's numbers
     with LOCK: a = dict(ALERT)
     d = math.hypot(q["dist_km"], q["depth_km"]); arrive = q["time"] + d / VS
     # Confirm only with a quake whose arrival the desk actually saw (a far-off M1 at the right moment is chance).
@@ -615,6 +825,7 @@ def quake_loop():
             changed = False
             for q in evs:
                 if q["mag"] < CFG["quake_min_mag"] or q["dist_km"] > CFG["quake_max_km"]: continue
+                usgs_early(q); alert_usgs_refresh(q)
                 old = QS.get(q["id"])
                 if old and old.get("verdict"):
                     if old["mag"] != q["mag"] or old.get("cdi") != q.get("cdi") or old.get("felt") != q.get("felt"):
@@ -628,15 +839,20 @@ def quake_loop():
                 log("quake", {k: v for k, v in q.items() if k != "trace"})
                 if q["verdict"] == "felt": refit(q)      # faint peaks are mostly background: they bias the fit
                 if q["verdict"] != "before start":
-                    post(CFG["webhook_quake"], {k: v for k, v in q.items() if k != "trace"})
+                    with LOCK: la = (ALERT.get("usgs") or {}).get("id") == q["id"]
+                    post(CFG["webhook_quake"], dict({k: v for k, v in q.items() if k != "trace"}, local_alert=la))
                     quake_alert(q)
-            with LOCK: a = dict(ALERT)
-            if a.get("kind") == "local" and a["status"] == "detected" and time.time() - a["time"] > 600:
-                a["status"] = "unconfirmed"; set_alert(a)
+            def stale(a):         # no USGS quake after 10 min; if the stations moved, keep saying it was one
+                if a.get("kind") != "local" or a.get("status") != "detected" or time.time() - a["time"] <= 600 \
+                        or a.get("stations"): return None
+                a["status"] = "unconfirmed"; return a
+            update_alert(stale)
             if changed: save_quakes()
         except Exception as e:
             log("usgs check failed:", e)
-        time.sleep(30)
+        with LOCK: a = dict(ALERT)
+        waiting = a.get("kind") == "local" and a.get("status") == "detected" and time.time() - a.get("time", 0) < 900
+        time.sleep(CFG["usgs_fast_s"] if waiting else 30)
 
 
 def page_data():
@@ -672,8 +888,11 @@ class H(BaseHTTPRequestHandler):
                 self.send({"ok": True, "rows": remote_add(d)})
             except Exception as e:
                 self.send({"error": str(e)}, 400)
+        elif self.path == "/alert/test-flow":
+            threading.Thread(target=test_flow, daemon=True).start()
+            self.send({"ok": True})
         elif self.path == "/alert/clear":
-            with LOCK: ALERT = {}
+            with LOCK: ALERT = {}; COND.notify_all()
             if os.path.exists(ALERT_FILE): os.remove(ALERT_FILE)
             self.send({"ok": True})
         else: self.send({"error": "not found"}, 404)
@@ -688,7 +907,10 @@ class H(BaseHTTPRequestHandler):
             n = max(1, min(600, int(qs.get("n", ["10"])[0])))
             with LOCK:
                 out = {dev: {"model": e["model"], "rate": e["rate"], "age_s": round(time.time() - e["got"]),
-                             "last_rows": list(e["rows"])[-n:]} for dev, e in REMOTE.items()}
+                             "last_rows": list(e["rows"])[-n:],
+                             # quarter-second peaks (Quake Node 0.6.0+): [start, peak_mg, seconds after the quarter ended]
+                             "last_fast": [[t, p, round(r - t - 0.25, 2)] for t, p, r in list(e.get("fast", ()))[-n:]]}
+                   for dev, e in REMOTE.items()}
             return self.send(out)
         if u.path == "/status":
             mn, nz = list(STATE["minute"]), sorted(STATE["noise"])
@@ -704,7 +926,14 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/quakes/latest": self.send(qs_[0] if qs_ else {"verdict": "none yet"})
             else: self.send(qs_[: int(qs.get("limit", ["100"])[0])])
         elif u.path == "/alert":
-            with LOCK: a = dict(ALERT) if ALERT and time.time() - ALERT["time"] < CFG["alert_hours"] * 3600 else {}
+            # ?wait=N&have=<id>:<rev>: hold the request until the alert differs from what the caller has (or N s)
+            wait = min(30.0, float(qs.get("wait", ["0"])[0])); have = qs.get("have", [""])[0]
+            end = time.time() + wait
+            with COND:
+                while True:
+                    a = dict(ALERT) if ALERT and time.time() - ALERT["time"] < CFG["alert_hours"] * 3600 else {}
+                    if f'{a.get("id", "")}:{a.get("rev", 0)}' != have or time.time() >= end: break
+                    COND.wait(max(0.05, end - time.time()))
             self.send(a)
         elif u.path == "/page":
             self.send(page_data())
@@ -722,6 +951,7 @@ if __name__ == "__main__":
     threading.Thread(target=influx_loop, daemon=True).start()
     threading.Thread(target=quake_loop, daemon=True).start()
     threading.Thread(target=confirm_loop, daemon=True).start()
+    threading.Thread(target=fast_loop, daemon=True).start()
     threading.Thread(target=small_quake_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", CFG["port"]), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

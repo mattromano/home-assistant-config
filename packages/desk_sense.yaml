@@ -146,7 +146,8 @@ automation desk_sense:
           name: Apartment seismographs
           entity_id: sensor.desk_last_quake
           message: "{{ line }}"
-      - if: "{{ q.verdict == 'felt' }}"
+      # a felt quake the local alert already covers: its "usgs" stage updated that notification instead
+      - if: "{{ q.verdict == 'felt' and not (q.local_alert | default(false)) }}"
         then:
           - action: script.notify_matt
             data:
@@ -201,8 +202,11 @@ automation desk_sense:
   - id: desk_local_quake_alert
     alias: Local quake alert (office Pi + a second sensor)
     description: >-
-      desk-sense raised its local alert (Sense HAT above 3 mg for 3 s and another sensor agreeing), usually ~10 s
-      after a nearby quake starts. The Echo screens show the alert card on their own; this adds the iPhone and the bell.
+      desk-sense's local alert, once per stage. detected: the Office Pi and the Kitchen phone shook together
+      (quarter-second check, about a second after the shaking reaches home) - iPhone time-sensitive push and the bell.
+      Then the same notification is replaced in place (same tag, no sound) as the seismic stations confirm it
+      (stations), LAX's wave timing gives the distance (distance) and USGS publishes it (usgs). withdrawn: the
+      stations stayed still, so it wasn't a quake - the notification is removed. The Echo screens follow on their own.
     mode: queued
     triggers:
       - trigger: webhook
@@ -211,19 +215,41 @@ automation desk_sense:
         local_only: true
     variables:
       q: "{{ trigger.json }}"
+      stage: "{{ q.stage | default('detected') }}"
+      tag: "desk-local-{{ q.time | int(0) }}"
+      where: >-
+        {%- if q.dist_from | default('') == 's-p' %}~{{ (q.dist_km | float * 0.621371) | round(0) | int }} mi away (LAX timing)
+        {%- else %}if ~{{ (q.assumed_km | float(15) * 0.621371) | round(0) | int }} mi away{% endif %}
       line: >-
-        Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }} (est. M{{ q.mag }}
-        if ~{{ (q.assumed_km | float * 0.621371) | round(0) | int }} mi away). Confirmed by {{ q.agree_dev }}. USGS details follow in a few minutes.
+        {%- if stage == 'usgs' %}USGS: M{{ q.usgs_mag }} {{ q.usgs_place }}. Felt at home at {{ q.time_text }}, peak {{ q.peak_mg }} mg.
+        {%- else %}Shaking at home at {{ q.time_text }}: peak {{ q.peak_mg }} mg, about {{ q.mmi_text | lower }}
+        (est. M{{ q.mag }} {{ where }}).
+        {%- if stage == 'detected' %} Kitchen + Office sensors agree; checking seismic stations.
+        {%- else %} Seismic stations confirm: {{ q.stations }}. USGS details follow.{% endif %}{% endif %}
     actions:
-      - action: notify.mobile_app_matts_iphone
-        data:
-          title: Earthquake shaking now
-          message: "{{ line }}"
-          data:
-            tag: "desk-quake-{{ q.time | int(0) }}"
-            push:
-              interruption-level: time-sensitive
-      - action: script.notify_matt
-        data:
-          title: Earthquake shaking now
-          message: "{{ line }}"
+      - if: "{{ stage == 'withdrawn' }}"
+        then:
+          - action: notify.mobile_app_matts_iphone
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"
+          - action: logbook.log
+            data:
+              name: Apartment seismographs
+              message: "Local alert at {{ q.time_text }} withdrawn: {{ q.why }}"
+        else:
+          - action: notify.mobile_app_matts_iphone
+            data:
+              title: "{{ 'Earthquake shaking now' if stage != 'usgs' else 'Earthquake confirmed' }}"
+              message: "{{ line }}"
+              data:
+                tag: "{{ tag }}"
+                push: >-
+                  {{ {'interruption-level': 'time-sensitive'} if stage == 'detected' else {'interruption-level': 'passive'} }}
+          - if: "{{ stage == 'detected' }}"
+            then:
+              - action: script.notify_matt
+                data:
+                  title: Earthquake shaking now
+                  message: "{{ line }}"
