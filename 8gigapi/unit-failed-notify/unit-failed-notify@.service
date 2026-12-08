@@ -1,0 +1,6 @@
+[Unit]
+Description=Tell Matt (Home Assistant notification) that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/unit-failed-notify %i
