@@ -460,13 +460,24 @@ class Spotter:
                    "type": a.get("t"), "desc": a.get("desc"), "level": level, "label": label, "kind": kind, "runway": runway, "runway_exact": rw[0] if rw else None,
                    "alt": alt, "gs": a.get("gs"), "dist_nm": None if dist is None else round(dist, 1), "squawk": a.get("squawk"),
                    "source": a.get("type"), "eta_min": None if eta_m is None else round(eta_m, 1), "held_s": round(held_s) or None, "title": title, "message": msg, "globe": globe, "flightaware": fa}
+            rec["pushed"] = push_wanted(self.cfg, rec)
             self.mark(key, now)
             with open(self.log_path, "a", encoding="utf-8") as f: f.write(json.dumps(rec) + "\n")
-            log("ALERT", title, "|", msg.replace("\n", " | "))
+            log("ALERT" if rec["pushed"] else "logged (no push)", title, "|", msg.replace("\n", " | "))
             send(self.cfg, rec)
             return rec
 
 def vip_cool(cfg): return cfg.get("vip_inbound_cooldown_h", 4) * 3600
+
+def push_wanted(cfg, rec):
+    """config push_only: only 747s / A380s on the south runways reach the phone (Matt, 2026-12-10)."""
+    po = cfg.get("push_only") or {}
+    if not po.get("enabled"): return True
+    if rec.get("kind") not in po.get("kinds", []) or rec.get("runway_exact") not in po.get("runways", []): return False
+    if rec.get("kind") == "landing" and rec.get("runway_exact") in po.get("no_landing_runways", []): return False
+    if (rec.get("type") or "").upper() in po.get("types", []): return True
+    text = " ".join(str(rec.get(k) or "") for k in ("desc", "label")).upper()
+    return any(w.upper() in text for w in po.get("desc_words", []))
 
 def send(cfg, rec, test=False):
     urgent = rec["level"] in ("vip", "squawk")
@@ -475,7 +486,7 @@ def send(cfg, rec, test=False):
                      "push": {"interruption-level": "time-sensitive" if urgent or test or rec["kind"] in ("landing", "approach", "takeoff", "predepart") else "active"},
                      "actions": [{"action": "URI", "title": "globe.adsb.fi", "uri": rec["globe"]},
                                  {"action": "URI", "title": "FlightAware", "uri": rec["flightaware"]}]}}
-    for svc in cfg["notify"]:
+    for svc in (cfg["notify"] if test or push_wanted(cfg, rec) else []):
         ha_post(f"/api/services/notify/{svc}", data, tries=1 if test else 4)   # HA may be restarting: retry ~30 s
     ha_post("/api/events/lax_spotter_sighting", {k: v for k, v in rec.items() if k != "ts"})
     set_sensor(rec)

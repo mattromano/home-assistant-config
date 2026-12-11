@@ -3,6 +3,17 @@
 
   "notify": ["mobile_app_matts_iphone"],
 
+  "push_only": {
+    "_help": "Phone pushes only for these: a 747 or A380 (type designator below, or 747/A380 in its description or label, which covers Air Force One) landing on, taking off from or about to depart the south runways. Everything else is still logged, shown on the dashboard and sent to HA as the lax_spotter_sighting event; it just doesn't push. Matt, 2026-12-10. Set enabled false to push everything again.",
+    "enabled": true,
+    "types": ["B741", "B742", "B743", "B744", "B748", "B74S", "B74R", "BLCF", "VC25", "A388"],
+    "desc_words": ["747", "A380", "A-380", "VC-25"],
+    "kinds": ["landing", "takeoff", "predepart"],
+    "runways": ["25L", "25R", "7L", "7R"],
+    "no_landing_runways": ["25L", "25R"],
+    "_no_landing_help": "No push for landings on these: 25L/25R arrivals come in from the east (Matt, 2026-12-10). East-flow landings on 7L/7R (from the ocean side) still push."
+  },
+
   "vip": {
     "_help": "Government/VIP jets. These alert on proximity (inbound within radius_nm and below max_alt_ft, even with position hidden), then on approach and landing/takeoff at any LAX runway.",
     "hex": {
@@ -46,7 +57,7 @@
   },
 
   "rare_types": {
-    "_help": "ICAO type designator -> label. Alert when one lands on or takes off from an LAX runway. Common LAX widebodies (B744/B748 freighters, A388, B77W, A35K...) are deliberately left out.",
+    "_help": "ICAO type designator -> label. Alert when one lands on or takes off from an LAX runway. B744/B748/A388 added 2026-12-10 for push_only; other common LAX widebodies (B77W, A35K...) are left out.",
     "A124": "Antonov An-124 Ruslan",
     "A225": "Antonov An-225 Mriya",
     "AN22": "Antonov An-22",
@@ -58,6 +69,7 @@
     "SLCH": "Stratolaunch Roc",
     "CONC": "Concorde",
     "A342": "Airbus A340-200", "A343": "Airbus A340-300", "A345": "Airbus A340-500", "A346": "Airbus A340-600",
+    "B744": "Boeing 747-400", "B748": "Boeing 747-8", "A388": "Airbus A380",
     "B741": "Boeing 747-100", "B742": "Boeing 747-200", "B743": "Boeing 747-300", "B74S": "Boeing 747SP", "B74R": "Boeing 747SR",
     "DC10": "McDonnell Douglas DC-10", "L101": "Lockheed L-1011 TriStar", "DC86": "Douglas DC-8", "DC87": "Douglas DC-8",
     "B701": "Boeing 707", "B703": "Boeing 707", "B720": "Boeing 720", "B712": "Boeing 717",

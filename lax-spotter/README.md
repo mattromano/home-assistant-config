@@ -2,6 +2,8 @@
 
 Phone alerts when something special shows up at LAX: Air Force One and other government VIP jets, military aircraft, emergency squawks and rare types. It covers all four runways: 6L/24R, 6R/24L, 7L/25R and 7R/25L. It runs on the 8gigapi as `lax-spotter.service`, separate from the south-runway tracker in `../lax-runways`. It uses the Python standard library only.
 
+Since 2026-12-10 only 747s and A380s on the south runways (25L/25R, 7L/7R) push to the phone, and not landings on 25L/25R (they come in from the east): see `push_only` in config.json. Everything else is still logged, shown on the dashboard and sent to HA as an event; set `push_only.enabled` to false to push everything again.
+
 ## What triggers an alert
 
 | Level | Matches | Alerts |
