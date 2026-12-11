@@ -1,12 +1,26 @@
 #!/bin/sh
-# Reads the Galaxy S7 (192.168.4.38) battery over adb and posts it to HA's local-only webhook.
+# Reads the Galaxy S7 (192.168.4.38) battery and posts it to HA's local-only webhook.
 # HA side: packages/s7_charger.yaml. Run by s7-battery.timer every 2 minutes.
+# Normally over adb (level, charging, temperature). adb over Wi-Fi doesn't survive a phone reboot, so when adb
+# fails it falls back to the battery temperature Quake Node sends desk-sense once a minute (row column 12), which
+# keeps the hot-battery alerts working; level and charging are then left as they were (source: quake-node).
 PHONE=192.168.4.38:5555
+HOOK=http://127.0.0.1:8123/api/webhook/s7-battery-2e9595298e86
 adb connect $PHONE >/dev/null 2>&1
-OUT=$(timeout 20 adb -s $PHONE shell dumpsys battery 2>/dev/null) || exit 1
+OUT=$(timeout 20 adb -s $PHONE shell dumpsys battery 2>/dev/null)
 LEVEL=$(echo "$OUT" | awk -F': ' '/^  level:/{print $2; exit}' | tr -d '\r')
-USB=$(echo "$OUT" | awk -F': ' '/USB powered:/{print $2; exit}' | tr -d '\r')
-AC=$(echo "$OUT" | awk -F': ' '/AC powered:/{print $2; exit}' | tr -d '\r')
-TEMP=$(echo "$OUT" | awk -F': ' '/^  temperature:/{print $2; exit}' | tr -d '\r')
-[ -n "$LEVEL" ] || exit 1
-curl -s -m 10 -X POST -H 'Content-Type: application/json'   -d "{\"level\": $LEVEL, \"usb\": \"$USB\", \"ac\": \"$AC\", \"temp\": ${TEMP:-0}}"   http://127.0.0.1:8123/api/webhook/s7-battery-2e9595298e86
+if [ -n "$LEVEL" ]; then
+  USB=$(echo "$OUT" | awk -F': ' '/USB powered:/{print $2; exit}' | tr -d '\r')
+  AC=$(echo "$OUT" | awk -F': ' '/AC powered:/{print $2; exit}' | tr -d '\r')
+  TEMP=$(echo "$OUT" | awk -F': ' '/^  temperature:/{print $2; exit}' | tr -d '\r')
+  exec curl -s -m 10 -X POST -H 'Content-Type: application/json' \
+    -d "{\"level\": $LEVEL, \"usb\": \"$USB\", \"ac\": \"$AC\", \"temp\": ${TEMP:-0}, \"source\": \"adb\"}" $HOOK
+fi
+# Fallback: Quake Node's battery temperature (°C) from desk-sense, if fresh (row under 3 min old)
+TEMP=$(curl -s -m 10 'http://192.168.4.34:8768/remote?n=240' | python3 -c '
+import json, sys, time
+r = json.load(sys.stdin).get("office-phone", {}).get("last_rows", [])
+t = [x for x in r if len(x) > 12 and x[12] is not None and time.time() - x[0] < 180]
+print(round(t[-1][12] * 10) if t else "")') || exit 1
+[ -n "$TEMP" ] || exit 1
+curl -s -m 10 -X POST -H 'Content-Type: application/json' -d "{\"temp\": $TEMP, \"source\": \"quake-node\"}" $HOOK
