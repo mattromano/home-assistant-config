@@ -1,0 +1,6 @@
+# Bear Den Cloud sidebar page (custom_components/bear_den_files): browse, drag-and-drop upload, download, rename and
+# delete on the bear_den_cloud share. The files are served by the bear-den-files service on the 8gigapi
+# (~/bear-den-files, 127.0.0.1:8773). Admins only. Added 2026-12-11.
+bear_den_files:
+  url: http://127.0.0.1:8773
+  token: !secret bear_den_files_token

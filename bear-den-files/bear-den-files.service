@@ -1,0 +1,15 @@
+[Unit]
+Description=bear-den-files: file access for HA's Bear Den Cloud page (127.0.0.1:8773, token-protected)
+After=network.target mnt-usb1.mount
+RequiresMountsFor=/mnt/usb1/bear_den_cloud
+
+[Service]
+User=matt
+Group=matt
+UMask=0002
+ExecStart=/usr/bin/python3 /home/matt/bear-den-files/bear_den_files.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

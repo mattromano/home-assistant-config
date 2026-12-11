@@ -15,7 +15,7 @@ secrets.yaml
 tts/
 f1_replay_cache/
 # Third-party downloads (reinstall from their sources)
-custom_components/
+/custom_components/
 www/
 __pycache__/
 *.pyc
