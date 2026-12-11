@@ -7,7 +7,7 @@ Read-only toward the sensors: nothing here changes desk-sense or the phone app.
   history.json every 5 min per-minute max/median for 24 h, per-10-min for 7 days, background percentiles
   noise.json   every 5 s   Noise tab: last 10 min of mic loudness per second (rms_db, peak_db) for every device
                            that sends it (Quake Node phone, Kitchen Home on the Echo Shows)
-  noise-history.json every 60 s  loudness per minute (24 h) and per 10 min (7 days), and by hour of day
+  noise-history.json every 5 min  loudness per minute (24 h) and per 10 min (7 days), and by hour of day
   Both carry LAX takeoffs: every runway from lax-spotter's takeoff-detect.jsonl (north ones marked, since they aren't
   audible at home), older south-runway ones from lax-runways' events.jsonl. noise-history.json also has each mic's
   average loudness around a south takeoff (-60..+180 s), the kitchen phone's split by runway, and the planes block
@@ -28,6 +28,7 @@ station-relay sends it). sensors.json beside this file (not committed) may set "
 """
 import glob, json, os, re, sys, threading, time, urllib.parse, urllib.request
 import planes
+import numpy as np
 from collections import deque
 
 PI = "192.168.4.34"
@@ -50,7 +51,7 @@ def sensor_info(k):
 
 live = {}          # sensor -> {epoch_s: peak_mg}
 meta = {}          # sensor -> {"rate":..., "model":..., "age_s":...}
-day_cache = {}     # (file, size) -> (shaking rows, loudness rows), for history
+day_cache = {}     # (file, size) -> (shaking (n, 2) array, loudness (n, 5) array, NaN = not sent), for history
 noise_live = {}    # device -> {epoch_s: (rms_db, peak_db, low_db, high_db)}
 noise_meta = {}    # device -> {"model":..., "age_s":...}
 NOISE_INFO = {     # where each mic is (Matt, 2026-12-04): the phone and the Show 8 are close together in the kitchen
@@ -151,8 +152,13 @@ def backfill_phones():
             if r[0] >= now - LIVE_S: d[int(r[0])] = r[1]
 
 
-def archived(days, which):
-    """{dev: rows} from the archived day logs: which 0 = shaking [(t, mg)], 1 = loudness [(t, rms, peak, low, high)]."""
+NAN = float("nan")
+
+
+def archived_np(days, which):
+    """{dev: array} from the archived day logs: which 0 = shaking (n, 2) [t, mg], 1 = loudness (n, 5) [t, rms, peak,
+    low, high] (NaN where a band wasn't sent). Each day file is parsed once and kept as arrays (far smaller than
+    lists of tuples); a file is re-read only when it grows."""
     out = {}
     cut = time.strftime("%Y%m%d", time.localtime(time.time() - days * 86400))
     for fn in sorted(glob.glob(os.path.join(CACHE, "*-*.jsonl"))):
@@ -167,28 +173,105 @@ def archived(days, which):
                 try: rows.append((int(r[0]), float(r[1])))
                 except Exception: pass
                 x = noise_of(r)
-                if x: nz.append(x)
+                if x: nz.append(tuple(NAN if v is None else v for v in x))
             for k in [k for k in day_cache if k[0] == fn]: del day_cache[k]
-            day_cache[key] = (rows, nz)
-        out.setdefault(dev, []).extend(day_cache[key][which])
-    return {dev: rows for dev, rows in out.items() if rows}   # mic-only logs have no shaking rows, and vice versa
+            day_cache[key] = (np.array(rows, float).reshape(-1, 2), np.array(nz, float).reshape(-1, 5))
+        out.setdefault(dev, []).append(day_cache[key][which])
+    out = {dev: np.concatenate(v) for dev, v in out.items()}
+    return {dev: m for dev, m in out.items() if len(m)}   # mic-only logs have no shaking rows, and vice versa
+
+
+def archived(days, which):
+    """The same as lists of tuples (t as int, None for a band not sent), for the few callers that want them."""
+    out = {}
+    for dev, m in archived_np(days, which).items():
+        if which == 0: out[dev] = [(int(t), v) for t, v in m.tolist()]
+        else: out[dev] = [(int(r[0]), r[1], r[2], None if r[3] != r[3] else r[3], None if r[4] != r[4] else r[4]) for r in m.tolist()]
+    return out
 
 
 def phone_rows(days=7): return archived(days, 0)
 
 
+def top_up(m, rows, width):
+    """Append live rows newer than the archive's last row (as the list code did with rows[-1][0])."""
+    last = m[-1, 0] if len(m) else 0
+    new = [r for r in rows if r[0] > last]
+    if not new: return m
+    add = np.array([[NAN if v is None else v for v in r] for r in new], float).reshape(-1, width)
+    return np.concatenate([m, add]) if len(m) else add
+
+
+def pick(sorted_v, n, p):
+    """pct's element for each group: index min(n - 1, int(p / 100 * n)) into each group's sorted values."""
+    return np.minimum(n - 1, (p / 100 * n).astype(np.int64))
+
+
+def group_pct(keys, vals, ps):
+    """For each distinct key (ascending): [key, count, pct(vals in group, p) for p in ps], exactly as pct picks."""
+    if not len(keys): return np.array([], np.int64), np.array([], np.int64), [np.array([])] * len(ps)
+    o = np.lexsort((vals, keys)); k, v = keys[o], vals[o]
+    uk, start, cnt = np.unique(k, return_index=True, return_counts=True)
+    return uk, cnt, [v[start + pick(None, cnt, p)] for p in ps]
+
+
 def pct(v, p):
-    if not v: return None
+    if len(v) == 0: return None
+    if len(v) > 64:                            # big lists: numpy's sort picks the same element, much faster
+        a = np.sort(np.asarray(v, float)); return a[min(len(a) - 1, int(p / 100 * len(a)))].item()
     v = sorted(v); return v[min(len(v) - 1, int(p / 100 * len(v)))]
 
 
-def bucket(rows, step, since):
-    """rows [(t, mg)] -> [[bucket_start, max, median, count]] for buckets after since."""
-    b = {}
-    for t, v in rows:
-        if t >= since: b.setdefault(t - t % step, []).append(v)
+def pcts(v, *ps):
+    """pct for several p with one sort (same picks as pct)."""
+    if not v: return (None,) * len(ps)
+    v = sorted(v); return tuple(v[min(len(v) - 1, int(p / 100 * len(v)))] for p in ps)
+
+
+_hour = {}
+def hour_of(t):
+    """Local hour of epoch t, cached per hour (time zones here only shift by whole hours)."""
+    k = t - t % 3600
+    h = _hour.get(k)
+    if h is None:
+        if len(_hour) > 20000: _hour.clear()
+        h = _hour[k] = time.localtime(k).tm_hour
+    return h
+
+
+def bucket(m, step, since):
+    """m (n, 2) [t, mg] -> [[bucket_start, max, median, count]] for buckets after since."""
+    m = m[m[:, 0] >= since]
+    t = m[:, 0].astype(np.int64); keys = t - t % step
+    uk, cnt, (med, mx) = group_pct(keys, m[:, 1], (50, 100))   # p=100 picks the last (largest) value: the max
     r = lambda x: round(x, 2 if x >= 1 else 4)              # stations sit at ~0.03 mg: keep their digits
-    return [[k, r(max(v)), r(pct(v, 50)), len(v)] for k, v in sorted(b.items())]
+    return [[k, r(a), r(b), n] for k, a, b, n in zip(uk.tolist(), mx.tolist(), med.tolist(), cnt.tolist())]
+
+
+GLITCHY = {"office-phone"}        # Kitchen phone: the S7's accelerometer throws one-sample spikes (2026-12-06 on)
+GLITCH_BANDS = ((88, 100), (128, 140))
+
+
+def deglitch(m):
+    """Charts only (alerts read desk-sense directly, never this): drop the Kitchen phone's fake seconds. Its
+    accelerometer glitch is one bad sample that reads as ~93 or ~135 mg for that second while the seconds around it
+    stay quiet (thousands a day before the 2026-12-10 reboot, ~10 a day after). A second counts as a glitch when it
+    sits in one of those bands and each neighbour is under 20 mg, under a third of it, or itself in a band; it takes the quieter
+    neighbour's value. Real shaking that strong doesn't stop dead in the next second."""
+    if len(m) < 3: return m
+    v = m[:, 1]
+    band = np.zeros(len(v), bool)
+    for lo, hi in GLITCH_BANDS: band |= (v >= lo) & (v <= hi)
+    quiet = (v < 20) | band
+    gap = np.diff(m[:, 0]) > 1
+    prev_ok = np.r_[True, quiet[:-1] | gap | (v[:-1] < 0.3 * v[1:])]       # or under a third of the spike: the
+    next_ok = np.r_[quiet[1:] | gap | (v[1:] < 0.3 * v[:-1]), True]        # bad sample's tail in the next second
+    g = band & prev_ok & next_ok
+    if not g.any(): return m
+    m = m.copy()
+    nb = np.minimum(np.r_[v[0], v[:-1]], np.r_[v[1:], v[-1]])
+    m[g, 1] = np.where(nb[g] < 20, nb[g], np.median(v[~band]) if (~band).any() else 1.0)
+    return m
 
 
 def history():
@@ -208,55 +291,62 @@ def history():
     except Exception as e:
         log("influx history:", e)
     # Phones and stations from their archived logs (up to 10 min behind), plus the live rows since
-    logs = phone_rows(7)
+    logs = archived_np(7, 0)
     for dev, d in live.items():
         if dev == "sense": continue
-        rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
-        rows.extend((t, v) for t, v in sorted(d.items()) if t > last)
+        logs[dev] = top_up(logs.get(dev, np.empty((0, 2))), sorted(d.items()), 2)
     for dev, rows in logs.items():
-        day = [v for t, v in rows if t >= now - 86400]
+        if dev in GLITCHY: rows = deglitch(rows)
+        day = rows[rows[:, 0] >= now - 86400, 1].tolist()
         h["sensors"][dev] = {"h3": bucket(rows, 10, now - 10800), "day": bucket(rows, 60, now - 86400), "week": bucket(rows, 600, now - 7 * 86400),
                              "stats": {"p50": pct(day, 50), "p99": pct(day, 99), "max": max(day) if day else None, "seconds": len(day)}}
     for k, s in h["sensors"].items(): s.update(sensor_info(k))
     return h
 
 
-def noise_bucket(rows, step, since):
-    """[(t, rms, peak, low, high)] -> [[bucket_start, median rms, loudest-second rms, max peak, seconds, median low,
-    median high]] (the bands None where not sent)."""
-    b = {}
-    for t, a, p, lo, hi in rows:
-        if t >= since: b.setdefault(t - t % step, []).append((a, p, lo, hi))
-    med = lambda v: pct(v, 50) if v else None
-    return [[k, pct([x[0] for x in v], 50), max(x[0] for x in v), max(x[1] for x in v), len(v),
-             med([x[2] for x in v if x[2] is not None]), med([x[3] for x in v if x[3] is not None])] for k, v in sorted(b.items())]
+def noise_bucket(m, step, since):
+    """(n, 5) [t, rms, peak, low, high] -> [[bucket_start, median rms, loudest-second rms, max peak, seconds,
+    median low, median high]] (the bands None where not sent)."""
+    m = m[m[:, 0] >= since]
+    t = m[:, 0].astype(np.int64); keys = t - t % step
+    uk, cnt, (med, mx) = group_pct(keys, m[:, 1], (50, 100))
+    _, _, (pk,) = group_pct(keys, m[:, 2], (100,))
+    def band(c):
+        ok = ~np.isnan(m[:, c]); bk, _, (bm,) = group_pct(keys[ok], m[ok, c], (50,))
+        return dict(zip(bk.tolist(), bm.tolist()))
+    lo, hi = band(3), band(4)
+    return [[k, a, b, c, n, lo.get(k), hi.get(k)] for k, a, b, c, n in zip(uk.tolist(), med.tolist(), mx.tolist(), pk.tolist(), cnt.tolist())]
 
 
 def noise_history():
     now = int(time.time())
-    logs = archived(7, 1)
+    _around.clear()
+    logs = archived_np(7, 1)
     for dev, d in [(k, v.copy()) for k, v in list(noise_live.items())]:   # top up with the live rows the archive doesn't have yet
-        rows = logs.setdefault(dev, []); last = rows[-1][0] if rows else 0
-        rows.extend((t, *v) for t, v in sorted(d.items()) if t > last)
+        logs[dev] = top_up(logs.get(dev, np.empty((0, 5))), [(t, *v) for t, v in sorted(d.items())], 5)
     pl = plane_block(logs, now)
     tks = all_takeoffs(now - 7 * 86400, pl)
     south = [k for k in tks if k[5] == "south"]
     out = {"generated": now, "sensors": {}, "takeoffs": tks, "around": {"from": -60, "to": 180, "step": 5},
            "planes": {k: v for k, v in pl.items() if k != "takeoffs"}}
     ref = planes.KITCHEN[0]
-    if logs.get(ref):
+    if logs.get(ref) is not None and len(logs[ref]):
         out["around_runway"] = {"dev": ref, "groups": {
             g: around_takeoffs(logs[ref], [k for k in tks if (k[1] == g if g != "north" else k[5] == "north")])
             for g in ("25L", "25R", "north")}}
     for dev, rows in logs.items():
-        day = [a for t, a, *_ in rows if t >= now - 86400]
-        hours = {}
-        for t, a, *_ in rows: hours.setdefault(time.localtime(t).tm_hour, []).append(a)
+        if dev in GLITCHY: rows = deglitch(rows)
+        day = rows[rows[:, 0] >= now - 86400, 1]
+        dp = [x.item() if len(day) else None for x in group_pct(np.zeros(len(day), np.int64), day, (10, 50, 90))[2]] if len(day) else [None] * 3
+        t = rows[:, 0].astype(np.int64); hs = t - t % 3600
+        uh, inv = np.unique(hs, return_inverse=True)
+        hod = np.array([hour_of(int(x)) for x in uh], np.int64)[inv]
+        hk, hn, (h10, h50, h90) = group_pct(hod, rows[:, 1], (10, 50, 90))
         out["sensors"][dev] = {**NOISE_INFO.get(dev, {"name": dev, "place": ""}),
                                "day": noise_bucket(rows, 60, now - 86400), "week": noise_bucket(rows, 600, now - 7 * 86400),
-                               "hours": [[h, pct(v, 10), pct(v, 50), pct(v, 90), len(v)] for h, v in sorted(hours.items())],
-                               "stats": {"p10": pct(day, 10), "p50": pct(day, 50), "p90": pct(day, 90), "seconds": len(day),
-                                         "since": rows[0][0] if rows else None},
+                               "hours": [list(x) for x in zip(hk.tolist(), h10.tolist(), h50.tolist(), h90.tolist(), hn.tolist())],
+                               "stats": {"p10": dp[0], "p50": dp[1], "p90": dp[2], "seconds": len(day),
+                                         "since": int(rows[0, 0]) if len(rows) else None},
                                "around": around_takeoffs(rows, south)}
     return out
 
@@ -307,28 +397,51 @@ def live_takeoffs(since):
 def around_takeoffs(rows, tks, lo=-60, hi=180, step=5):
     """Each mic's loudness around a takeoff, as dB above its median over the same 7 days: [[offset_s, median, p75, n]]
     in 5 s bins, using only takeoffs it was logging for. A bump after 0 means the planes are audible there."""
-    if not rows: return {"takeoffs": 0, "bins": []}
-    by = {t: a for t, a, *_ in rows}
-    base = pct(list(by.values()), 50)
-    bins, used = {}, 0
-    for t0 in (k[0] for k in tks):
-        if t0 + lo not in by and t0 not in by: continue
-        used += 1
-        for off in range(lo, hi):
-            v = by.get(t0 + off)
-            if v is not None: bins.setdefault(off - off % step, []).append(v - base)
-    return {"takeoffs": used,
-            "bins": [[o, round(pct(v, 50), 2), round(pct(v, 75), 2), len(v)] for o, v in sorted(bins.items())]}
+    if not len(rows): return {"takeoffs": 0, "bins": []}
+    c = _around.get(id(rows))                     # the kitchen phone's rows come here 4 times per run
+    if c and c[0] is rows: dense, have, tmin, base = c[1:]
+    else:
+        t = rows[:, 0].astype(np.int64); v = rows[:, 1]
+        rt = t[::-1]; ut, first = np.unique(rt, return_index=True)       # one value per second: the last row wins
+        uv = v[::-1][first]
+        base = pct(uv, 50)
+        tmin = int(ut[0]); dense = np.zeros(int(ut[-1]) - tmin + 1); have = np.zeros(len(dense), bool)
+        dense[ut - tmin] = uv; have[ut - tmin] = True
+        _around[id(rows)] = (rows, dense, have, tmin, base)
+    T = np.array([k[0] for k in tks], np.int64)
+    def at(x):
+        i = x - tmin; ok = (i >= 0) & (i < len(have)); r = np.zeros(x.shape, bool); r[ok] = have[i[ok]]; return r
+    if len(T): T = T[at(T + lo) | at(T)]
+    if not len(T): return {"takeoffs": 0, "bins": []}
+    offs = np.arange(lo, hi)
+    idx = T[:, None] + offs[None, :] - tmin
+    ok = (idx >= 0) & (idx < len(have)); ok[ok] = have[idx[ok]]
+    bins = []
+    keys = offs - offs % step
+    for o in np.unique(keys):
+        cols = keys == o
+        vals = dense[idx[:, cols][ok[:, cols]]] - base
+        if len(vals): bins.append([int(o), round(pct(vals, 50), 2), round(pct(vals, 75), 2), len(vals)])
+    return {"takeoffs": len(T), "bins": bins}
+
+
+_around = {}                                       # per noise_history run: rows -> (by-second dict, median)
 
 
 def noise_loop():
-    """noise-history.json every 60 s on its own thread: it takes a few seconds (more when planes.py refits), and the
-    live files must keep their 5 s rhythm."""
+    """noise-history.json every 5 min on its own thread: it rebuilds 7 days of per-second loudness, which was most of
+    this service's CPU at 60 s (2026-12-08). The live files keep their 5 s rhythm."""
     while True:
         t0 = time.time()
         try: write("noise-history.json", noise_history())
         except Exception as e: log("noise history:", e)
-        time.sleep(max(5, 60 - (time.time() - t0)))
+        time.sleep(max(5, 300 - (time.time() - t0)))
+
+
+def live_rows(k, d):
+    rows = sorted([t, v] for t, v in d.items())
+    if k in GLITCHY and rows: rows = [[int(t), round(v, 2)] for t, v in deglitch(np.array(rows, float)).tolist()]
+    return rows
 
 
 def main():
@@ -341,7 +454,7 @@ def main():
         poll_live()
         write("live.json", {"generated": int(t0), "window_s": LIVE_S,
                             "sensors": {k: {**sensor_info(k), **meta.get(k, {}),
-                                            "rows": sorted([t, v] for t, v in d.items())} for k, d in live.items()}})
+                                            "rows": live_rows(k, d)} for k, d in live.items()}})
         write("noise.json", {"generated": int(t0), "window_s": LIVE_S, "takeoffs": live_takeoffs(t0 - LIVE_S),
                              "door": current_door(),
                              "sensors": {k: {**NOISE_INFO.get(k, {"name": k, "place": ""}), **noise_meta.get(k, {}),
