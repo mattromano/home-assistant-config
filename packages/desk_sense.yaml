@@ -72,7 +72,7 @@ automation desk_sense:
             {% else %}No data for 15 min from: {{ trigger.to_state.state }}.
             {%- if 'show' in trigger.to_state.state %} Echo Show: check Kitchen Home is in front and has the mic (adb shell pm grant com.kitchenhome android.permission.RECORD_AUDIO).{% endif %}
             {%- if 'phone' in trigger.to_state.state %} S7 phone: open Quake Node; is it on Wi-Fi and charged?{% endif %}
-            {%- if 'lax-fire' in trigger.to_state.state or 'playa' in trigger.to_state.state %} Stations: check station-relay on the Office Pi.{% endif %}{% endif %}
+            {%- if 'lax-fire' in trigger.to_state.state or 'playa' in trigger.to_state.state %} Stations: check station-relay on the 8gigapi (journalctl -u station-relay).{% endif %}{% endif %}
   - id: desk_knock_office
     alias: Desk knock (office)
     description: Double knock toggles the office light; triple knock steps through office scenes.
