@@ -123,7 +123,13 @@ def relay(s, last):
             st = fetch(client, s, t0, t1)
             if st is not None:
                 secs = per_second(st)
-                end = min(tr.stats.endtime.timestamp + tr.stats.delta for tr in st)      # data covers up to here
+                # data covers up to here: each channel's newest sample, then the earliest of the three. (Not the
+                # min over all traces: after a gap the pre-gap pieces end early, and the relay stuck there for up
+                # to an hour, 2026-12-11 PDR.)
+                ends = {}
+                for tr in st:
+                    ends[tr.stats.channel] = max(ends.get(tr.stats.channel, 0), tr.stats.endtime.timestamp + tr.stats.delta)
+                end = min(ends.values())
                 new = [[sec, *secs[sec]] + [0] for sec in sorted(secs) if sec > last and sec + 1 <= end]
                 for r in new: r[3] = int(r[3])
                 if new: last = new[-1][0]; pending += new
