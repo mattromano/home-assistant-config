@@ -1,0 +1,86 @@
+# Christmas tree plug schedule (added 2026-12-10; presence-aware weekends 2026-12-10; 4:30 pm + Lauren 2026-12-11).
+# Evening (every day): on at 16:30 (was sunset, which came on too late), off at 22:00.
+# Weekday morning: on 05:30, off 08:15 (static).
+# Weekend day: on from 05:30 while Matt is home, off when he leaves (tracks presence until the evening rule).
+# Lauren gets home (her iPhone joins the Wi-Fi after 10+ min away) between 05:30 and 22:00: on until the next
+# scheduled off (08:15 on a weekday morning, else 22:00).
+# Overnight 22:00-05:30 and daytime outside those windows: off.
+# One automation re-asserts the correct state on every edge, presence change, and HA start, so it self-heals.
+input_datetime:
+  christmas_tree_lauren_arrived:
+    name: Christmas tree - Lauren last got home
+    has_date: true
+    has_time: true
+    icon: mdi:home-heart
+
+automation:
+  - id: christmas_tree_lauren_home
+    alias: Christmas tree - note when Lauren gets home
+    description: >-
+      Lauren's iPhone (device_tracker.iphone_wireless, eero) joining the Wi-Fi after 10+ min away counts as getting home.
+      Its 2-min Wi-Fi drops while she's home don't count. The schedule automation turns the tree on from this.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: device_tracker.iphone_wireless
+        from: not_home
+        to: home
+    conditions:
+      - "{{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 600 }}"
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.christmas_tree_lauren_arrived
+        data:
+          timestamp: "{{ now().timestamp() }}"
+
+  - id: christmas_tree_schedule
+    alias: Christmas tree - on at 4:30pm, off overnight 10pm-5:30am
+    description: >-
+      Evening 16:30->22:00 daily. Weekday morning 05:30->08:15. Weekend day 05:30->when Matt leaves, while home.
+      Lauren getting home between 05:30 and 22:00 turns it on until the next scheduled off (08:15 weekday mornings, else 22:00).
+    mode: single
+    triggers:
+      - trigger: time
+        at: "16:30:00"
+      - trigger: time
+        at: "22:00:00"
+      - trigger: time
+        at: "05:30:00"
+      - trigger: time
+        at: "08:15:00"
+      - trigger: state
+        entity_id: person.matt
+      - trigger: state
+        entity_id: input_datetime.christmas_tree_lauren_arrived
+      - trigger: homeassistant
+        event: start
+    variables:
+      mins: "{{ now().hour * 60 + now().minute }}"
+      is_weekday: "{{ now().weekday() < 5 }}"
+      home: "{{ is_state('person.matt', 'home') }}"
+      # Evening on-window: 16:30 -> 22:00, every day
+      evening_on: "{{ 990 <= mins < 1320 }}"
+      # Daytime: weekday = static 05:30-08:15; weekend = 05:30 until 22:00 while home (off when Matt leaves)
+      day_on: >-
+        {% if is_weekday %}{{ 330 <= mins < 495 }}{% else %}{{ 330 <= mins < 1320 and home }}{% endif %}
+      # Lauren got home today after 05:30: on until the next scheduled off (08:15 on a weekday if she got home
+      # before then, else 22:00)
+      lauren_on: >-
+        {% set a = state_attr('input_datetime.christmas_tree_lauren_arrived', 'timestamp') %}
+        {% if a %}{% set t = as_datetime(a) | as_local %}{% set am = t.hour * 60 + t.minute %}
+        {% set until = 495 if is_weekday and am < 495 else 1320 %}
+        {{ t.date() == now().date() and 330 <= am <= mins and mins < until }}
+        {% else %}false{% endif %}
+      want_on: "{{ evening_on or day_on or lauren_on }}"
+    actions:
+      - choose:
+          - conditions: "{{ want_on }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.christmas_tree_socket
+        default:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.christmas_tree_socket
