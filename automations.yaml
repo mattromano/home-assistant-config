@@ -54,30 +54,48 @@
 
 - id: network_internet_status
   alias: Network - internet down / restored
+  description: >-
+    Pings two public servers from this Pi every 30 s (Ping integration). Both silent for 2 min = the internet is down.
+    It doesn't use eero's own status: that comes from eero's cloud, so in an outage it only goes "unavailable".
+    Phone pushes need the internet, so the TV card and the bell carry the "down" alert; "back" reaches the phone.
   mode: single
+  max_exceeded: silent
   triggers:
-    - id: down
-      trigger: state
-      entity_id: sensor.home_network_status
-      from: connected
+    - trigger: state
+      entity_id: [binary_sensor.1_1_1_1, binary_sensor.8_8_8_8]
+      to: "off"
       for: "00:02:00"
-    - id: up
-      trigger: state
-      entity_id: sensor.home_network_status
-      to: connected
-      for: "00:01:00"
   conditions:
-    # Ignore Home Assistant's own restarts, where the sensor briefly has no value
-    - condition: template
-      value_template: "{{ trigger.from_state.state not in ['unknown', 'unavailable'] and trigger.to_state.state not in ['unknown', 'unavailable'] }}"
+    - condition: state
+      entity_id: [binary_sensor.1_1_1_1, binary_sensor.8_8_8_8]
+      state: "off"
   actions:
+    - variables:
+        since: "{{ (now() - timedelta(minutes=2)).timestamp() }}"
+        down_text: >-
+          {% if is_state('binary_sensor.192_168_4_1', 'on') %}The eero router answers, but nothing beyond it has for 2+ minutes.
+          {%- else %}The 8gigapi can't reach the eero router either, so it may be the Wi-Fi or the eero, not the provider.{% endif %}
+    - action: script.notify_tv
+      continue_on_error: true
+      data:
+        title: Internet is down
+        message: "{{ down_text }}"
+    - action: script.notify_matt
+      continue_on_error: true
+      data:
+        title: Internet is down
+        message: "{{ down_text }}"
+    - wait_for_trigger:
+        - trigger: state
+          entity_id: [binary_sensor.1_1_1_1, binary_sensor.8_8_8_8]
+          to: "on"
+          for: "00:01:00"
     - action: script.notify_matt
       data:
-        title: "{{ 'Internet is down' if trigger.id == 'down' else 'Internet is back' }}"
+        title: Internet is back
         message: >-
-          {% if trigger.id == 'down' %}eero reports the network as
-          "{{ trigger.to_state.state }}" for 2+ minutes.{% else %}The home network is
-          connected again (was "{{ trigger.from_state.state }}").{% endif %}
+          It was down for about {{ ((now().timestamp() - since) / 60 - 1) | round(0) | int }} min
+          (from {{ since | timestamp_custom('%-I:%M %p') }}).
 
 - id: network_eero_node_health
   alias: Network - eero node unhealthy

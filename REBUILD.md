@@ -152,6 +152,12 @@ The user crontab, without the Plex line (Plex isn't installed) and the old hue-w
 ```
 `hue-watch`, `home-claude` and `bin` themselves come from `/home/matt` in a backup.
 
+`ha-snapshot.sh` (copies of it and `ha_snapshot_tar.py` are in `8gigapi/`) keeps 14 nightly copies of the Home Assistant
+config, database included, on both the 8 TB drive (`/mnt/usb1/ha-snapshots`) and the boot SSD (`~/ha-snapshots`). To restore,
+stop the container and unpack the newest one into `/mnt/usb1/homeassistant/config`. They hold logins and tokens: never share them.
+
+The internet-down alert needs three Ping integration entries (Settings > Devices & services): `1.1.1.1`, `8.8.8.8`, `192.168.4.1`.
+
 ### 4b. Claude Code server (start coding sessions from your phone)
 
 Set up 2026-12-03. The Pi runs `claude remote-control` all the time, so the Claude app's **Code** tab (or

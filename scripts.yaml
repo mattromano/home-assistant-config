@@ -1,9 +1,8 @@
 notify_matt:
   alias: Notify Matt
   description: >-
-    One place every alert goes through. Today it posts to Home Assistant's
-    notification bell; once the Companion app is on your phone, add a
-    notify.mobile_app_<phone> call here and every automation gets phone pushes.
+    One place every alert goes through: Home Assistant's notification bell
+    plus a push to Matt's iPhone (Companion app).
   mode: queued
   fields:
     title:
@@ -14,6 +13,12 @@ notify_matt:
       example: Internet is down
   sequence:
     - action: persistent_notification.create
+      data:
+        title: "{{ title }}"
+        message: "{{ message }}"
+    # Phone push too (added 2026-12-09); a failed push never blocks the bell above
+    - action: notify.mobile_app_matts_iphone
+      continue_on_error: true
       data:
         title: "{{ title }}"
         message: "{{ message }}"
