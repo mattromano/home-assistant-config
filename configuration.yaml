@@ -55,8 +55,8 @@ switch:
   - platform: rest
     name: Echo Show 5 camera armed
     unique_id: echo_show_5_camera_armed
-    resource: http://192.168.4.24:8090/arm
-    state_resource: http://192.168.4.24:8090/status
+    resource: http://192.168.4.131:8090/arm
+    state_resource: http://192.168.4.131:8090/status
     method: post
     body_on: "true"
     body_off: "false"
@@ -64,6 +64,12 @@ switch:
     username: cam
     password: !secret echo_show_5_cam_password
     scan_interval: 30
+
+# Wi-Fi has no IPv6 here, so Home Assistant's device discovery logged "Network unreachable" every 10 minutes
+logger:
+  default: warning
+  logs:
+    async_upnp_client.ssdp: critical
 
 # The 2-second onn. poll would otherwise log an entry every 2 s
 recorder:
