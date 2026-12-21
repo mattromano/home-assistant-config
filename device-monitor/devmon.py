@@ -37,7 +37,7 @@ DEVICES = [
      "how": "adb", "temp": ["mtktscpu"], "apps": ["com.kitchenhome"]},
     {"id": "s7", "name": "Galaxy S7", "role": "Kitchen: Quake Node (accelerometer, mic)", "ip": "192.168.4.38",
      "how": "adb", "temp": ["tsens_tz_sensor"], "temp_div": 10, "apps": ["com.quakenode"], "battery": True},
-    {"id": "onn", "name": "onn. 4K Plus", "role": "Living room Google TV", "ip": "192.168.4.22", "how": "adb",
+    {"id": "onn", "name": "onn. 4K Plus", "role": "Living room Google TV", "ip": "192.168.4.23", "how": "adb",
      "temp": ["cpu", "soc", "thermal"]},
     {"id": "hue", "name": "Hue Bridge", "role": "Lights", "ip": "192.168.4.2", "how": "hue"},
     {"id": "oldha", "name": "Living Room Pi", "role": "Old Home Assistant: room temps, Govee strip relay", "ip": "192.168.4.37", "how": "ping"},

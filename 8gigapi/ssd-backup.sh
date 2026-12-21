@@ -3,6 +3,7 @@
 # One rolling copy (rsync --delete); the 2026-12-01 SD-card backup next to it is left alone.
 # Restore: flash Pi OS to a new drive, then rsync rootfs/ and bootfs/ back (see home-assistant-config/REBUILD.md).
 set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # cron has no sbin: blkid and sfdisk live there
 DEST=/mnt/usb1/backups/8gigapi-ssd
 mountpoint -q /mnt/usb1 || { echo "$(date) /mnt/usb1 not mounted, skipping" >&2; exit 1; }
 mkdir -p "$DEST/rootfs" "$DEST/bootfs"

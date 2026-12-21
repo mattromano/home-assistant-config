@@ -1,4 +1,4 @@
-# Living Room TV (the onn 4K Plus at 192.168.4.22): on-screen notifications from Home Assistant.
+# Living Room TV (the onn 4K Plus at 192.168.4.23): on-screen notifications from Home Assistant.
 # The "Lights" app on the onn (echo-show-8-unlock repo, app/living-room-tv) listens on port 8771 and draws a card over
 # whatever is playing: normal = bottom-right for 10 s, high = top-centre with an amber edge for 30 s.
 # Quake alerts don't come through here: the app long-polls desk-sense itself, like the Echo Shows.
@@ -6,7 +6,7 @@
 
 rest_command:
   living_room_tv_notify:
-    url: http://192.168.4.22:8771/notify
+    url: http://192.168.4.23:8771/notify
     method: POST
     content_type: application/json
     timeout: 5
