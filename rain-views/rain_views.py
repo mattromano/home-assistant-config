@@ -12,6 +12,8 @@ Refresh schedule:
   - LA Rain 48h tip feed (api.larain.info, live county fetch with a 2-min cache): every 3 min
   - LA Rain gauge summary (season normals): every 3 min
   - NWS gridpoint forecast + hourly forecast (api.weather.gov, each gauge's grid cell): every 30 min
+A gauge named in ~/.config/rain-views/station.json takes its rain from a public Ambient Weather station instead
+(station.py, every 3 min); its county log then only feeds the cross-check in the data file's "station" block.
 Stdlib only (Python 3.9+), except lightning.py, which needs python3-h5py for the GOES-18 files.
 """
 import bisect, datetime as dt, http.server, json, os, re, shutil, socketserver, sys, threading, time, traceback
@@ -31,6 +33,7 @@ PORT = int(os.environ.get("RAIN_PORT", "8770"))
 # Home locations per gauge ({"<gauge id>": {"label", "lat", "lon"}}), kept only on the Pi (not in the repo or the page):
 # lightning distances are measured from them; the page gets a rounded map center.
 HOMES_FILE = os.environ.get("RAIN_HOMES_FILE", os.path.expanduser("~/.config/rain-views/homes.json"))
+STATION_FILE = os.environ.get("RAIN_STATION_FILE", os.path.expanduser("~/.config/rain-views/station.json"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("America/Los_Angeles")
 UA = "rain-views/1.0 (home dashboard)"
@@ -52,6 +55,13 @@ def write_atomic(path, text):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: f.write(text)
     os.replace(tmp, path)
+
+def stations():
+    """{gauge id: station config}, empty when no gauge uses a station."""
+    try: return json.load(open(STATION_FILE))
+    except FileNotFoundError: return {}
+
+def station_path(gid): return os.path.join(STATE_DIR, f"station_{gid}.json")
 
 # ---------------- tip store: {"YYYY-MM-DDTHH:MM:SS": inc} in Pacific local time ----------------
 class Store:
@@ -120,6 +130,17 @@ def fetch_forecast(cell):
 # ---------------- derived views ----------------
 def r2(x): return round(x + 1e-9, 2)
 
+def rain_since(tips, since):
+    return r2(sum(v for k, v in tips.items() if k > since.isoformat()))
+
+def station_block(store, county, now):
+    """Freshness of the station and how it compares with the county gauge it replaced."""
+    import station
+    day = now - dt.timedelta(hours=24); oct1 = dt.datetime(now.year if now.month >= 10 else now.year - 1, 10, 1)
+    rep = store.reported(); s30, c24 = rain_since(store.tips, day - dt.timedelta(hours=6)), rain_since(county.tips, day)
+    return {"reported": rep.isoformat(timespec="seconds"), "stale": now - rep > station.STALE,
+            "county24h": c24, "countySeason": rain_since(county.tips, oct1), "missed": station.cross_check(s30, c24)}
+
 def build(store, forecast, status, gauge, normal):
     now = dt.datetime.now(TZ).replace(tzinfo=None)
     tips = sorted((dt.datetime.fromisoformat(k), v) for k, v in store.tips.items())
@@ -156,7 +177,7 @@ def build(store, forecast, status, gauge, normal):
     while x <= b_plot:
         bins.append([x.isoformat(), r2(cum(x + dt.timedelta(minutes=5) - eps) - cum(x - eps))]); x += dt.timedelta(minutes=5)
     incs = [round(i, 2) for _, i in tips[-2000:]]
-    tip = max(set(incs), key=incs.count)          # bucket size: 0.01 in at El Segundo, 0.04 in at Stevenson Ranch
+    tip = 0.01 if gauge.get("source") else max(set(incs), key=incs.count)          # bucket size: 0.01 in at El Segundo, 0.04 in at Stevenson Ranch
     storm_tips = [t.isoformat() for t, i in tips if a <= t <= b for _ in range(max(1, int(round(i / tip))))]
     # daily totals
     daily = defaultdict(float)
@@ -178,13 +199,14 @@ def build(store, forecast, status, gauge, normal):
     dry = [[p[0].isoformat(), q[0].isoformat(), round((q[0] - p[0]).total_seconds() / 86400, 1)]
            for p, q in zip(tips, tips[1:]) if q[0] - p[0] >= dt.timedelta(days=1)]
     since_last = (now - T[-1]).total_seconds() / 3600
-    out = {"gauge": {k: gauge.get(k) for k in ("id", "name", "short", "county", "lat", "lon")} | {"tip": tip, "seasonNormal": normal},
+    out = {"gauge": {k: gauge.get(k) for k in ("id", "name", "short", "county", "lat", "lon", "source")} | {"tip": tip, "seasonNormal": normal},
            "gauges": [{"id": g["id"], "short": g["short"], "file": g["file"]} for g in GAUGES],
            "generated": now.isoformat(timespec="minutes"), "logStart": tips[0][0].isoformat(), "lastTip": T[-1].isoformat(),
            "hoursSinceTip": round(since_last, 1), "ongoing": ongoing, "storms": storms, "durations": DUR, "days": days,
            "race": race, "waterYear": wy(now), "hod": [r2(v) for v in hod], "dry": dry,
            "current": {"bins": bins, "tips": storm_tips},
-           "now": {"15m": win(now, 15), "30m": win(now, 30), "1h": win(now, 60), "3h": win(now, 180), "24h": win(now, 1440),
+           "now": {"15m": win(now, 15), "30m": win(now, 30), "1h": win(now, 60), "2h": win(now, 120), "3h": win(now, 180),
+                   "6h": win(now, 360), "12h": win(now, 720), "24h": win(now, 1440),
                    "season": r2(cum(now) - cum(season_start))},
            "forecast": forecast, "status": status,
            # every tip, so the page can regroup rain at any granularity (5 min to daily)
@@ -230,6 +252,13 @@ def main():
     threading.Thread(target=serve, daemon=True).start()
     sys.path.insert(0, HERE)
     import lightning
+    import station
+    cfgs, live = stations(), {}
+    for g in GAUGES:      # a gauge switches to its station once the history is loaded (python3 station.py <gauge id>)
+        c = cfgs.get(g["id"])
+        if c and os.path.exists(station_path(g["id"])):
+            live[g["id"]] = station.StationStore(c, station_path(g["id"]), fetch, write_atomic, log)
+            g.update(source=c["name"], lat=c["lat"], lon=c["lon"])
     bolts = lightning.Lightning(STATE_DIR, {g["id"]: (g["lat"], g["lon"]) for g in GAUGES})
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
     st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}
@@ -254,7 +283,13 @@ def main():
             if t0 - x["nws_at"] > 1800:
                 try: x["forecast"] = fetch_forecast(g["grid"]); x["nws_at"] = t0; status["nws"] = {"ok": stamp}
                 except Exception as e: status["nws"] = {"error": str(e)[:200], "at": stamp}; log("NWS failed:", g["short"], e)
-            try: outs[g["id"]] = build(store, x["forecast"], status, g, normals.get(g["id"]))
+            ws = live.get(g["id"])
+            if ws:
+                try: ws.refresh(); status["station"] = {"ok": stamp}
+                except Exception as e: status["station"] = {"error": str(e)[:200], "at": stamp}; log("station failed:", g["short"], e)
+            try:
+                outs[g["id"]] = build(ws or store, x["forecast"], status, g, normals.get(g["id"]))
+                if ws: outs[g["id"]]["station"] = station_block(ws, store, dt.datetime.now(TZ).replace(tzinfo=None))
             except Exception: log("build failed:", g["short"], traceback.format_exc())
         # lightning: backfill every gauge's storms (newest first), live while any gauge is stormy
         wins = [(a, b, gid) for gid, out in outs.items() for a, b in storm_windows(out)]

@@ -1,91 +1,71 @@
-# LA County ALERT gauge 2531000 ("El Segundo Yard"), via the LA Rain server (github.com/pachterlab/larain).
-# Windows 15m-24h add up the individual 0.01" bucket tips from the county's 48h tip log
-# (/api/gauge?d=2, fetched live from the county with a 2-min cache). Timestamps are
-# America/Los_Angeles local time, so HA's time zone must be America/Los_Angeles.
-# Season comes from the rain-views service on this Pi (rain since Oct 1, added up from the county tip log;
-# LA Rain's summary lags the tips by 10-20 min, which made the season total and its statistics jump).
+# El Segundo rain, from the rain-views service on this Pi (http://127.0.0.1:8770/data.json).
+# Source since 2026-12-28: a public Ambient Weather Network station, picked in
+# ~/.config/rain-views/station.json. Before that: LA County ALERT gauge 2531000 ("El Segundo Yard"), which
+# rain-views still reads as a cross-check. History back to 2026-09-01 was rebuilt from the station.
+# The unique_ids keep the county gauge's number so the entity ids and history stay the same.
+# Windows go unavailable (not 0) when the station has sent nothing for 30 min. Season is rain since Oct 1.
+# Reload with rest.reload, template.reload and automation.reload.
 rest:
-  - resource: https://api.larain.info/api/gauge?id=2531000&d=2
-    scan_interval: 120
-    timeout: 30
+  - resource: http://127.0.0.1:8770/data.json
+    scan_interval: 180
+    timeout: 20
     sensor:
       - name: "Rain El Segundo 15m"
         unique_id: la_rain_2531000_15m
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: &tips_ok "{{ value_json is defined and value_json.rows is defined }}"
-        value_template: >
-          {% set cutoff = (now() - timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: &fresh "{{ value_json is defined and value_json.now is defined and not (value_json.station | default({})).get('stale', false) }}"
+        value_template: "{{ value_json.now['15m'] }}"
       - name: "Rain El Segundo 30m"
         unique_id: la_rain_2531000_30m
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['30m'] }}"
       - name: "Rain El Segundo 1h"
         unique_id: la_rain_2531000_1h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['1h'] }}"
       - name: "Rain El Segundo 2h"
         unique_id: la_rain_2531000_2h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['2h'] }}"
       - name: "Rain El Segundo 3h"
         unique_id: la_rain_2531000_3h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['3h'] }}"
       - name: "Rain El Segundo 6h"
         unique_id: la_rain_2531000_6h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=6)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['6h'] }}"
       - name: "Rain El Segundo 12h"
         unique_id: la_rain_2531000_12h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=12)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
+        availability: *fresh
+        value_template: "{{ value_json.now['12h'] }}"
       - name: "Rain El Segundo 24h"
         unique_id: la_rain_2531000_24h
         unit_of_measurement: "in"
         device_class: precipitation
         state_class: measurement
-        availability: *tips_ok
-        value_template: >
-          {% set cutoff = (now() - timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%S') %}
-          {{ value_json.rows | selectattr('t', 'gt', cutoff) | map(attribute='inc') | select('gt', 0) | sum | round(2) }}
-
-  - resource: http://127.0.0.1:8770/data.json
-    scan_interval: 180
-    timeout: 20
-    sensor:
+        availability: *fresh
+        value_template: "{{ value_json.now['24h'] }}"
       - name: "Rain El Segundo Season"
         unique_id: la_rain_2531000_season
         unit_of_measurement: "in"
@@ -93,6 +73,32 @@ rest:
         state_class: total
         availability: "{{ value_json is defined and value_json.now is defined }}"
         value_template: "{{ value_json.now.season | float(0) }}"
+      - name: "Rain El Segundo county 24h"
+        unique_id: la_rain_2531000_county_24h
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: measurement
+        availability: &station "{{ value_json is defined and value_json.station is defined }}"
+        value_template: "{{ value_json.station.county24h }}"
+      - name: "Rain El Segundo county season"
+        unique_id: la_rain_2531000_county_season
+        unit_of_measurement: "in"
+        device_class: precipitation
+        state_class: total
+        availability: *station
+        value_template: "{{ value_json.station.countySeason }}"
+    binary_sensor:
+      - name: "Rain El Segundo station stale"
+        unique_id: la_rain_2531000_station_stale
+        device_class: problem
+        availability: *station
+        value_template: "{{ value_json.station.stale }}"
+      # County gauge had 0.15 in or more in 24 h and the station caught under a quarter of it (a clogged gauge?)
+      - name: "Rain El Segundo station missed rain"
+        unique_id: la_rain_2531000_station_missed
+        device_class: problem
+        availability: *station
+        value_template: "{{ value_json.station.missed }}"
 
 template:
   - sensor:
@@ -101,10 +107,44 @@ template:
         unit_of_measurement: "in/h"
         device_class: precipitation_intensity
         state_class: measurement
+        availability: "{{ has_value('sensor.rain_el_segundo_15m') }}"
         state: "{{ (states('sensor.rain_el_segundo_15m') | float(0) * 4) | round(2) }}"
       - name: "Rain El Segundo rate 30m"
         unique_id: la_rain_2531000_rate_30m
         unit_of_measurement: "in/h"
         device_class: precipitation_intensity
         state_class: measurement
+        availability: "{{ has_value('sensor.rain_el_segundo_30m') }}"
         state: "{{ (states('sensor.rain_el_segundo_30m') | float(0) * 2) | round(2) }}"
+
+automation:
+  - id: rain_el_segundo_station_alert
+    alias: Rain El Segundo - station problem alert
+    description: The rain station stopped reporting, the rain feed is down, or the station missed rain the county gauge caught.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.rain_el_segundo_station_stale
+        from: "off"
+        to: "on"
+        id: stale
+      - trigger: state
+        entity_id: binary_sensor.rain_el_segundo_station_stale
+        to: "unavailable"
+        for: { minutes: 30 }
+        id: down
+      - trigger: state
+        entity_id: binary_sensor.rain_el_segundo_station_missed_rain
+        from: "off"
+        to: "on"
+        id: missed
+    actions:
+      - action: script.notify_matt
+        data:
+          title: El Segundo rain gauge
+          message: >-
+            {% if trigger.id == 'stale' %}The rain station near home has sent nothing for over 30 minutes.
+            {% elif trigger.id == 'down' %}The rain feed on the 8gigapi (rain-views) has been unavailable for 30 minutes.
+            {% else %}The rain station near home may be clogged: the county gauge caught
+            {{ states('sensor.rain_el_segundo_county_24h') }} in over 24 h, the station
+            {{ states('sensor.rain_el_segundo_24h') }} in.{% endif %}

@@ -156,13 +156,12 @@ Bedroom, living room and office temperature, humidity and pressure over 24 h, 7 
   - `la_rain_gauge_stevenson_ranch.yaml`: the same sensors for **Stevenson Ranch**, LA County gauge 2541100 (the county
     calls it "Castaic Junction"), `sensor.rain_stevenson_ranch_*`, plus `season_normal` (LA Rain's full-season average)
     and `percent_of_normal`. Its bucket is 0.04 in per tip.
-  - `la_rain_gauge.yaml`: LA County ALERT gauge 2531000 (El Segundo Yard), read from
-    the [LA Rain](https://github.com/pachterlab/larain) API. The 15m-24h windows add up the 0.01" bucket tips
-    from the county's 48h tip log (`/api/gauge?id=2531000&d=2`, polled every 2 min). That's fresher and
-    self-consistent, unlike LA Rain's 5-min summary, which lagged ~15-20 min and computed 15m/30m on a different
-    schedule. Season still comes from the summary (`/api/gauges`). Rates are 15m x 4 and 30m x 2, in in/h.
-    Tip timestamps are Pacific local time, so HA's time zone must be America/Los_Angeles.
-    Changes reload with `rest.reload` and `template.reload`, no restart needed.
+  - `la_rain_gauge.yaml`: El Segundo rain from the rain-views service (`:8770/data.json`, every 3 min). Since 2026-12-28 the
+    source is a public Ambient Weather Network station; LA County gauge 2531000 (El Segundo Yard) stays as the cross-check
+    (`sensor.rain_el_segundo_county_*`), and an alert fires when the station goes quiet or misses rain the county caught.
+    Rates are 15m x 4 and 30m x 2, in in/h. Reload with `rest.reload`, `template.reload` and `automation.reload`.
+  - `nearby_weather.yaml`: stale sensors and alert (30 min) for the two stations in the Home dashboard's Nearby weather
+    section. The stations themselves are added in the UI: Settings > Devices & services > Ambient Weather Network.
 - `dashboards/rain-el-segundo.json`: a copy of the **Rain** sidebar dashboard (`/rain-el-segundo`, sections view). It has the
   current totals and rates, a 7-day rain-per-day chart, range buttons (1h to 90 days), and a cumulative
   mode toggle (from chart start / season total). Each range shows a cumulative line and 15m-rate bars. The live copy is in `.storage`.
@@ -188,7 +187,7 @@ element's `hass`: states, history, light services), and history from the JSON th
   Fonts, with system fallbacks. Section links navigate the HA page itself.
 
 The **Tiles** tab (`/home-glance/tiles`) keeps the native card version: a strip of badges (presence, outside, room temps, internet, rain 24h, LAX today, next F1, sunset/sunrise) and one
-section per system: Home (forecast, rooms, 24 h chart), Lights (room brightness, scenes, TV), Rain, Network,
+section per system: Home (forecast, rooms, 24 h chart), Nearby weather, Lights (room brightness, scenes, TV), Rain, Network,
 Devices (are the Pis, Echo Shows, Hue Bridge and PC online), LAX runways and Formula 1. Each section heading opens
 that system's own dashboard. Tiles that only matter sometimes (raining now, lightning, eero updates, live F1
 session) are hidden until they apply.
@@ -242,6 +241,10 @@ storm log, season race, calendar, storm intensity and rain clock.
   the main tab links to it with an "Open rain report" button. After editing `index.html`, bump
   `PAGE_VERSION` in `tools/rain_dashboard_build.py` and re-save the dashboard.
 - Install or update: `scp -r rain-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/rain-views/install.sh'`.
+- **Station source** (`rain-views/station.py`): a gauge listed in `~/.config/rain-views/station.json`
+  (`{"<gauge id>": {"mac", "name", "counter", "lat", "lon", "since"}}`, kept on the Pi, not in this public repo) takes its rain
+  from that Ambient station. Load its history once with `python3 station.py <gauge id>`, then restart the service. Without
+  the file or the loaded history, the gauge uses its county tip log.
 - `mockups/rain-views.html` is the static mockup the page grew from.
 
 ## Lightning

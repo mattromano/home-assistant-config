@@ -89,6 +89,30 @@ home = {"type": "grid", "cards": [
                        {"entity": "sensor.office_temperature", "name": "Office"}]}),
 ]}
 
+# ---- Nearby weather (public Ambient Weather Network stations, packages/nearby_weather.yaml) ----
+def station_tiles(prefix):
+    return [half(tile(prefix + k, n, i)) for k, n, i in [
+        ("temperature", "Temperature", "mdi:thermometer"), ("humidity", "Humidity", "mdi:water-percent"),
+        ("wind_speed", "Wind", "mdi:weather-windy"), ("wind_gust", "Gust", "mdi:weather-windy-variant"),
+        ("daily_rain", "Rain today", "mdi:weather-rainy"), ("uv_index", "UV index", "mdi:sun-wireless")]]
+
+
+def stale_tile(entity, name):
+    return full(tile(entity, name, "mdi:cloud-alert", color=ORANGE,
+                     visibility=[{"condition": "state", "entity": entity, "state": "on"}]))
+
+
+weather = {"type": "grid", "cards": [
+    heading("Nearby weather", "mdi:weather-partly-cloudy"),
+    stale_tile("binary_sensor.es_north_weather_stale", "ES North data is stale"),
+    *station_tiles("sensor.outside_es_north_pws_"),
+    half(tile("sensor.outside_es_north_pws_relative_pressure", "Pressure", "mdi:gauge")),
+    half(tile("sensor.es_north_last_report", "ES North report", "mdi:clock-check-outline")),
+    {"type": "heading", "heading": "Penguin Crossing", "heading_style": "subtitle"},
+    stale_tile("binary_sensor.penguin_crossing_weather_stale", "Penguin Crossing data is stale"),
+    *station_tiles("sensor.penguin_crossing_"),
+]}
+
 # ---- Lights ----
 lights = {"type": "grid", "cards": [heading("Lights", "mdi:lightbulb-group")]}
 for room, light, scene in ROOMS:
@@ -182,7 +206,7 @@ page = {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel",
 cfg = {"title": "Home", "views": [page, {
     "title": "Tiles", "path": "tiles", "icon": "mdi:view-grid", "type": "sections", "max_columns": 4,
     "badges": badges,
-    "sections": [home, lights, rain, network, devices, lax, f1]}]}
+    "sections": [home, weather, lights, rain, network, devices, lax, f1]}]}
 
 json.dump(cfg, open(sys.argv[1] + "/dashboards/overview.json", "w", newline="\n"), indent=2)
 print(json.dumps([
