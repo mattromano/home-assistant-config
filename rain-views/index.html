@@ -242,7 +242,7 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
   </section>
 </main>
 <footer><div class="wrap"><p id="foot"></p>
-  <p>Rain: LA County Public Works tip log (via pw.lacounty.gov and api.larain.info). Forecast: National Weather Service, Los Angeles/Oxnard office.</p></div></footer>
+  <p>Rain: LA County Public Works tip log (via pw.lacounty.gov and api.larain.info), and for El Segundo a nearby station on the Ambient Weather Network, checked against the county gauge. Forecast: National Weather Service, Los Angeles/Oxnard office.</p></div></footer>
 <div id="tt" hidden></div>
 
 <script>
@@ -374,7 +374,7 @@ function binsFor(t0, t1, ms) { const out = []; let a = Math.floor(t0 / ms) * ms;
 // ---------- header ----------
 function drawHeader() {
   const g = D.gauge || { id: DEFAULT_GAUGE, name: "El Segundo Yard", short: "El Segundo", tip: 0.01 };
-  $("#gaugeLine").textContent = `LA County ALERT gauge ${g.id}${g.county ? ` (county name: ${g.county})` : ""} · ${g.tip} in per bucket tip`;
+  $("#gaugeLine").textContent = g.source ? `${g.source} · counted in ${g.tip} in steps, reported every 5 min` : `LA County ALERT gauge ${g.id}${g.county ? ` (county name: ${g.county})` : ""} · ${g.tip} in per bucket tip`;
   $("#gaugeTitle").textContent = `${g.short} rain`;
   document.title = `${g.short} Rain`;
   seg($("#gaugePick"), (D.gauges || []).map(x => ({ v: x.id, label: x.short })), g.id, v => { if (v === gauge) return; gauge = v; store.set("gauge", v); D = null; load(true); });
@@ -431,7 +431,7 @@ function drawStorm() {
     el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
     D.current.tips.forEach(t => { const tx = x(P(t).getTime()); el("line", { x1: tx, x2: tx, y1: 4, y2: 30, stroke: css("--rain"), "stroke-width": 1.5, opacity: .75 }, s); });
     txt("text", { x: L - 6, y: 22, "text-anchor": "end" }, String(D.current.tips.length), s);
-    $("#tipLabel").textContent = `Bucket tips (each tick = ${TIP} in)`; }
+    $("#tipLabel").textContent = D.gauge.source ? `Rain steps (each tick = ${TIP} in, timed to 5 min)` : `Bucket tips (each tick = ${TIP} in)`; }
   { const host = $("#stormBolts"); const [s, w] = svgFor(host, 34); const x = lin(t0, t1, L, w - R);
     hatchDefs(s); el("line", { x1: L, x2: w - R, y1: 31, y2: 31, class: "base" }, s);
     gaps(t0, t1).forEach(([a, b]) => el("rect", { x: x(a), y: 4, width: Math.max(1, x(b) - x(a)), height: 26, fill: "url(#hatch)" }, s));

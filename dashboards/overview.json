@@ -214,6 +214,181 @@
           "cards": [
             {
               "type": "heading",
+              "heading": "Nearby weather",
+              "icon": "mdi:weather-partly-cloudy"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.es_north_weather_stale",
+              "name": "ES North data is stale",
+              "icon": "mdi:cloud-alert",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "binary_sensor.es_north_weather_stale",
+                  "state": "on"
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_temperature",
+              "name": "Temperature",
+              "icon": "mdi:thermometer",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_humidity",
+              "name": "Humidity",
+              "icon": "mdi:water-percent",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_wind_speed",
+              "name": "Wind",
+              "icon": "mdi:weather-windy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_wind_gust",
+              "name": "Gust",
+              "icon": "mdi:weather-windy-variant",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_daily_rain",
+              "name": "Rain today",
+              "icon": "mdi:weather-rainy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_uv_index",
+              "name": "UV index",
+              "icon": "mdi:sun-wireless",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.outside_es_north_pws_relative_pressure",
+              "name": "Pressure",
+              "icon": "mdi:gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.es_north_last_report",
+              "name": "ES North report",
+              "icon": "mdi:clock-check-outline",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "heading",
+              "heading": "Penguin Crossing",
+              "heading_style": "subtitle"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.penguin_crossing_weather_stale",
+              "name": "Penguin Crossing data is stale",
+              "icon": "mdi:cloud-alert",
+              "color": "orange",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "binary_sensor.penguin_crossing_weather_stale",
+                  "state": "on"
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_temperature",
+              "name": "Temperature",
+              "icon": "mdi:thermometer",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_humidity",
+              "name": "Humidity",
+              "icon": "mdi:water-percent",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_wind_speed",
+              "name": "Wind",
+              "icon": "mdi:weather-windy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_wind_gust",
+              "name": "Gust",
+              "icon": "mdi:weather-windy-variant",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_daily_rain",
+              "name": "Rain today",
+              "icon": "mdi:weather-rainy",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.penguin_crossing_uv_index",
+              "name": "UV index",
+              "icon": "mdi:sun-wireless",
+              "grid_options": {
+                "columns": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
               "heading": "Lights",
               "icon": "mdi:lightbulb-group"
             },

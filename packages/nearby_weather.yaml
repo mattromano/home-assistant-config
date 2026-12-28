@@ -1,0 +1,73 @@
+# Nearby public weather stations (Ambient Weather Network integration, set up 2026-12-28).
+# The integration keeps showing old values when a station stops reporting, and drops its attributes when the
+# cloud can't be reached. So the "last report" sensors below remember the station's own timestamp, and the
+# "stale" sensors compare it with the clock. That covers both cases.
+# Reload with template.reload + automation.reload
+template:
+  - triggers:
+      - trigger: state
+        entity_id: sensor.outside_es_north_pws_temperature
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: ES North last report
+        unique_id: nearby_weather_es_north_last_report
+        device_class: timestamp
+        icon: mdi:clock-check-outline
+        state: >-
+          {% set t = state_attr('sensor.outside_es_north_pws_temperature', 'last_measured') %}
+          {{ (t | as_datetime).isoformat() if t else this.state }}
+  - triggers:
+      - trigger: state
+        entity_id: sensor.penguin_crossing_temperature
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    sensor:
+      - name: Penguin Crossing last report
+        unique_id: nearby_weather_penguin_crossing_last_report
+        device_class: timestamp
+        icon: mdi:clock-check-outline
+        state: >-
+          {% set t = state_attr('sensor.penguin_crossing_temperature', 'last_measured') %}
+          {{ (t | as_datetime).isoformat() if t else this.state }}
+  - binary_sensor:
+      - name: ES North weather stale
+        unique_id: nearby_weather_es_north_stale
+        device_class: problem
+        availability: "{{ has_value('sensor.es_north_last_report') }}"
+        state: "{{ now() - (states('sensor.es_north_last_report') | as_datetime) > timedelta(minutes=30) }}"
+      - name: Penguin Crossing weather stale
+        unique_id: nearby_weather_penguin_crossing_stale
+        device_class: problem
+        availability: "{{ has_value('sensor.penguin_crossing_last_report') }}"
+        state: "{{ now() - (states('sensor.penguin_crossing_last_report') | as_datetime) > timedelta(minutes=30) }}"
+
+automation:
+  - id: nearby_weather_stale_alert
+    alias: Nearby weather - stale data alert
+    description: One alert per outage when a station has sent nothing new for over 30 minutes.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.es_north_weather_stale
+        from: "off"
+        to: "on"
+        id: ES North PWS
+      - trigger: state
+        entity_id: binary_sensor.penguin_crossing_weather_stale
+        from: "off"
+        to: "on"
+        id: Penguin Crossing
+    actions:
+      - variables:
+          last: "{{ 'sensor.es_north_last_report' if trigger.id == 'ES North PWS' else 'sensor.penguin_crossing_last_report' }}"
+      - action: script.notify_matt
+        data:
+          title: Weather station stale
+          message: >-
+            {{ trigger.id }} has sent no new data since
+            {{ (states(last) | as_datetime | as_local).strftime('%-I:%M %p on %b %-d') }}.
