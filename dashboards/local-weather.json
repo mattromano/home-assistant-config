@@ -1,0 +1,16 @@
+{
+  "title": "Weather",
+  "views": [
+    {
+      "title": "Local weather",
+      "path": "now",
+      "type": "panel",
+      "cards": [
+        {
+          "type": "iframe",
+          "url": "/local/weather/index.html?v=1&skin=ha"
+        }
+      ]
+    }
+  ]
+}

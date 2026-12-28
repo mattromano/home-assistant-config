@@ -103,7 +103,7 @@ def stale_tile(entity, name):
 
 
 weather = {"type": "grid", "cards": [
-    heading("Nearby weather", "mdi:weather-partly-cloudy"),
+    heading("Nearby weather", "mdi:weather-partly-cloudy", "/local-weather"),
     stale_tile("binary_sensor.es_north_weather_stale", "ES North data is stale"),
     *station_tiles("sensor.outside_es_north_pws_"),
     half(tile("sensor.outside_es_north_pws_relative_pressure", "Pressure", "mdi:gauge")),

@@ -1,0 +1,14 @@
+[Unit]
+Description=Local weather page: nearby Ambient Weather stations -> HA www/weather
+After=network-online.target mnt-usb1.mount
+Wants=network-online.target
+
+[Service]
+User=matt
+WorkingDirectory=/home/matt/weather-views
+ExecStart=/usr/bin/python3 /home/matt/weather-views/weather_views.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
