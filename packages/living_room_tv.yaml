@@ -34,10 +34,11 @@ script:
           priority: "{{ priority | default('normal') }}"
           seconds: "{{ seconds | default(0) }}"
 
-# Coming home: wake the TV into the screensaver dashboard (DashActivity in the Lights app shows the same page as the
-# screensaver; apps can't start the real screensaver without root). After 5 idle minutes the screensaver takes over,
-# and the onn sleeps 45 minutes after that (screen_off_timeout 300000, sleep_timeout 3000000 on the onn).
-# Leaves the TV alone if something is already playing.
+# Coming home: wake a SLEEPING TV into the dashboard (DashActivity in the Lights app shows the same page as the
+# screensaver; apps can't start the real screensaver without root). If the TV is awake or already showing the
+# screensaver, nothing happens. Two guards, added 2026-12-26 after the dashboard kept covering Prime Video:
+#  - away at least 15 minutes: the eero tracker drops the phone for ~2 min at a time, which looked like coming home;
+#  - the TV itself is asked if it's asleep: the media_player flips to "off" for seconds at a time while a show plays.
 automation:
   - id: living_room_tv_dashboard_on_arrival
     alias: Living Room TV - dashboard when Matt gets home
@@ -48,20 +49,13 @@ automation:
         from: not_home
         to: home
     conditions:
-      - condition: not
-        conditions:
-          - condition: state
-            entity_id: media_player.android_tv_192_168_4_22
-            state: [playing, unavailable]
+      - condition: template
+        value_template: "{{ (as_timestamp(now()) - as_timestamp(trigger.from_state.last_changed)) >= 900 }}"
     actions:
       - action: androidtv.adb_command
         target:
           entity_id: media_player.android_tv_192_168_4_22
         data:
-          command: input keyevent KEYCODE_WAKEUP
-      - delay: {seconds: 4}
-      - action: androidtv.adb_command
-        target:
-          entity_id: media_player.android_tv_192_168_4_22
-        data:
-          command: am start -n com.livingroomtv/.DashActivity
+          command: >-
+            if dumpsys power | grep -q mWakefulness=Asleep; then input keyevent KEYCODE_WAKEUP; sleep 4;
+            am start -n com.livingroomtv/.DashActivity; else echo TV in use; fi
