@@ -223,6 +223,15 @@ and a Blitzortung entry (25 mi): `sensor.el_segundo_yard_lightning_*`, `sensor.s
 on the Pi with HA stopped (HA's import API only takes hourly rows). DB backup from that run:
 `/mnt/usb1/homeassistant/config/backups/db-20261201-163434`.
 
+## Local weather page (`weather-views/`)
+The **Weather** sidebar dashboard (`/local-weather`, copy in `dashboards/local-weather.json`) frames `/local/weather/index.html`:
+current conditions, a wind compass, charts for 24 hours to 30 days, today against the last 30 days, wind roses and daily highs and lows.
+- `weather-views.service` (user `matt`, stdlib only) reads public Ambient Weather Network stations every 5 min into
+  `/mnt/usb1/weather-views/weather.db` and writes `now.json` and `hist.json` to `www/weather/`. The first run loads 90 days.
+- Stations are listed in `~/.config/weather-views/stations.json` on the Pi (format in `weather_views.py`), not in this public repo.
+- Install or update: `scp -r weather-views matt@192.168.4.98:~/` then `ssh matt@192.168.4.98 'sh ~/weather-views/install.sh'`.
+  After editing the page, bump `?v=` in the dashboard.
+
 ## Rain views service (`rain-views/`)
 A small Python service on the 8gigapi (`rain-views.service`, user `matt`, stdlib only) keeps the gauge's tip log
 and the NWS forecast fresh and publishes one page with eight views: this storm, rainfall explorer (range,

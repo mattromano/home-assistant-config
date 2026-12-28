@@ -16,11 +16,12 @@ Home Assistant's config and the backups. If the SSD dies, use **Path A** (restor
 | Whole boot SSD (system, `/home/matt`, `/etc`, crontabs) | weekly copy at `/mnt/usb1/backups/8gigapi-ssd/` (see [Weekly backup](#weekly-backup)) | **Yes**, up to a week old |
 | The old SD card, as of 2026-12-01 | `/mnt/usb1/backups/8gigapi-sd/20261201/` (`rootfs/`, `bootfs/`, partition table) | **Yes**, frozen |
 | HA YAML, packages, dashboards | this repo | Yes |
-| `rain-views`, `network-views`, `lax-runways` (code, `.service`, `install.sh`) | this repo | Yes |
+| `rain-views`, `weather-views`, `network-views`, `lax-runways` (code, `.service`, `install.sh`) | this repo | Yes |
 | `ssd-backup.sh`, `hue-watch.service` | this repo, `8gigapi/` | Yes |
 | `kitchen-sensor`, `phone-calendar`, `enable-dht-overlay.sh` | GitHub `echo-show-8-unlock`, folder `pi/` | Yes |
 | phone-calendar token | `C:\Users\mattr\phone-calendar-token.txt` on the PC, and `/etc/phone-calendar.conf` in the backups | Yes |
 | eero session for `network-views` | `network-views/set-eero-session.ps1` re-sends it | Re-run it |
+| Weather station lists | `~/.config/weather-views/stations.json` and `~/.config/rain-views/station.json`, in the weekly SSD copy. Put them back before installing those services | Yes, up to a week old |
 | LAX secret | `lax-runways/set-lax-secret.ps1` re-sends it | Re-run it |
 
 Not restored after the 2026-12-03 rebuild. Their files are in the 2026-12-01 SD backup if they're wanted again:
@@ -117,8 +118,8 @@ It picks up the existing config, history and integrations. Open http://192.168.4
 
 From the repo root on the PC:
 ```
-scp -r rain-views network-views lax-runways matt@192.168.4.98:~/
-ssh matt@192.168.4.98 'sh ~/rain-views/install.sh && sh ~/network-views/install.sh && sh ~/lax-runways/install.sh'
+scp -r rain-views weather-views network-views lax-runways matt@192.168.4.98:~/
+ssh matt@192.168.4.98 'sh ~/rain-views/install.sh && sh ~/network-views/install.sh && sh ~/lax-runways/install.sh && sh ~/weather-views/install.sh'
 ```
 Then re-run `network-views/set-eero-session.ps1` and `lax-runways/set-lax-secret.ps1`.
 
