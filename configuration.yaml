@@ -14,6 +14,8 @@ script: !include scripts.yaml
 scene: !include scenes.yaml
 
 # Room sensors: the kitchen-sensor service on each Pi (repo: pi/kitchen-sensor), polled every minute.
+# Since 2026-12-28 the AM2302 (temperature, humidity) is on the Office Pi and the Bedroom Pi has no sensor, so Bedroom is
+# unavailable. Office pressure needs the Sense HAT, so it is unavailable while the AM2302 is there.
 rest:
   - resource: http://192.168.4.34:8765/reading
     scan_interval: 60
@@ -25,10 +27,17 @@ rest:
         unit_of_measurement: "°F"
         device_class: temperature
         state_class: measurement
+      - name: Office humidity
+        unique_id: kitchen_sensor_office_humidity
+        value_template: "{{ value_json.humidity | default(none) }}"
+        availability: "{{ value_json.ok and value_json.humidity is defined }}"
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
       - name: Office pressure
         unique_id: kitchen_sensor_office_pressure
-        value_template: "{{ value_json.pressure_hpa }}"
-        availability: "{{ value_json.ok }}"
+        value_template: "{{ value_json.pressure_hpa | default(none) }}"
+        availability: "{{ value_json.ok and value_json.pressure_hpa is defined }}"
         unit_of_measurement: hPa
         device_class: atmospheric_pressure
         state_class: measurement
@@ -44,7 +53,7 @@ rest:
         state_class: measurement
       - name: Bedroom humidity
         unique_id: kitchen_sensor_bedroom_humidity
-        value_template: "{{ value_json.humidity }}"
+        value_template: "{{ value_json.humidity | default(none) }}"
         availability: "{{ value_json.ok }}"
         unit_of_measurement: "%"
         device_class: humidity
