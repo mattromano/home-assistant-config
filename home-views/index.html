@@ -447,8 +447,9 @@ function renderDial() {
 
 // ---------- rooms ----------
 const ROOMS = [
-  { name: "Bedroom", t: "sensor.bedroom_temperature", x: "sensor.bedroom_humidity", xf: (v) => `${Math.round(v)}% humidity` },
-  { name: "Office", t: "sensor.office_temperature", x: "sensor.office_pressure", xf: (v) => `${r2(v)} inHg` },
+  { name: "Office", t: "sensor.office_temperature", x: "sensor.office_humidity", xf: (v) => `${Math.round(v)}% humidity` },
+  // No sensor since 2026-12-28 (it moved to the Office), so this row is hidden until the Bedroom has a reading again.
+  { name: "Bedroom", t: "sensor.bedroom_temperature", x: "sensor.bedroom_humidity", xf: (v) => `${Math.round(v)}% humidity`, optional: true },
 ];
 async function loadHistory() {
   const H = hass(); if (!H) return;
@@ -477,7 +478,8 @@ function spark(svg, pts, now) {
 }
 function renderRooms() {
   const box = $("#rooms"), now = Date.now();
-  box.innerHTML = ROOMS.map((r, i) => {
+  const rooms = ROOMS.filter((r) => !r.optional || num(r.t) !== null);
+  box.innerHTML = rooms.map((r, i) => {
     const t = num(r.t), x = num(r.x), pts = history24 && history24[r.t] || [];
     const lo = pts.length ? Math.min(...pts.map((p) => p[1])) : null, hi = pts.length ? Math.max(...pts.map((p) => p[1])) : null;
     return `<div class="room"><div><div class="name">${r.name}</div><div class="big">${t === null ? "—" : r1(t) + "°"}</div>
@@ -485,7 +487,7 @@ function renderRooms() {
       <div><svg id="sp${i}" aria-label="${r.name} temperature, last 24 hours"></svg>
       <div class="small">${lo === null ? "Last 24 hours" : `Last 24 hours, ${r1(lo)}° to ${r1(hi)}°`}</div></div></div>`;
   }).join("");
-  ROOMS.forEach((r, i) => spark($("#sp" + i), history24 && history24[r.t] || [], now));
+  rooms.forEach((r, i) => spark($("#sp" + i), history24 && history24[r.t] || [], now));
 }
 
 // ---------- lights ----------

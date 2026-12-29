@@ -9,7 +9,7 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/home/index.html?v=8"
+          "url": "/local/home/index.html?v=9"
         }
       ]
     },
@@ -38,19 +38,26 @@
         },
         {
           "type": "entity",
-          "entity": "sensor.bedroom_temperature",
-          "show_name": true,
-          "show_state": true,
-          "show_icon": true,
-          "name": "Bedroom"
-        },
-        {
-          "type": "entity",
           "entity": "sensor.office_temperature",
           "show_name": true,
           "show_state": true,
           "show_icon": true,
           "name": "Office"
+        },
+        {
+          "type": "entity",
+          "entity": "sensor.bedroom_temperature",
+          "show_name": true,
+          "show_state": true,
+          "show_icon": true,
+          "name": "Bedroom",
+          "visibility": [
+            {
+              "condition": "state",
+              "entity": "sensor.bedroom_temperature",
+              "state_not": "unavailable"
+            }
+          ]
         },
         {
           "type": "entity",
@@ -155,24 +162,6 @@
             },
             {
               "type": "tile",
-              "entity": "sensor.bedroom_temperature",
-              "name": "Bedroom",
-              "icon": "mdi:bed",
-              "grid_options": {
-                "columns": 6
-              }
-            },
-            {
-              "type": "tile",
-              "entity": "sensor.bedroom_humidity",
-              "name": "Bedroom humidity",
-              "icon": "mdi:water-percent",
-              "grid_options": {
-                "columns": 6
-              }
-            },
-            {
-              "type": "tile",
               "entity": "sensor.office_temperature",
               "name": "Office",
               "icon": "mdi:desk",
@@ -182,22 +171,66 @@
             },
             {
               "type": "tile",
+              "entity": "sensor.office_humidity",
+              "name": "Office humidity",
+              "icon": "mdi:water-percent",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
               "entity": "sensor.office_pressure",
               "name": "Office pressure",
               "icon": "mdi:gauge",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.office_pressure",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.bedroom_temperature",
+              "name": "Bedroom",
+              "icon": "mdi:bed",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.bedroom_temperature",
+                  "state_not": "unavailable"
+                }
+              ],
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.bedroom_humidity",
+              "name": "Bedroom humidity",
+              "icon": "mdi:water-percent",
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "sensor.bedroom_humidity",
+                  "state_not": "unavailable"
+                }
+              ],
               "grid_options": {
                 "columns": 6
               }
             },
             {
               "type": "history-graph",
-              "title": "Rooms, last 24 hours",
+              "title": "Office, last 24 hours",
               "hours_to_show": 24,
               "entities": [
-                {
-                  "entity": "sensor.bedroom_temperature",
-                  "name": "Bedroom"
-                },
                 {
                   "entity": "sensor.office_temperature",
                   "name": "Office"

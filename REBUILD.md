@@ -236,7 +236,8 @@ It skips the run if `/mnt/usb1` isn't mounted. Check the last result with `cat /
 
 From the PC:
 - http://192.168.4.98:8123 loads; the Network and Rain dashboards have data; the lightning sensors have values
-- `curl http://192.168.4.98:8765/reading` returns the bedroom temperature
+- `curl http://192.168.4.34:8765/reading` returns the office temperature and humidity (the AM2302 moved there on 2026-12-28)
+- `curl http://192.168.4.98:8765/reading` returns `ok: false` unless a sensor is attached to this Pi again
 - the HA companion app discovers "Home-2" at 192.168.4.98
 - from the Pi, `curl http://192.168.4.34:8765/reading` works and `ping 192.168.4.1` answers
 - `systemctl is-active hue-watch kitchen-sensor phone-calendar` all say `active`

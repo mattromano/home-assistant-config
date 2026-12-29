@@ -63,8 +63,8 @@ ROOMS = [("Bedroom", "light.bedroom_bedroom", "select.bedroom_bedroom_scene"),
 badges = [
     badge("person.matt", icon="mdi:account"),
     badge("weather.home", "Outside"),
-    badge("sensor.bedroom_temperature", "Bedroom"),
     badge("sensor.office_temperature", "Office"),
+    badge("sensor.bedroom_temperature", "Bedroom", visibility=when_available("sensor.bedroom_temperature")),
     badge("sensor.home_network_status", "Internet", "mdi:web", color=BLUE),
     badge("sensor.home_network_connected_clients", "Online", "mdi:devices"),
     badge("sensor.rain_el_segundo_24h", "Rain 24h", "mdi:weather-pouring"),
@@ -80,13 +80,17 @@ badges = [
 home = {"type": "grid", "cards": [
     heading("Home", "mdi:home-thermometer", "/room-temps"),
     full({"type": "weather-forecast", "entity": "weather.home", "forecast_type": "daily", "show_forecast": True}),
-    half(tile("sensor.bedroom_temperature", "Bedroom", "mdi:bed")),
-    half(tile("sensor.bedroom_humidity", "Bedroom humidity", "mdi:water-percent")),
     half(tile("sensor.office_temperature", "Office", "mdi:desk")),
-    half(tile("sensor.office_pressure", "Office pressure", "mdi:gauge")),
-    full({"type": "history-graph", "title": "Rooms, last 24 hours", "hours_to_show": 24,
-          "entities": [{"entity": "sensor.bedroom_temperature", "name": "Bedroom"},
-                       {"entity": "sensor.office_temperature", "name": "Office"}]}),
+    half(tile("sensor.office_humidity", "Office humidity", "mdi:water-percent")),
+    # These hide while their sensor is missing: Bedroom has none, and pressure needs the Sense HAT.
+    half(tile("sensor.office_pressure", "Office pressure", "mdi:gauge",
+              visibility=when_available("sensor.office_pressure"))),
+    half(tile("sensor.bedroom_temperature", "Bedroom", "mdi:bed",
+              visibility=when_available("sensor.bedroom_temperature"))),
+    half(tile("sensor.bedroom_humidity", "Bedroom humidity", "mdi:water-percent",
+              visibility=when_available("sensor.bedroom_humidity"))),
+    full({"type": "history-graph", "title": "Office, last 24 hours", "hours_to_show": 24,
+          "entities": [{"entity": "sensor.office_temperature", "name": "Office"}]}),
 ]}
 
 # ---- Nearby weather (public Ambient Weather Network stations, packages/nearby_weather.yaml) ----
@@ -199,7 +203,7 @@ f1 = {"type": "grid", "cards": [
 
 # The main view is the home-views page (home-views/index.html, served from www/home/) in one full-height frame.
 # Bump PAGE_VERSION after editing it: HA's /local caches files for 31 days.
-PAGE_VERSION = 8
+PAGE_VERSION = 9
 page = {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel",
         "cards": [{"type": "iframe", "url": f"/local/home/index.html?v={PAGE_VERSION}"}]}
 
