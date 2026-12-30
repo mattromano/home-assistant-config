@@ -32,7 +32,23 @@ FOLLOW_MAX_H = 18           # give up following after this long
 
 def log(*a): print(time.strftime("%H:%M:%S"), "routes:", *a, flush=True)
 
+# Shared with lax-runways/routes: one IP, and adsb.fi's open data allows ~1 request/s. Both services poll every 8 s,
+# so without this they phase-lock and the loser gets 429 on every retry (2026-12-16). Keep requests >= 1.5 s apart.
+ADSBFI_GATE = os.path.expanduser("~/.cache/adsbfi-gate")
+def adsbfi_gate(gap=1.5):
+    import fcntl
+    os.makedirs(os.path.dirname(ADSBFI_GATE), exist_ok=True)
+    with open(ADSBFI_GATE, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try: last = float(f.read() or 0)
+        except ValueError: last = 0
+        wait = last + gap - time.time()
+        if 0 < wait < 10: time.sleep(wait)
+        f.seek(0); f.truncate(); f.write(str(time.time())); f.flush()
+
 def http_json(url, data=None, headers=None, timeout=30):
+    if "adsb.fi" in url: adsbfi_gate()
     h = {"User-Agent": UA, "Accept": "application/json"}; h.update(headers or {})
     body = urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data
     with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=timeout) as r:

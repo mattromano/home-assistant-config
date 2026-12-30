@@ -12,7 +12,7 @@ Runway geometry: OurAirports thresholds for KLAX.
   7R/25L  7R (33.933659, -118.419074)  25L (33.937371, -118.382700)  11,095 ft
 Stdlib only (Python 3.9+).
 """
-import datetime as dt, http.server, json, math, os, shutil, socketserver, sys, threading, time, traceback, urllib.error, urllib.parse, urllib.request
+import collections, datetime as dt, http.server, json, math, os, shutil, socketserver, sys, threading, time, traceback, urllib.error, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 
 OUT_DIR = os.environ.get("LAX_OUT_DIR", "/mnt/usb1/homeassistant/config/www/lax")
@@ -83,7 +83,23 @@ def local_iso(ts):
     """Unix time -> naive Pacific ISO string (how every timestamp in the log is written)."""
     return dt.datetime.fromtimestamp(ts, TZ).replace(tzinfo=None).isoformat(timespec="seconds")
 
+# Shared with lax-runways/routes: one IP, and adsb.fi's open data allows ~1 request/s. Both services poll every 8 s,
+# so without this they phase-lock and the loser gets 429 on every retry (2026-12-16). Keep requests >= 1.5 s apart.
+ADSBFI_GATE = os.path.expanduser("~/.cache/adsbfi-gate")
+def adsbfi_gate(gap=1.5):
+    import fcntl
+    os.makedirs(os.path.dirname(ADSBFI_GATE), exist_ok=True)
+    with open(ADSBFI_GATE, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        try: last = float(f.read() or 0)
+        except ValueError: last = 0
+        wait = last + gap - time.time()
+        if 0 < wait < 10: time.sleep(wait)
+        f.seek(0); f.truncate(); f.write(str(time.time())); f.flush()
+
 def get_json(url, timeout=15):
+    if "adsb.fi" in url: adsbfi_gate()
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
@@ -278,6 +294,16 @@ def event(m):
     if m["kind"] == "goaround": e["from"] = (m.get("goAround") or {}).get("alt"); e["at"] = (m.get("goAround") or {}).get("at")
     return e
 
+def flow_of(events, now):
+    """Which way LAX is running now, 'west' or 'east', from finished movements of every kind (oldest first), or None.
+    The newest takeoffs decide (overnight over-ocean arrivals on the 7s don't make it east flow); with no takeoff in
+    the last 45 minutes, the newest landings do."""
+    since = dt.datetime.fromtimestamp(now - 45 * 60, TZ).replace(tzinfo=None).isoformat(timespec="seconds")
+    for kind in ("takeoff", "landing"):
+        last = [e["runway"] for e in events if e["kind"] == kind and e["t"] >= since][-5:]
+        if last: return "west" if 2 * sum(r.startswith("25") for r in last) > len(last) else "east"
+    return None
+
 class Tracker:
     def __init__(self, live=True):
         """live=False: replaying archived positions (backfill.py). No enrichment, no movements.jsonl; finished
@@ -296,6 +322,12 @@ class Tracker:
         self.log_path = os.path.join(STATE_DIR, "movements.jsonl")
         self.events_path = os.path.join(STATE_DIR, "events.jsonl")
         self.on_event = self.write_event
+        self.flow = "west"          # kept through quiet spells
+        self.events = collections.deque(maxlen=200)     # the latest finished movements of every kind, for flow_of()
+        try:
+            with open(self.events_path, encoding="utf-8") as f: self.events.extend(json.loads(l) for l in collections.deque(f, 200))
+        except FileNotFoundError:
+            pass
         # successful polls per Pacific day, so the go-around stats can skip days with feed outages
         self.coverage_path = os.path.join(STATE_DIR, "coverage.json")
         try: self.coverage = json.load(open(self.coverage_path))
@@ -379,6 +411,7 @@ class Tracker:
         d = dt.datetime.now(TZ).date().isoformat(); self.coverage[d] = self.coverage.get(d, 0) + 1
 
     def write_event(self, e):
+        self.events.append(e)
         with open(self.events_path, "a", encoding="utf-8") as f: f.write(json.dumps(e) + "\n")
 
     def finish(self, hx):
@@ -472,7 +505,7 @@ class Tracker:
         for m in todays:
             n = ((m.get("airline") or {}).get("name")) or "Other / private"
             airlines[n] = airlines.get(n, 0) + 1
-        flow = "west" if sum(v for k, v in counts.items() if k.startswith("25")) >= sum(v for k, v in counts.items() if k.startswith("7")) else "east"
+        self.flow = flow = flow_of(self.events, now) or self.flow
         def clean(m):
             c = {k: v for k, v in m.items() if k not in ("first", "votes", "near", "enriching", "touched", "minAlt")}
             if ROUTES and m["kind"] == "takeoff":
