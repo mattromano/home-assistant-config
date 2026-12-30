@@ -273,6 +273,7 @@ around LAX (adsb.lol as fallback only: without a key it allows 500 requests a da
 **go-arounds** on either (an approach that climbs away before touching down). Landings on 25 and takeoffs from 7 are
 followed internally only to catch go-arounds. Runways are told apart from OurAirports threshold coordinates; a plane only seen far out on the extended
 centerline falls back to LAX's usual west-flow use (departures 25R, arrivals 25L).
+- `flow` in `state.json` is the direction now: the last 5 takeoffs within 45 minutes (landings if there were none), on any south runway.
 - Enrichment (cached): adsbdb.com for airline and aircraft (type, registration, owner, photo).
 - Routes (`routes.py`), cheapest first, since free crowd-sourced route data is almost always a stale leg for LAX
   (0 of 9 matched on 2026-12-01):
