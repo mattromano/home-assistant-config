@@ -28,6 +28,10 @@ import numpy as np
 
 DETECT = "/mnt/usb1/lax-spotter/takeoff-detect.jsonl"
 KITCHEN = ["office-phone", "kitchen-show8"]          # the two kitchen mics; the first is the reference for doors/fridge
+# The phone was retired 2026-12-30: seconds it has no data for come from the Show 8, put on the phone's scale. Fitted on their
+# quiet floors, Dec 16-17 (r 0.98): the door guess matched the phone's in 89% of minutes (closed / one open; both open wasn't
+# in the sample). The Show 8 doesn't show the fridge's steady hum, so no fridge runs are found without the phone.
+SHOW8_TO_PHONE = (0.88, -3.59)
 DOOR_NAMES = ["closed", "one door open", "both open"]
 DOOR_CUTS = (-67.5, -59.0)
 FRIDGE_BAND = (-59.5, -55.5)                          # a 10-min floor here is the fridge's hum, not the doors
@@ -70,22 +74,45 @@ def detected(since):
 
 
 def series(rows, t0, t1, col=1):
-    """Per-second array from t0 (NaN where missing)."""
+    """Per-second array from t0 (NaN where missing). rows: list of tuples or an (n, 5) float array (NaN = None).
+    A later row for the same second wins, as before."""
     a = np.full(int(t1 - t0) + 1, np.nan)
-    for r in rows:
-        i = int(r[0]) - t0
-        if 0 <= i < len(a) and r[col] is not None: a[i] = r[col]
+    m = np.asarray(rows, float) if not isinstance(rows, np.ndarray) else rows
+    if not len(m): return a
+    i = m[:, 0].astype(np.int64) - t0; v = m[:, col]
+    ok = (i >= 0) & (i < len(a)) & ~np.isnan(v)
+    i, v = i[ok], v[ok]
+    if len(i):
+        ri = i[::-1]; _, first = np.unique(ri, return_index=True)    # last occurrence of each second
+        a[ri[first]] = v[::-1][first]
     return a
+
+
+def pctl_rows(W, qs, min_n):
+    """np.percentile(row[~isnan(row)], qs) for each row of W, where a row has at least min_n values, else NaN.
+    Exactly the same numbers as the per-row call: rows are sorted (NaN last) and grouped by their count, and each
+    group goes through np.percentile along axis 1 on its first n columns."""
+    out = np.full((len(W), len(qs)), np.nan)
+    if not len(W): return out
+    S = np.sort(W, axis=1); n = (~np.isnan(W)).sum(axis=1)
+    for k in np.unique(n[n >= min_n]):
+        idx = np.flatnonzero(n == k)
+        out[idx] = np.percentile(S[idx, :k], qs, axis=1).T
+    return out
+
+
+def windows(a, size, step, n, before):
+    """Rows a[m*step - before : m*step - before + size] for m in range(n), padded with NaN past either end."""
+    pad = np.concatenate([np.full(before, np.nan), a, np.full(size, np.nan)])
+    return np.lib.stride_tricks.sliding_window_view(pad, size)[::step][:n]
 
 
 def fridge_mask(a):
     """True for seconds inside a fridge run (steady floor at -59.5..-55.5 for 5+ min, padded 1 min each side)."""
-    n = len(a) // 60; flat = np.zeros(n, bool)
-    for b in range(n):
-        s = a[b * 60:(b + 1) * 60]; s = s[~np.isnan(s)]
-        if len(s) < 40: continue
-        p10, p50 = np.percentile(s, [10, 50])
-        flat[b] = -59.5 <= p10 <= -55.5 and p50 - p10 < 1.5
+    n = len(a) // 60
+    p = pctl_rows(a[:n * 60].reshape(n, 60), [10, 50], 40)
+    with np.errstate(invalid="ignore"):
+        flat = (-59.5 <= p[:, 0]) & (p[:, 0] <= -55.5) & (p[:, 1] - p[:, 0] < 1.5)
     m = np.zeros(len(a), bool); b = 0
     while b < n:
         if not flat[b]: b += 1; continue
@@ -100,18 +127,19 @@ def door_states(ref, alt, fr, t0):
     """Per minute [[t, state 0/1/2, floor_db]]: 10-min quiet floor of the reference mic (the second mic, shifted by the
     typical difference, where the first has no data), cut into closed / one open / both open, smoothed over 30 min."""
     n = len(ref) // 60; fl = np.full(n, np.nan); fa = np.full(n, np.nan); hum = np.full(n, -1)
-    for m in range(n):
-        lo, hi = max(0, (m - 5) * 60), min(len(ref), (m + 5) * 60)
-        s = ref[lo:hi][~fr[lo:hi]]; s = s[~np.isnan(s)]
-        if len(s) >= 200: fl[m] = np.percentile(s, 10)
-        w = ref[lo:hi]; w = w[~np.isnan(w)]          # fridge humming: the floor is the fridge, so use the spread above it
-        if len(w) >= 200:
-            p10, p50 = np.percentile(w, [10, 50])
-            if FRIDGE_BAND[0] <= p10 <= FRIDGE_BAND[1]:
-                hum[m] = 0 if p50 - p10 < SPREAD_CUTS[0] else 1 if p50 - p10 < SPREAD_CUTS[1] else 2
-        if alt is not None:
-            s = alt[lo:hi][~fr[lo:hi]]; s = s[~np.isnan(s)]
-            if len(s) >= 200: fa[m] = np.percentile(s, 10)
+    # each minute looks at the 10 min around it (minutes m-5 .. m+4); done in chunks to bound memory
+    ref_nf = np.where(fr, np.nan, ref)
+    alt_nf = np.where(fr[:len(alt)], np.nan, alt) if alt is not None else None
+    for c0 in range(0, n, 1500):
+        c1 = min(n, c0 + 1500)
+        def win(a): return windows(a, 600, 60, n, 300)[c0:c1]
+        fl[c0:c1] = pctl_rows(win(ref_nf), [10], 200)[:, 0]
+        p = pctl_rows(win(ref), [10, 50], 200)    # fridge humming: the floor is the fridge, so use the spread above it
+        with np.errstate(invalid="ignore"):
+            inband = (FRIDGE_BAND[0] <= p[:, 0]) & (p[:, 0] <= FRIDGE_BAND[1])
+            sp = p[:, 1] - p[:, 0]
+        hum[c0:c1] = np.where(inband, np.where(sp < SPREAD_CUTS[0], 0, np.where(sp < SPREAD_CUTS[1], 1, 2)), -1)
+        if alt_nf is not None: fa[c0:c1] = pctl_rows(win(alt_nf), [10], 200)[:, 0]
     both = ~np.isnan(fl) & ~np.isnan(fa)
     if both.sum() > 60: fl = np.where(np.isnan(fl), fa + np.median(fl[both] - fa[both]), fl)
     st = np.where(np.isnan(fl), -1, np.where(fl < DOOR_CUTS[0], 0, np.where(fl < DOOR_CUTS[1], 1, 2)))
@@ -120,12 +148,15 @@ def door_states(ref, alt, fr, t0):
     for m in range(n):
         if st[m] >= 0: last, since = st[m], 0
         elif last >= 0 and since < 90 and (since > 0 or fr[m * 60:(m + 1) * 60].any()): st[m] = last; since += 1
-    out = []
-    for m in range(n):
-        w = st[max(0, m - 15):m + 16]; w = w[w >= 0]
-        s = int(np.median(w)) if len(w) else None
-        out.append([t0 + m * 60, s, None if np.isnan(fl[m]) else round(float(fl[m]), 1)])
-    return out
+    # median of the known states (0/1/2) in the 31 minutes around each minute, from running counts: the same
+    # value np.median gives (mean of the two middle ones when the count is even), truncated by int() as before
+    st = np.asarray(st); cs = [np.concatenate([[0], np.cumsum(st == k)]) for k in (0, 1, 2)]
+    lo = np.maximum(0, np.arange(n) - 15); hi = np.minimum(n, np.arange(n) + 16)
+    c0, c1, c2 = (c[hi] - c[lo] for c in cs); cnt = c0 + c1 + c2
+    def kth(j): return np.where(j < c0, 0, np.where(j < c0 + c1, 1, 2))
+    med = (kth((cnt - 1) // 2) + kth(cnt // 2)) / 2
+    flr = fl.tolist()
+    return [[t0 + m * 60, int(med[m]) if cnt[m] else None, None if flr[m] != flr[m] else round(flr[m], 1)] for m in range(n)]
 
 
 def rise(arrs, t0, t, airborne):
@@ -143,16 +174,59 @@ def rise(arrs, t0, t, airborne):
     return round(float(np.mean(out)), 1) if out else None
 
 
+def rises(arrs, t0, ts, airborne):
+    """rise() for many times at once: same numbers, computed with a few array operations per mic."""
+    ts = np.asarray(ts, float); airborne = np.asarray(airborne, bool)
+    per = []                                   # per mic: rise value or NaN, for each t
+    for a in arrs:
+        r = np.full(len(ts), np.nan)
+        i = ts.astype(np.int64) - t0
+        ok = (i - 120 >= 0) & (i + 75 <= len(a))
+        if ok.any():
+            ii = i[ok]
+            B = np.lib.stride_tricks.sliding_window_view(a, 110)[ii - 120]          # a[i-120 : i-10]
+            S = np.sort(B, axis=1); nb = (~np.isnan(B)).sum(axis=1)
+            med = np.full(len(ii), np.nan)
+            for k in np.unique(nb[nb >= 60]):
+                idx = np.flatnonzero(nb == k)
+                med[idx] = np.median(S[idx, :k], axis=1)
+            W = np.lib.stride_tricks.sliding_window_view(np.concatenate([a, np.full(70, np.nan)]), 10)
+            best = np.full(len(ii), -np.inf); any_seg = np.zeros(len(ii), bool)
+            air = airborne[ok]
+            for lags, sel in ((range(0, 40, 2), air), (range(15, 60, 2), ~air)):
+                if not sel.any(): continue
+                si = ii[sel]
+                for l in lags:
+                    seg = W[si + l]; cnt = (~np.isnan(seg)).sum(axis=1)
+                    with np.errstate(invalid="ignore", divide="ignore"):
+                        mean = np.where(np.isnan(seg), 0.0, seg).sum(axis=1) / cnt
+                    good = cnt >= 5
+                    sub = np.flatnonzero(sel)
+                    upd = good & (mean > best[sub])
+                    best[sub[upd]] = mean[upd]; any_seg[sub[good]] = True
+            val = np.where(any_seg & (nb >= 60), best - med, np.nan)
+            r[np.flatnonzero(ok)] = val
+        per.append(r)
+    out = []                                   # mean over the mics that had a value (np.mean of 1-2 numbers: (x+y)/2)
+    cols = [p.tolist() for p in per]
+    for j in range(len(ts)):
+        v = [c[j] for c in cols if c[j] == c[j]]
+        out.append(round(sum(v) / len(v), 1) if len(v) <= 2 and v else round(float(np.mean(v)), 1) if v else None)
+    return out
+
+
 def analyse(mic_rows, now, days=7):
     """mic_rows: {dev: [(t, rms, peak, low, high)]}. Returns the Noise tab's planes block (see module doc)."""
     since = int(now - days * 86400)
     tks = detected(since)
-    ref_rows = mic_rows.get(KITCHEN[0]) or []
-    if not ref_rows: return {"takeoffs": [], "doors": [], "fridge": [], "model": {}, "chance": {}}
-    t0 = max(since, int(min(r[0] for rows in mic_rows.values() for r in rows[:1]))); t0 -= t0 % 60
-    arrs = [series(mic_rows[d], t0, int(now)) for d in KITCHEN if mic_rows.get(d)]
-    ref = series(ref_rows, t0, int(now))
-    alt = series(mic_rows[KITCHEN[1]], t0, int(now)) if mic_rows.get(KITCHEN[1]) else None
+    ref_rows = mic_rows.get(KITCHEN[0])
+    have = lambda d: mic_rows.get(d) is not None and len(mic_rows[d]) > 0
+    if not have(KITCHEN[0]) and not have(KITCHEN[1]): return {"takeoffs": [], "doors": [], "fridge": [], "model": {}, "chance": {}}
+    t0 = max(since, int(min(rows[0][0] for rows in mic_rows.values() if len(rows)))); t0 -= t0 % 60
+    arrs = [series(mic_rows[d], t0, int(now)) for d in KITCHEN if mic_rows.get(d) is not None and len(mic_rows[d])]
+    ref = series(ref_rows if have(KITCHEN[0]) else [], t0, int(now))
+    alt = series(mic_rows[KITCHEN[1]], t0, int(now)) if mic_rows.get(KITCHEN[1]) is not None and len(mic_rows[KITCHEN[1]]) else None
+    if alt is not None: ref = np.where(np.isnan(ref), alt * SHOW8_TO_PHONE[0] + SHOW8_TO_PHONE[1], ref)
     fr = fridge_mask(ref)
     doors = door_states(ref, alt, fr, t0)
     door_at = lambda t: doors[min(len(doors) - 1, max(0, int((t - t0) // 60)))][1] if doors else None
@@ -161,11 +235,16 @@ def analyse(mic_rows, now, days=7):
     # quiet controls: no takeoff on ANY runway within 150 s (north ones count here), no fridge
     all_ts = np.array([r["ts"] for r in tks]) if tks else np.array([1e18])
     ctl = {0: [], 1: [], 2: []}
+    cands = []
+    srt = np.sort(all_ts)
     for c in range(t0 + 130, int(now) - 80, 47):
-        if np.min(np.abs(all_ts - c)) < 150 or fridge_at(c): continue
+        j = np.searchsorted(srt, c)               # nearest takeoff on either side (same test as min |ts - c|)
+        near = min(abs(srt[j] - c) if j < len(srt) else np.inf, abs(srt[j - 1] - c) if j else np.inf)
+        if near < 150 or fridge_at(c): continue
         d = door_at(c)
         if d is None: continue
-        r = rise(arrs, t0, c, False)
+        cands.append((c, d))
+    for (c, d), r in zip(cands, rises(arrs, t0, [c for c, _ in cands], [False] * len(cands))):
         if r is not None: ctl[d].append(r)
     stat = lambda v, pooled: {"median": round(float(np.median(v)), 1), "p75": round(float(np.percentile(v, 75)), 1),
                               "p90": round(float(np.percentile(v, 90)), 1), "n": len(v), "pooled": pooled}
@@ -176,6 +255,8 @@ def analyse(mic_rows, now, days=7):
 
     south_ts = np.array([r["ts"] for r in tks if r["runway"] in SOUTH]) if tks else np.array([1e18])
     scored = []
+    todo = [r for r in tks if r["runway"] in SOUTH and r["ts"] >= t0]
+    rmap = dict(zip((id(r) for r in todo), rises(arrs, t0, [r["ts"] for r in todo], [r["alt"] > 0 for r in todo])))
     for r in tks:
         side = "south" if r["runway"] in SOUTH else "north"
         e = {"t": int(r["ts"]), "runway": r["runway"], "cs": r["cs"], "type": r["type"], "side": side,
@@ -184,7 +265,7 @@ def analyse(mic_rows, now, days=7):
             d = door_at(r["ts"]); e["door"] = None if d is None else DOOR_NAMES[d]
             e["fridge"] = bool(fridge_at(r["ts"]))
             e["isolated"] = bool(np.sum(np.abs(south_ts - r["ts"]) < 90) == 1)
-            e["rise"] = rise(arrs, t0, r["ts"], r["alt"] > 0)
+            e["rise"] = rmap[id(r)]
         scored.append(e)
 
     train = [e for e in scored if e["side"] == "south" and e["isolated"] and not e["fridge"] and e["rise"] is not None and e["door"]]
