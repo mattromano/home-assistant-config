@@ -105,9 +105,10 @@ class Radar:
         for d in (self.frames, self.shifts):
             for q in [q for q in d if q < s - 6 * STEP]: del d[q]
         frames = [self.frames[q] for q in range(s - 4 * STEP, s + 1, STEP) if q in self.frames]
-        ratio = gauge_ratio(self.near.rises(now), frames, self.home) if self.near and len(frames) >= 4 else None
+        rises = self.near.rises(now) if self.near else []
+        ratio = gauge_ratio(rises, frames, self.home) if rises and len(frames) >= 4 else None
         eta = None if peak is None else max(5, int(5 * round((peak - (now - s) / 60) / 5)))      # to the nearest 5 min
-        self.latest = {"scan": s, "rate": None if rate is None else round(rate, 3), "ratio": ratio and round(ratio, 2),
+        self.latest = {"scan": s, "rate": None if rate is None else round(rate, 3), "ratio": ratio and round(ratio, 2), "stations": len(rises),
                        "from": frm, "mph": mph, "eta": eta}
         if rate is None: return None
         fresh = {}
