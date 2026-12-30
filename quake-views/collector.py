@@ -37,6 +37,7 @@ INFLUX = "http://localhost:8086/query"          # seismo-influx on this Pi
 OUT = "/mnt/usb1/homeassistant/config/www/quakes"
 CACHE = "/mnt/usb1/seismo-archive/remote"      # archive-sync's copy of desk-sense's remote/
 NAMES = {"sense": "Office Pi", "office-phone": "Kitchen phone"}   # where each sits (2026-12-07); ids stay as they were
+RETIRED = {"office-phone"}     # Galaxy S7, unplugged 2026-12-30: off every chart (its archive stays). Empty this to bring it back
 LIVE_S = 600
 STATION_MODEL = re.compile(r"^[A-Z0-9]{1,2}\.[A-Z0-9]+ ")      # "NN.STA instrument", from station-relay
 
@@ -296,6 +297,7 @@ def history():
         if dev == "sense": continue
         logs[dev] = top_up(logs.get(dev, np.empty((0, 2))), sorted(d.items()), 2)
     for dev, rows in logs.items():
+        if dev in RETIRED: continue
         if dev in GLITCHY: rows = deglitch(rows)
         day = rows[rows[:, 0] >= now - 86400, 1].tolist()
         h["sensors"][dev] = {"h3": bucket(rows, 10, now - 10800), "day": bucket(rows, 60, now - 86400), "week": bucket(rows, 600, now - 7 * 86400),
@@ -329,12 +331,13 @@ def noise_history():
     south = [k for k in tks if k[5] == "south"]
     out = {"generated": now, "sensors": {}, "takeoffs": tks, "around": {"from": -60, "to": 180, "step": 5},
            "planes": {k: v for k, v in pl.items() if k != "takeoffs"}}
-    ref = planes.KITCHEN[0]
+    ref = next((d for d in planes.KITCHEN if d not in RETIRED), planes.KITCHEN[0])
     if logs.get(ref) is not None and len(logs[ref]):
         out["around_runway"] = {"dev": ref, "groups": {
             g: around_takeoffs(logs[ref], [k for k in tks if (k[1] == g if g != "north" else k[5] == "north")])
             for g in ("25L", "25R", "north")}}
     for dev, rows in logs.items():
+        if dev in RETIRED: continue
         if dev in GLITCHY: rows = deglitch(rows)
         day = rows[rows[:, 0] >= now - 86400, 1]
         dp = [x.item() if len(day) else None for x in group_pct(np.zeros(len(day), np.int64), day, (10, 50, 90))[2]] if len(day) else [None] * 3
@@ -454,11 +457,11 @@ def main():
         poll_live()
         write("live.json", {"generated": int(t0), "window_s": LIVE_S,
                             "sensors": {k: {**sensor_info(k), **meta.get(k, {}),
-                                            "rows": live_rows(k, d)} for k, d in live.items()}})
+                                            "rows": live_rows(k, d)} for k, d in live.items() if k not in RETIRED}})
         write("noise.json", {"generated": int(t0), "window_s": LIVE_S, "takeoffs": live_takeoffs(t0 - LIVE_S),
                              "door": current_door(),
                              "sensors": {k: {**NOISE_INFO.get(k, {"name": k, "place": ""}), **noise_meta.get(k, {}),
-                                             "rows": sorted([t, *v] for t, v in d.items())} for k, d in noise_live.items()}})
+                                             "rows": sorted([t, *v] for t, v in d.items())} for k, d in noise_live.items() if k not in RETIRED}})
         if t0 >= next_page:
             try:
                 with urllib.request.urlopen(DESK + "/page", timeout=20) as r: data = r.read()

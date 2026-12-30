@@ -474,6 +474,16 @@ LSM9DS1 accelerometer directly over I2C (FIFO, 476 Hz, +/-4 g; the gyro is switc
 - Install or update: `scp -r desk-sense pi@192.168.4.34:~/` then `ssh pi@192.168.4.34 'sh ~/desk-sense/install.sh'`.
   It needs `python3-numpy`, `python3-scipy` and `python3-smbus` (already on the Pi) and I2C enabled.
 
+## Galaxy S7 retired (2026-12-30)
+The kitchen phone was unplugged (its accelerometer and barometer had been glitching since Dec 6). To bring it back:
+- `retired/s7_charger.yaml` to `packages/` (on the Pi it is `packages/s7_charger.yaml.off-20261230`) and `sudo systemctl enable --now s7-battery.timer`.
+- `RETIRED` in `quake-views/collector.py`, `PHONE_ON` in `quake-events/quake_events.py`, the commented `s7` entry in
+  `device-monitor/devmon.py`, `office-phone` in `packages/desk_sense.yaml`'s feed list, and `alert_sensors` in the
+  Office Pi's `~/desk-sense/config.json` (backup there: `config.json.bak-20261230-s7`).
+
+Without it: the Noise tab judges doors and planes from the Kitchen Echo Show, fridge runs aren't detected, and away watch
+has no door signal and only that one kitchen mic, so in practice it rests on Wi-Fi joins. The sections below describe the old setup.
+
 ## Galaxy S7 quake node battery (`packages/s7_charger.yaml`)
 The 8gigapi reads the phone's `dumpsys battery` over adb every 2 min (`8gigapi/s7-battery-push`, run by
 `s7-battery.timer`; installed in `/usr/local/bin` and `/etc/systemd/system`) and posts it to a local-only webhook:

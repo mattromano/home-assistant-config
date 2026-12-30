@@ -151,11 +151,13 @@ def records_to_grid(blobs, fs, lsb, T, before, after):
     return {"fs": fs, "t0": float(grid[0]), "xyz": out, "gaps": [g for g in gaps if g[1] - g[0] >= 0.05]}
 
 
+PHONE_ON = False      # Galaxy S7 retired 2026-12-30; True pulls its waveform again
 PHONE = {"adb": "192.168.4.38:5555", "dir": "/sdcard/Android/data/com.quakenode/files/wave", "fs": 100.0, "lsb": 1 / 8192}
 
 
 def fetch_phone(T, before=60, after=120):
     """The Quake Node phone's raw accelerometer (app v0.3.0+, kept 3 days on the phone), pulled over adb."""
+    if not PHONE_ON: return None
     import subprocess
     hours = sorted({time.strftime("%Y%m%d-%H", time.localtime(T + d)) for d in (-before, 0, after)})
     subprocess.run(["adb", "connect", PHONE["adb"]], capture_output=True, timeout=20)

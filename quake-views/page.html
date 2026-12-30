@@ -162,7 +162,7 @@ function render() {
     const mmi = 1.78 + 1.55 * Math.log10(Math.max(s.peak_g, 1e-6) * 980.665);
     return `<tr><td>${fmtT(s.time)}</td><td>${s.dur_s} s</td><td>${s.peak_mg} mg</td><td>${roman(mmi)}</td><td>${m ? 'M' + m.mag.toFixed(2) + ' ' + esc(m.place) : '–'}</td></tr>`;
   }).join('') : '<tr><td colspan="5" class="empty">None yet.</td></tr>';
-  $('#foot').textContent = `Sensors: the Office Pi (Sense HAT, LSM9DS1, 476 samples/s) and the kitchen phone (Galaxy S7 edge, ~414 samples/s), both band-passed to 1–15 Hz. The nearby seismic stations are public strong-motion instruments (SCEDC), put through the same 1–15 Hz measure. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
+  $('#foot').textContent = `Sensors: the Office Pi (Sense HAT, LSM9DS1, 476 samples/s), band-passed to 1–15 Hz (the kitchen phone was retired on Dec 30, 2026). The nearby seismic stations are public strong-motion instruments (SCEDC), put through the same 1–15 Hz measure. Quake checks and estimates use the Sense HAT. 1 mg = 0.001 g. ` +
     `MMI from peak shaking (Worden et al. 2012); furniture amplifies, so it reads a little high. Magnitude estimate: log10(peak) = ${D.calib.a.toFixed(2)} + ${D.calib.b.toFixed(2)}·M − log10(distance), fitted to ${D.calib.n} quakes. ` +
     `Updated ${fmtT(D.generated)}.`;
 }
