@@ -1,0 +1,23 @@
+# Live rain near home, from rain-views' now.json (rain-views/heavy.py: the station's 1-minute feed, about 1-2 min behind).
+# rate = in/h over the last 5 minutes (10 in light rain). Raining = any rain in the last 15 minutes.
+# The slower sensor.rain_el_segundo_rate_15m (la_rain_gauge.yaml) stays for the history charts. Reload with rest.reload.
+rest:
+  - resource: http://127.0.0.1:8770/now.json
+    scan_interval: 30
+    timeout: 10
+    sensor:
+      - name: "Rain El Segundo rate now"
+        unique_id: rain_el_segundo_rate_now
+        unit_of_measurement: "in/h"
+        device_class: precipitation_intensity
+        state_class: measurement
+        icon: mdi:weather-pouring
+        availability: "{{ value_json is defined and not value_json.stale }}"
+        value_template: "{{ value_json.rate }}"
+    binary_sensor:
+      - name: "Raining in El Segundo"
+        unique_id: rain_el_segundo_raining
+        device_class: moisture
+        icon: mdi:weather-rainy
+        availability: "{{ value_json is defined and not value_json.stale }}"
+        value_template: "{{ value_json.raining }}"

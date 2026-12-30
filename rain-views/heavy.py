@@ -8,6 +8,8 @@ is over 10 minutes old. The settings live on the Pi only, because they name neig
 On a new alert it posts to Home Assistant (packages/heavy_rain.yaml: phone and bell). The Echo Shows long-poll
 GET :8770/alert?wait=25&have=<id>:<rev> themselves. POST /alert/test (LAN) puts up a sample; it goes to the Echos, and
 to the phone too with ?phone=1. POST /alert/clear removes a sample.
+now.json (beside the rain page, every minute) has the live rate for the dashboards and the Echo Shows: rate in in/h,
+in_15min, raining (any rain in the last 15 minutes), and stale when no station has reported for 10 minutes.
 GET /alert/status: how old each station's last reading is and its 15-minute total.
 """
 import datetime as dt, json, os, threading, time, urllib.request
@@ -48,15 +50,19 @@ class Gauge:
     def amount(self): return self.rows[-1][1] - self.rows[0][1] if self.rows else 0.0
 
     def rate(self):
-        """in/h over the last 5 minutes or so"""
+        """in/h over the last 5 minutes, or 10 when under 0.02 in fell in those 5: the station counts in steps of about
+        0.01 in, so a light rain would jump between 0 and 0.1 in/h."""
         if len(self.rows) < 2: return 0.0
         t1, v1, _ = self.rows[-1]
-        t0, v0, _ = next(r for r in self.rows if r[0] >= t1 - 330)
-        return (v1 - v0) / (t1 - t0) * 3600 if t1 - t0 >= 240 else self.amount() / max(300, t1 - self.rows[0][0]) * 3600
+        for span in (330, 630):
+            t0, v0, _ = next(r for r in self.rows if r[0] >= t1 - span)
+            if v1 - v0 >= 0.02: break
+        return (v1 - v0) / max(300, t1 - t0) * 3600
 
 
 class HeavyRain:
-    def __init__(self, main, cfg, state_path, fetch, write_atomic, log):
+    def __init__(self, main, cfg, state_path, fetch, write_atomic, log, now_path=None):
+        self.now_path = now_path
         self.main, self.cfg, self.path = main, cfg, state_path
         self.fetch, self.write_atomic, self.log = fetch, write_atomic, log
         self.gauges = {"main": Gauge(main["name"].split(" (")[0]), "backup": Gauge(cfg.get("backup", {}).get("name", ""))}
@@ -67,9 +73,11 @@ class HeavyRain:
         try:
             j = json.load(open(state_path)); self.alert, self.last_heavy = j["alert"], j["last_heavy"]
             self.rev = self.alert.get("rev", 0)
+            for k, rows in j.get("rows", {}).items(): self.gauges[k].rows = [tuple(r) for r in rows]     # a restart keeps the window
         except (FileNotFoundError, ValueError, KeyError): pass
 
-    def save(self): self.write_atomic(self.path, json.dumps({"alert": self.alert, "last_heavy": self.last_heavy}))
+    def save(self): self.write_atomic(self.path, json.dumps({"alert": self.alert, "last_heavy": self.last_heavy,
+                                                              "rows": {k: g.rows for k, g in self.gauges.items()}}))
 
     def publish(self, alert):
         with self.cond:
@@ -94,6 +102,7 @@ class HeavyRain:
         if now - newest < SWITCH: self.heard, self.down_sent = now, False
         elif now - self.heard > DOWN and not self.down_sent:
             self.down_sent = True; self.send({"kind": "down"})
+        if new: self.save()
         if new and now - self.gauges[key].t < SWITCH: self.judge(self.gauges[key])
 
     def judge(self, g):
@@ -115,6 +124,14 @@ class HeavyRain:
     def fill(a, g, amt):
         a.update(updated=g.t, amount=round(amt, 2), peak=max(a.get("peak", 0), round(amt, 2)), rate=round(g.rate(), 2), source=g.name,
                  time_text=dt.datetime.fromtimestamp(g.t, TZ).strftime("%-I:%M %p"))
+
+    def live(self, now):
+        """The live reading for now.json, from the backup while the main station is quiet."""
+        g = self.gauges["main"]
+        if now - g.t > SWITCH and now - self.gauges["backup"].t <= SWITCH: g = self.gauges["backup"]
+        stale = now - g.t > SWITCH; amt = g.amount()
+        return {"time": int(g.t), "stale": stale, "raining": not stale and amt > 0.004,
+                "rate": None if stale else round(g.rate(), 2), "in_15min": None if stale else round(amt, 2)}
 
     def record(self, a):
         """One line per real alert and radar warning, to score the radar later."""
@@ -142,6 +159,9 @@ class HeavyRain:
             t0 = time.time()
             try: self.step(t0)
             except Exception as e: self.log("heavy: step failed:", repr(e)[:200])
+            try:
+                if self.now_path: self.write_atomic(self.now_path, json.dumps(self.live(time.time())))
+            except OSError as e: self.log("heavy: now.json:", e)
             self.flush()
             time.sleep(max(5, POLL - (time.time() - t0)))
 

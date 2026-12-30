@@ -9,7 +9,7 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/home/index.html?v=9"
+          "url": "/local/home/index.html?v=10"
         }
       ]
     },
@@ -589,15 +589,15 @@
             },
             {
               "type": "tile",
-              "entity": "sensor.rain_el_segundo_rate_15m",
+              "entity": "sensor.rain_el_segundo_rate_now",
               "name": "Raining now",
               "icon": "mdi:weather-pouring",
               "color": "blue",
               "visibility": [
                 {
-                  "condition": "numeric_state",
-                  "entity": "sensor.rain_el_segundo_rate_15m",
-                  "above": 0
+                  "condition": "state",
+                  "entity": "binary_sensor.raining_in_el_segundo",
+                  "state": "on"
                 }
               ],
               "grid_options": {

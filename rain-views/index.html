@@ -58,6 +58,11 @@ section.view { padding-block: 28px 4px; scroll-margin-top: 60px; }
 .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 14px 10px; min-width: 0; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .tile { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.livenow { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--rain-soft); border: 1px solid var(--rain); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+.livenow[hidden] { display: none; }
+.livenow .k { font-size: 13px; color: var(--ink-2); }
+.livenow .v { font-family: var(--mono); font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.livenow .s { font-size: 13px; color: var(--ink-2); text-align: right; }
 .tile .k { font-size: 12.5px; color: var(--muted); }
 .tile .v { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .tile .s { font-size: 12.5px; color: var(--ink-2); }
@@ -135,6 +140,8 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
 <main class="wrap">
   <section class="view" id="storm">
     <div class="vhead"><h2 id="stormTitle">This storm</h2><span class="eyebrow" id="stormWhen"></span></div>
+    <div class="livenow" id="liveNow" role="status" hidden><div><div class="k">Raining now</div><div class="v" id="liveRate"></div></div>
+      <div class="s" id="liveSub"></div></div>
     <div class="tiles" id="stormTiles"></div>
     <div class="panel">
       <div class="controls"><span class="seg-label">Granularity</span><div class="seg" id="stormGran"></div></div>
@@ -841,6 +848,17 @@ async function load(switching) {
   catch (e) { if (!D) $("#status").textContent = "Rain data isn't available right now (" + e.message + "). Retrying in a minute."; loadTimer = setTimeout(load, 60000); return; }
   loadTimer = setTimeout(load, 180000);
 }
+// live rate from the station's 1-minute feed (now.json, El Segundo only), shown while it rains
+async function live() {
+  let n = null;
+  try { const r = await fetch("now.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) n = await r.json(); } catch (e) { /* keep it hidden */ }
+  const on = n && n.raining && !n.stale && Date.now() / 1000 - n.time < 900 && gauge === DEFAULT_GAUGE;
+  $("#liveNow").hidden = !on;
+  if (!on) return;
+  $("#liveRate").textContent = `${f2(n.rate)} in/h`;
+  $("#liveSub").textContent = `${f2(n.in_15min)} in over the last 15 min · measured ${ft(new Date(n.time * 1000))}`;
+}
+live(); setInterval(live, 30000);
 const links = [...document.querySelectorAll("nav.rail a")];
 // highlight the tab of the last section whose top has passed the upper third of the window
 function markNav() { let on = "storm"; document.querySelectorAll("section.view").forEach(s => { if (s.getBoundingClientRect().top < innerHeight * 0.33) on = s.id; });
