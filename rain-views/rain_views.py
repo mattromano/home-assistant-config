@@ -294,6 +294,11 @@ def main():
             threading.Thread(target=Handler.heavy.run, daemon=True).start()
     bolts = lightning.Lightning(STATE_DIR, {g["id"]: (g["lat"], g["lon"]) for g in GAUGES})
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
+    local = {"stormy": False}      # rain or a real chance of it at El Segundo itself, for the radar warning
+    if Handler.heavy and hcfg.get("home"):
+        import radar
+        Handler.heavy.radar = radar.Radar(hcfg["home"], Handler.heavy, lambda: local["stormy"], log)
+        threading.Thread(target=Handler.heavy.radar.run, daemon=True).start()
     st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}
     normals = {}
     try: homes = json.load(open(HOMES_FILE))
@@ -328,6 +333,7 @@ def main():
         wins = [(a, b, gid) for gid, out in outs.items() for a, b in storm_windows(out)]
         bolts.windows = sorted(wins, key=lambda w: w[1], reverse=True)
         bolts.stormy = any(is_stormy(out) for out in outs.values())
+        if "2531000" in outs: local["stormy"] = is_stormy(outs["2531000"])
         for g in GAUGES:
             out = outs.get(g["id"])
             if not out: continue

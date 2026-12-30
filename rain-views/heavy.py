@@ -3,7 +3,8 @@
 Fires when AMOUNT inches fall within 15 minutes, once per spell: it re-arms after the 15-minute total has stayed below
 that for REARM. The main station is the one in station.json; a backup is read only while the main one's own timestamp
 is over 10 minutes old. The settings live on the Pi only, because they name neighbours' stations and a webhook:
-  ~/.config/rain-views/heavy.json  {"backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>"}
+  ~/.config/rain-views/heavy.json  {"backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>",
+                                   "home": [lat, lon]}  (home: only for radar.py, the early warning)
 On a new alert it posts to Home Assistant (packages/heavy_rain.yaml: phone and bell). The Echo Shows long-poll
 GET :8770/alert?wait=25&have=<id>:<rev> themselves. POST /alert/test (LAN) puts up a sample; it goes to the Echos, and
 to the phone too with ?phone=1. POST /alert/clear removes a sample.
@@ -62,7 +63,7 @@ class HeavyRain:
         self.cond = threading.Condition()
         self.alert, self.last_heavy, self.rev = {}, 0, 0
         self.heard, self.down_sent = time.time(), False
-        self.outbox = []
+        self.outbox, self.lock, self.radar = [], threading.Lock(), None
         try:
             j = json.load(open(state_path)); self.alert, self.last_heavy = j["alert"], j["last_heavy"]
             self.rev = self.alert.get("rev", 0)
@@ -103,7 +104,7 @@ class HeavyRain:
             self.last_heavy = g.t
             if fresh:
                 a = {"id": f"rain-{int(g.t)}", "kind": "now", "time": g.t}
-                self.fill(a, g, amt); self.publish(a); self.send(self.alert)
+                self.fill(a, g, amt); self.publish(a); self.send(self.alert); self.record(self.alert)
                 self.log(f"heavy: ALERT {amt:.2f} in / 15 min at {g.name}")
                 return
             self.save()
@@ -115,11 +116,18 @@ class HeavyRain:
         a.update(updated=g.t, amount=round(amt, 2), peak=max(a.get("peak", 0), round(amt, 2)), rate=round(g.rate(), 2), source=g.name,
                  time_text=dt.datetime.fromtimestamp(g.t, TZ).strftime("%-I:%M %p"))
 
+    def record(self, a):
+        """One line per real alert and radar warning, to score the radar later."""
+        with open(os.path.join(os.path.dirname(self.path), "heavy-log.jsonl"), "a") as f: f.write(json.dumps(a) + "\n")
+
     # ---- Home Assistant
     def send(self, body):
         self.outbox.append((time.time(), dict(body)))
 
     def flush(self):
+        with self.lock: self._flush()          # the radar thread sends too
+
+    def _flush(self):
         while self.outbox:
             t, body = self.outbox[0]
             if time.time() - t < 900:              # HA restarting: keep trying for 15 min
@@ -151,7 +159,9 @@ class HeavyRain:
 
     def status(self):
         now = time.time()
-        return {k: {"age_s": round(now - g.t) if g.t else None, "readings": len(g.rows), "in_15min": round(g.amount(), 3)} for k, g in self.gauges.items()}
+        out = {k: {"age_s": round(now - g.t) if g.t else None, "readings": len(g.rows), "in_15min": round(g.amount(), 3)} for k, g in self.gauges.items()}
+        if self.radar: out["radar"] = dict(self.radar.latest or {}, watching=bool(self.radar.stormy()))
+        return out
 
     def test(self, phone=False):
         g = Gauge("Sample"); now = time.time(); a = {"id": f"test-{int(now)}", "kind": "now", "time": now, "test": True}

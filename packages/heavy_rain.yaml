@@ -25,6 +25,20 @@ automation:
                   message: >-
                     {{ '%.2f' | format(r.amount | float(0)) }} in over the last 15 min, falling at
                     {{ '%.2f' | format(r.rate | float(0)) }} in/h ({{ r.source }}, {{ r.time_text }}).
+          # radar.py's early warning: phone only, no sound, not in the bell. Wrong about half the time.
+          - conditions: "{{ r.kind == 'soon' }}"
+            sequence:
+              - action: notify.mobile_app_matts_iphone
+                data:
+                  title: "{{ 'Test: ' if r.test | default(false) else '' }}Heavy rain possible soon"
+                  message: >-
+                    Radar shows a band coming from the {{ r.from }} at {{ r.mph }} mph, maybe here in 10 to 20 minutes.
+                    About half of these miss.
+                  data:
+                    tag: heavy-rain-soon
+                    push:
+                      sound: none
+                      interruption-level: active
           - conditions: "{{ r.kind == 'down' }}"
             sequence:
               - action: script.notify_matt
