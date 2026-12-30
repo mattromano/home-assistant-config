@@ -17,7 +17,7 @@ A gauge named in ~/.config/rain-views/station.json takes its rain from a public 
 Stdlib only (Python 3.9+), except lightning.py, which needs python3-h5py for the GOES-18 files.
 """
 import bisect, datetime as dt, http.server, json, os, re, shutil, socketserver, sys, threading, time, traceback
-import urllib.request
+import urllib.parse, urllib.request
 from collections import defaultdict
 from zoneinfo import ZoneInfo
 
@@ -34,6 +34,7 @@ PORT = int(os.environ.get("RAIN_PORT", "8770"))
 # lightning distances are measured from them; the page gets a rounded map center.
 HOMES_FILE = os.environ.get("RAIN_HOMES_FILE", os.path.expanduser("~/.config/rain-views/homes.json"))
 STATION_FILE = os.environ.get("RAIN_STATION_FILE", os.path.expanduser("~/.config/rain-views/station.json"))
+HEAVY_FILE = os.environ.get("RAIN_HEAVY_FILE", os.path.expanduser("~/.config/rain-views/heavy.json"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("America/Los_Angeles")
 UA = "rain-views/1.0 (home dashboard)"
@@ -222,8 +223,33 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
     def log_message(self, *a): pass
 
+    # heavy-rain alert (heavy.py): the Echo Shows long-poll /alert
+    heavy = None
+    def answer(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path)
+        if u.path == "/alert/status": return self.answer(self.heavy.status() if self.heavy else {})
+        if u.path != "/alert": return super().do_GET()
+        q = dict(urllib.parse.parse_qsl(u.query))
+        try: secs = float(q.get("wait", 0))
+        except ValueError: secs = 0
+        try: self.answer(self.heavy.wait(q.get("have", ""), secs) if self.heavy else {})
+        except (BrokenPipeError, ConnectionResetError): pass
+
+    def do_POST(self):
+        u = urllib.parse.urlsplit(self.path)
+        if not self.heavy or u.path not in ("/alert/test", "/alert/clear"): return self.answer({"error": "not found"}, 404)
+        if u.path == "/alert/test": self.heavy.test(phone="phone=1" in u.query)
+        else: self.heavy.clear()
+        self.answer({"ok": True})
+
 def serve():
     socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
     with socketserver.ThreadingTCPServer(("", PORT), Handler) as s:
         log(f"serving {OUT_DIR} on :{PORT}"); s.serve_forever()
 
@@ -259,6 +285,13 @@ def main():
         if c and os.path.exists(station_path(g["id"])):
             live[g["id"]] = station.StationStore(c, station_path(g["id"]), fetch, write_atomic, log)
             g.update(source=c["name"], lat=c["lat"], lon=c["lon"])
+    if "2531000" in live and "--once" not in sys.argv:
+        try: hcfg = json.load(open(HEAVY_FILE))
+        except FileNotFoundError: log("no heavy.json: heavy-rain alert off")
+        else:
+            import heavy
+            Handler.heavy = heavy.HeavyRain(cfgs["2531000"], hcfg, os.path.join(STATE_DIR, "heavy.json"), fetch, write_atomic, log)
+            threading.Thread(target=Handler.heavy.run, daemon=True).start()
     bolts = lightning.Lightning(STATE_DIR, {g["id"]: (g["lat"], g["lon"]) for g in GAUGES})
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
     st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}

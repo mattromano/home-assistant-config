@@ -1,0 +1,33 @@
+# Heavy-rain alert: 0.10 in within 15 minutes at the station near home, once per spell (re-arms after 2 h below that).
+# rain-views (rain-views/heavy.py on the 8gigapi) reads the station's live feed every minute and posts here.
+# The Echo Shows show their own card from http://192.168.4.98:8770/alert, so this only does the phone and the bell.
+# Test (Echos + phone): curl -X POST 'http://192.168.4.98:8770/alert/test?phone=1'
+# Reload with automation.reload.
+automation:
+  - id: heavy_rain_alert
+    alias: Heavy rain alert
+    description: Phone push and bell when rain-views reports 0.10 in or more within 15 minutes, or loses both stations.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret heavy_rain_webhook
+        allowed_methods: [POST]
+        local_only: true
+    variables:
+      r: "{{ trigger.json }}"
+    actions:
+      - choose:
+          - conditions: "{{ r.kind == 'now' }}"
+            sequence:
+              - action: script.notify_matt
+                data:
+                  title: "{{ 'Test: ' if r.test | default(false) else '' }}Heavy rain"
+                  message: >-
+                    {{ '%.2f' | format(r.amount | float(0)) }} in over the last 15 min, falling at
+                    {{ '%.2f' | format(r.rate | float(0)) }} in/h ({{ r.source }}, {{ r.time_text }}).
+          - conditions: "{{ r.kind == 'down' }}"
+            sequence:
+              - action: script.notify_matt
+                data:
+                  title: Heavy rain alert is blind
+                  message: No live rain readings from the main or backup station for 30 minutes.

@@ -1,0 +1,163 @@
+"""Heavy-rain alert from the live feed of a public Ambient Weather station (about 1 min behind the rain).
+
+Fires when AMOUNT inches fall within 15 minutes, once per spell: it re-arms after the 15-minute total has stayed below
+that for REARM. The main station is the one in station.json; a backup is read only while the main one's own timestamp
+is over 10 minutes old. The settings live on the Pi only, because they name neighbours' stations and a webhook:
+  ~/.config/rain-views/heavy.json  {"backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>"}
+On a new alert it posts to Home Assistant (packages/heavy_rain.yaml: phone and bell). The Echo Shows long-poll
+GET :8770/alert?wait=25&have=<id>:<rev> themselves. POST /alert/test (LAN) puts up a sample; it goes to the Echos, and
+to the phone too with ?phone=1. POST /alert/clear removes a sample.
+GET /alert/status: how old each station's last reading is and its 15-minute total.
+"""
+import datetime as dt, json, os, threading, time, urllib.request
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("America/Los_Angeles")
+API = "https://lightning.ambientweather.net/devices/"
+WINDOW = 15 * 60
+AMOUNT = 0.10
+REARM = 2 * 3600
+POLL = 60
+SWITCH = 10 * 60                   # main station silent this long: read the backup
+DOWN = 30 * 60                     # no station at all this long: say so, once
+MAX_RATE = 0.12                    # in/min; a faster rise is a glitch or a counter edit
+HOOK = "http://127.0.0.1:8123/api/webhook/"
+
+
+class Gauge:
+    """Rise of one station's running counter over the last 15 minutes."""
+    def __init__(self, name): self.name, self.rows = name, []        # rows: (time, clean running total, raw counter)
+
+    def add(self, t, c):
+        if self.rows and t <= self.rows[-1][0]: return False
+        total = 0.0
+        if self.rows:
+            t0, total, c0 = self.rows[-1]
+            rise = c - c0
+            if rise < 0 or rise > MAX_RATE * max(1, (t - t0) / 60): rise = 0.0      # reset or glitch
+            total += rise
+        self.rows.append((t, total, c))
+        # only readings inside the window count, so a gap in the feed can hide rain but never invents a burst
+        self.rows = [r for r in self.rows if r[0] >= t - WINDOW]
+        return True
+
+    @property
+    def t(self): return self.rows[-1][0] if self.rows else 0
+
+    def amount(self): return self.rows[-1][1] - self.rows[0][1] if self.rows else 0.0
+
+    def rate(self):
+        """in/h over the last 5 minutes or so"""
+        if len(self.rows) < 2: return 0.0
+        t1, v1, _ = self.rows[-1]
+        t0, v0, _ = next(r for r in self.rows if r[0] >= t1 - 330)
+        return (v1 - v0) / (t1 - t0) * 3600 if t1 - t0 >= 240 else self.amount() / max(300, t1 - self.rows[0][0]) * 3600
+
+
+class HeavyRain:
+    def __init__(self, main, cfg, state_path, fetch, write_atomic, log):
+        self.main, self.cfg, self.path = main, cfg, state_path
+        self.fetch, self.write_atomic, self.log = fetch, write_atomic, log
+        self.gauges = {"main": Gauge(main["name"].split(" (")[0]), "backup": Gauge(cfg.get("backup", {}).get("name", ""))}
+        self.cond = threading.Condition()
+        self.alert, self.last_heavy, self.rev = {}, 0, 0
+        self.heard, self.down_sent = time.time(), False
+        self.outbox = []
+        try:
+            j = json.load(open(state_path)); self.alert, self.last_heavy = j["alert"], j["last_heavy"]
+            self.rev = self.alert.get("rev", 0)
+        except (FileNotFoundError, ValueError, KeyError): pass
+
+    def save(self): self.write_atomic(self.path, json.dumps({"alert": self.alert, "last_heavy": self.last_heavy}))
+
+    def publish(self, alert):
+        with self.cond:
+            self.rev += 1
+            self.alert = dict(alert, rev=self.rev) if alert else {}
+            self.save(); self.cond.notify_all()
+
+    # ---- readings
+    def read(self, key, st):
+        L = json.loads(self.fetch(API + st["mac"], timeout=20, accept="application/json"))["lastData"]
+        return self.gauges[key].add(L["dateutc"] / 1000, float(L[st["counter"]]))
+
+    def step(self, now):
+        """One poll. The main station decides unless it has gone quiet."""
+        key, new = "main", False
+        try: new = self.read("main", self.main)
+        except Exception as e: self.log("heavy: main station:", repr(e)[:120])
+        if now - self.gauges["main"].t > SWITCH and self.cfg.get("backup"):
+            try: new = self.read("backup", self.cfg["backup"]); key = "backup"
+            except Exception as e: self.log("heavy: backup station:", repr(e)[:120])
+        newest = max(g.t for g in self.gauges.values())
+        if now - newest < SWITCH: self.heard, self.down_sent = now, False
+        elif now - self.heard > DOWN and not self.down_sent:
+            self.down_sent = True; self.send({"kind": "down"})
+        if new and now - self.gauges[key].t < SWITCH: self.judge(self.gauges[key])
+
+    def judge(self, g):
+        amt, a = g.amount(), self.alert
+        heavy = amt >= AMOUNT - 0.0051                      # as rounded to hundredths, like the page and the backtest
+        if heavy:
+            fresh = g.t - self.last_heavy > REARM
+            self.last_heavy = g.t
+            if fresh:
+                a = {"id": f"rain-{int(g.t)}", "kind": "now", "time": g.t}
+                self.fill(a, g, amt); self.publish(a); self.send(self.alert)
+                self.log(f"heavy: ALERT {amt:.2f} in / 15 min at {g.name}")
+                return
+            self.save()
+        if a and not a.get("test") and g.t - a["time"] < 1800 and g.t > a["updated"]:
+            b = dict(a); self.fill(b, g, amt); self.publish(b)      # keeps an open Echo card current
+
+    @staticmethod
+    def fill(a, g, amt):
+        a.update(updated=g.t, amount=round(amt, 2), peak=max(a.get("peak", 0), round(amt, 2)), rate=round(g.rate(), 2), source=g.name,
+                 time_text=dt.datetime.fromtimestamp(g.t, TZ).strftime("%-I:%M %p"))
+
+    # ---- Home Assistant
+    def send(self, body):
+        self.outbox.append((time.time(), dict(body)))
+
+    def flush(self):
+        while self.outbox:
+            t, body = self.outbox[0]
+            if time.time() - t < 900:              # HA restarting: keep trying for 15 min
+                try:
+                    req = urllib.request.Request(HOOK + self.cfg["webhook"], json.dumps(body).encode(), {"Content-Type": "application/json"})
+                    urllib.request.urlopen(req, timeout=10).close()
+                except Exception as e: self.log("heavy: Home Assistant:", repr(e)[:120]); return
+            self.outbox.pop(0)
+
+    def run(self):
+        while True:
+            t0 = time.time()
+            try: self.step(t0)
+            except Exception as e: self.log("heavy: step failed:", repr(e)[:200])
+            self.flush()
+            time.sleep(max(5, POLL - (time.time() - t0)))
+
+    # ---- HTTP (called from rain_views.Handler)
+    def wait(self, have, seconds):
+        """The current alert ({} if none, or older than 30 min), held until it differs from `have` (id:rev)."""
+        end = time.time() + min(max(seconds, 0), 30)
+        with self.cond:
+            while True:
+                a = self.alert
+                if a and time.time() - a["updated"] > 1800: a = {}
+                left = end - time.time()
+                if f"{a.get('id', '')}:{a.get('rev', 0)}" != have or left <= 0: return a
+                self.cond.wait(left)
+
+    def status(self):
+        now = time.time()
+        return {k: {"age_s": round(now - g.t) if g.t else None, "readings": len(g.rows), "in_15min": round(g.amount(), 3)} for k, g in self.gauges.items()}
+
+    def test(self, phone=False):
+        g = Gauge("Sample"); now = time.time(); a = {"id": f"test-{int(now)}", "kind": "now", "time": now, "test": True}
+        self.fill(a, g, 0.12); a.update(updated=now, rate=0.54, time_text=dt.datetime.fromtimestamp(now, TZ).strftime("%-I:%M %p"))
+        self.publish(a)
+        if phone: self.send(self.alert); self.flush()
+
+    def clear(self):
+        if self.alert.get("test"): self.publish({})
