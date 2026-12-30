@@ -290,7 +290,8 @@ def main():
         except FileNotFoundError: log("no heavy.json: heavy-rain alert off")
         else:
             import heavy
-            Handler.heavy = heavy.HeavyRain(cfgs["2531000"], hcfg, os.path.join(STATE_DIR, "heavy.json"), fetch, write_atomic, log)
+            Handler.heavy = heavy.HeavyRain(cfgs["2531000"], hcfg, os.path.join(STATE_DIR, "heavy.json"), fetch, write_atomic, log,
+                                               os.path.join(OUT_DIR, "now.json"))
             threading.Thread(target=Handler.heavy.run, daemon=True).start()
     bolts = lightning.Lightning(STATE_DIR, {g["id"]: (g["lat"], g["lon"]) for g in GAUGES})
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()

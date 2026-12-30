@@ -238,7 +238,7 @@ footer { margin-top: 22px; color: var(--faint); font-size: 12.5px; display: flex
 "use strict";
 const TZ = "America/Los_Angeles", HOUR = 3600e3, DAY = 24 * HOUR, NS = "http://www.w3.org/2000/svg";
 const $ = (s, r = document) => r.querySelector(s);
-const feeds = { rain: null, lax: null, net: null };
+const feeds = { rain: null, live: null, lax: null, net: null };
 const fetched = {};
 let history24 = null;
 
@@ -527,10 +527,12 @@ function renderRain() {
   const storm = d.storms[d.storms.length - 1];
   const sr = num("sensor.rain_stevenson_ranch_season"), srPct = num("sensor.rain_stevenson_ranch_percent_of_normal");
   const qpf48 = (d.forecast.qpf || []).filter((q) => pac(q.start) + q.hours * HOUR > Date.now() && pac(q.start) < Date.now() + 2 * DAY).reduce((a, q) => a + (q.in || 0), 0);
+  const lv = feeds.live, wetNow = lv && lv.raining && !lv.stale && Date.now() / 1000 - lv.time < 900;   // rain-views' live 1-minute feed
   box.innerHTML = `<div class="facts">
     <div class="fact"><div class="v">${r2(d.now.season)}<small>in</small></div><div class="l">This season, since Oct 1</div></div>
     <div class="fact"><div class="v">${r2(lastByNow)}<small>in</small></div><div class="l">Last season by this date</div></div>
-    <div class="fact"><div class="v">${d.lastTip ? esc(ago(pac(d.lastTip)).replace(" ago", "")) : "—"}</div><div class="l">Since the last drop</div></div>
+    ${wetNow ? `<div class="fact"><div class="v" style="color:var(--blue)">${r2(lv.rate)}<small>in/h</small></div><div class="l">Raining now, ${r2(lv.in_15min)} in over 15 min</div></div>`
+      : `<div class="fact"><div class="v">${d.lastTip ? esc(ago(pac(d.lastTip)).replace(" ago", "")) : "—"}</div><div class="l">Since the last drop</div></div>`}
     ${sr === null ? "" : `<div class="fact"><div class="v">${srPct === null ? r2(sr) + "<small>in</small>" : Math.round(srPct) + "<small>%</small>"}</div><div class="l">Stevenson Ranch, of a normal season</div></div>`}
   </div>
   <div class="legend"><span><i class="line" style="background:var(--blue)"></i>This season</span><span><i class="line" style="background:var(--context)"></i>Last season, ${r2(lastTotal)} in total</span></div>
@@ -815,7 +817,7 @@ function renderFoot() {
 }
 async function getJSON(url) { const r = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
 async function loadFeeds() {
-  const jobs = [["rain", "/local/rain/data.json"], ["lax", "/local/lax/state.json"], ["net", "/local/network/data.json"]];
+  const jobs = [["rain", "/local/rain/data.json"], ["live", "/local/rain/now.json"], ["lax", "/local/lax/state.json"], ["net", "/local/network/data.json"]];
   const fails = [];
   await Promise.all(jobs.map(async ([k, u]) => { try { feeds[k] = await getJSON(u); } catch (e) { fails.push(k); } }));
   fetched.err = fails.length ? `Couldn't refresh: ${fails.join(", ")}` : "";

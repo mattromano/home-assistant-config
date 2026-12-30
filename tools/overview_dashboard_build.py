@@ -135,8 +135,8 @@ rain = {"type": "grid", "cards": [
     half(tile("sensor.rain_el_segundo_24h", "El Segundo 24h", "mdi:weather-rainy")),
     half(tile("sensor.rain_stevenson_ranch_season", "Stevenson Ranch season", "mdi:water")),
     half(tile("sensor.rain_stevenson_ranch_percent_of_normal", "Stevenson % of normal", "mdi:percent")),
-    half(tile("sensor.rain_el_segundo_rate_15m", "Raining now", "mdi:weather-pouring", color=BLUE,
-              visibility=[{"condition": "numeric_state", "entity": "sensor.rain_el_segundo_rate_15m", "above": 0}])),
+    half(tile("sensor.rain_el_segundo_rate_now", "Raining now", "mdi:weather-pouring", color=BLUE,
+              visibility=[{"condition": "state", "entity": "binary_sensor.raining_in_el_segundo", "state": "on"}])),
     half(tile("sensor.el_segundo_yard_lightning_counter", "Lightning (El Segundo)", "mdi:flash", color=ORANGE,
               visibility=lightning_seen("sensor.el_segundo_yard_lightning_counter"))),
     half(tile("sensor.el_segundo_yard_lightning_distance", "Nearest strike", "mdi:map-marker-distance", color=ORANGE,
@@ -203,7 +203,7 @@ f1 = {"type": "grid", "cards": [
 
 # The main view is the home-views page (home-views/index.html, served from www/home/) in one full-height frame.
 # Bump PAGE_VERSION after editing it: HA's /local caches files for 31 days.
-PAGE_VERSION = 9
+PAGE_VERSION = 10
 page = {"title": "Home", "path": "home", "icon": "mdi:home", "type": "panel",
         "cards": [{"type": "iframe", "url": f"/local/home/index.html?v={PAGE_VERSION}"}]}
 

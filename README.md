@@ -259,6 +259,9 @@ storm log, season race, calendar, storm intensity and rain clock.
   silent for 10 min. Goes to the phone and bell through `script.notify_matt`; the Echo Shows long-poll `:8770/alert` for their card.
   Settings are on the Pi only (`~/.config/rain-views/heavy.json`: backup station and webhook id, same id as `heavy_rain_webhook`
   in secrets.yaml). Test: `curl -X POST 'http://192.168.4.98:8770/alert/test?phone=1'`; health: `:8770/alert/status`.
+- **Live rain rate** (`now.json`, written by `heavy.py` every minute; `packages/rain_now.yaml`): `sensor.rain_el_segundo_rate_now` (in/h over
+  the last 5 min, 10 in light rain) and `binary_sensor.raining_in_el_segundo` (rain in the last 15 min). Shown only while it rains on
+  the Rain dashboard (gauge), the rain report, the home page and Tiles tab, the TV rain screen and the Echo Shows.
 - **Radar early warning** (`rain-views/radar.py`): while it is stormy, reads NOAA's MRMS rain rate every 6 minutes, follows the
   storm's motion back from home (`home` in heavy.json) and sends a silent phone push when heavy rain may arrive in 10 to 20 min.
   Backtest on 24 bursts (rainy hours only, threshold picked on the same data): 12 warned, 16 min ahead (median), 15 false alarms.

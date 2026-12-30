@@ -16,6 +16,38 @@
               "icon": "mdi:weather-pouring"
             },
             {
+              "type": "gauge",
+              "entity": "sensor.rain_el_segundo_rate_now",
+              "name": "Raining now in El Segundo",
+              "needle": true,
+              "min": 0,
+              "max": 1,
+              "segments": [
+                {
+                  "from": 0,
+                  "color": "#9ec9f5"
+                },
+                {
+                  "from": 0.1,
+                  "color": "#3987e5"
+                },
+                {
+                  "from": 0.3,
+                  "color": "#e8862e"
+                }
+              ],
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "binary_sensor.raining_in_el_segundo",
+                  "state": "on"
+                }
+              ],
+              "grid_options": {
+                "columns": "full"
+              }
+            },
+            {
               "type": "horizontal-stack",
               "grid_options": {
                 "columns": "full"
@@ -6734,7 +6766,7 @@
       "cards": [
         {
           "type": "iframe",
-          "url": "/local/rain/index.html?v=12&skin=ha"
+          "url": "/local/rain/index.html?v=13&skin=ha"
         }
       ]
     }

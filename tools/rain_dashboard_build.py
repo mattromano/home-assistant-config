@@ -87,7 +87,7 @@ hist = {"type": "grid", "column_span": 2,
 # Full rain report from the rain-views service (rain-views/), on its own full-height "Report" tab.
 # The page lives in www/rain and HA caches /local files for 31 days, so bump PAGE_VERSION whenever
 # index.html changes. skin=ha matches HA's own background and card colors.
-PAGE_VERSION = 11
+PAGE_VERSION = 13
 REPORT = f"/local/rain/index.html?v={PAGE_VERSION}&skin=ha"
 now["cards"].append({"type": "button", "name": "Open rain report", "icon": "mdi:chart-box-outline",
                      "show_state": False, "tap_action": {"action": "navigate", "navigation_path": "/rain-el-segundo/report"},
@@ -124,7 +124,11 @@ for c in now_cards:
         ents = c["card"]["entities"]; i = next(k for k, e in enumerate(ents) if e.get("entity") == "sensor.rain_stevenson_ranch_season")
         ents[i + 1:i + 1] = [{"entity": "sensor.rain_stevenson_ranch_percent_of_normal", "name": "Season % of normal"},
                              {"entity": "sensor.rain_stevenson_ranch_season_normal", "name": "Season normal"}]
-now = dict(now, cards=[heading, gauge_row] + now_cards)
+# Live rate from the station's 1-minute feed (packages/rain_now.yaml), only while it rains, whichever gauge is picked
+live = {"type": "gauge", "entity": "sensor.rain_el_segundo_rate_now", "name": "Raining now in El Segundo", "needle": True, "min": 0, "max": 1,
+        "segments": [{"from": 0, "color": "#9ec9f5"}, {"from": 0.1, "color": "#3987e5"}, {"from": 0.3, "color": "#e8862e"}],
+        "visibility": [{"condition": "state", "entity": "binary_sensor.raining_in_el_segundo", "state": "on"}], **FULL}
+now = dict(now, cards=[heading, live, gauge_row] + now_cards)
 hist = dict(hist, cards=hist["cards"][:1] + gauge_cards(hist["cards"][1:]))
 # the range/mode/grain helpers are shared, so their rows only need one copy: drop the duplicates
 seen, dedup = set(), []
