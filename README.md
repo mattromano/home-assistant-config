@@ -254,6 +254,15 @@ storm log, season race, calendar, storm intensity and rain clock.
   (`{"<gauge id>": {"mac", "name", "counter", "lat", "lon", "since"}}`, kept on the Pi, not in this public repo) takes its rain
   from that Ambient station. Load its history once with `python3 station.py <gauge id>`, then restart the service. Without
   the file or the loaded history, the gauge uses its county tip log.
+- **Heavy-rain alert** (`rain-views/heavy.py`, `packages/heavy_rain.yaml`): reads the station's live feed every minute and fires
+  at 0.10 in within 15 minutes, once per spell (re-arms after 2 h below that). A backup station takes over when the main one is
+  silent for 10 min. Goes to the phone and bell through `script.notify_matt`; the Echo Shows long-poll `:8770/alert` for their card.
+  Settings are on the Pi only (`~/.config/rain-views/heavy.json`: backup station and webhook id, same id as `heavy_rain_webhook`
+  in secrets.yaml). Test: `curl -X POST 'http://192.168.4.98:8770/alert/test?phone=1'`; health: `:8770/alert/status`.
+- **Radar early warning** (`rain-views/radar.py`): while it is stormy, reads NOAA's MRMS rain rate every 6 minutes, follows the
+  storm's motion back from home (`home` in heavy.json) and sends a silent phone push when heavy rain may arrive in 10 to 20 min.
+  Backtest on 24 bursts (rainy hours only, threshold picked on the same data): 12 warned, 16 min ahead (median), 15 false alarms.
+  `~/.local/state/rain-views/heavy-log.jsonl` keeps every warning and real alert, to score it at the end of the season.
 - `mockups/rain-views.html` is the static mockup the page grew from.
 
 ## Lightning
