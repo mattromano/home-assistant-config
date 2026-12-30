@@ -262,9 +262,11 @@ storm log, season race, calendar, storm intensity and rain clock.
 - **Live rain rate** (`now.json`, written by `heavy.py` every minute; `packages/rain_now.yaml`): `sensor.rain_el_segundo_rate_now` (in/h over
   the last 5 min, 10 in light rain) and `binary_sensor.raining_in_el_segundo` (rain in the last 15 min). Shown only while it rains on
   the Rain dashboard (gauge), the rain report, the home page and Tiles tab, the TV rain screen and the Echo Shows.
-- **Radar early warning** (`rain-views/radar.py`): while it is stormy, reads NOAA's MRMS rain rate every 6 minutes, follows the
-  storm's motion back from home (`home` in heavy.json) and sends a silent phone push when heavy rain may arrive in 10 to 20 min.
-  Backtest on 24 bursts (rainy hours only, threshold picked on the same data): 12 warned, 16 min ahead (median), 15 false alarms.
+- **Radar early warnings** (`rain-views/radar.py`, `neighbours.py`): while it is stormy, reads NOAA's MRMS rain rate every 6 minutes and
+  follows the storm's motion back from home. Two levels, phone only: **likely in about X min** (radar corrected by what ~40 public
+  stations measured in the last half hour, with a sound) and **possible in about X min** (radar alone, silent). Replay on 24 bursts,
+  limits picked on the same data: likely warned of 8, 15 min ahead, its 6 others all brought decent rain; both levels together 13.
+  Station list, map box and `home` are in heavy.json on the Pi.
   `~/.local/state/rain-views/heavy-log.jsonl` keeps every warning and real alert, to score it at the end of the season.
 - `mockups/rain-views.html` is the static mockup the page grew from.
 

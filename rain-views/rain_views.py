@@ -297,8 +297,9 @@ def main():
     if "--once" not in sys.argv: threading.Thread(target=bolts.run, daemon=True).start()
     local = {"stormy": False}      # rain or a real chance of it at El Segundo itself, for the radar warning
     if Handler.heavy and hcfg.get("home"):
-        import radar
-        Handler.heavy.radar = radar.Radar(hcfg["home"], Handler.heavy, lambda: local["stormy"], log)
+        import neighbours, radar
+        Handler.heavy.radar = radar.Radar(hcfg["home"], Handler.heavy, lambda: local["stormy"], log,
+                                          neighbours.Neighbours(hcfg, fetch) if hcfg.get("neighbours") else None)
         threading.Thread(target=Handler.heavy.radar.run, daemon=True).start()
     st = {g["id"]: {"store": Store(g), "forecast": None, "nws_at": 0, "status": {}} for g in GAUGES}
     normals = {}

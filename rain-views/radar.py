@@ -1,10 +1,14 @@
-"""Early "heavy rain possible" warning from NOAA's MRMS radar rain rate (1 km grid, public S3 bucket).
+"""Early heavy-rain warnings from NOAA's MRMS radar rain rate (1 km grid, public S3 bucket).
 
 Every 6 minutes while it is stormy: take the storm's motion from the last half hour of radar (cross-correlation), look
-back along that path from home, and warn when the average rain rate due to arrive in the next 6 to 21 minutes reaches
-RATE. Radar reads low here, so RATE is far below what counts as heavy at the station.
-Backtest, Nov 2025 to Dec 2026, rainy hours only and with RATE picked on the same data: 12 of 24 heavy bursts warned,
-16 min ahead (median), 15 false alarms. So about half of these are wrong; heavy.py's gauge alert is the real one.
+back along that path from home, and take the average rain rate due to arrive in the next 6 to 21 minutes. Two levels:
+  possible  that rate reaches RATE. Radar reads low here, so RATE is far below what counts as heavy at the station.
+  likely    the rate times the gauge/radar ratio reaches LIKELY. The ratio compares the rain the stations around home
+            measured over the last half hour (neighbours.py) with what radar saw at the same spots.
+Replay of this code, Nov 2025 to Dec 2026, rainy hours only, with the limits picked on the same data (24 heavy bursts):
+likely warned of 8, 15 min ahead (median), and its 6 other alerts all brought decent rain; the two levels together
+warned of 13, with 20 others, 12 of them wrong. The time was within 5 min for 5 of 13 and within 10 for 10. Stations can't
+warn on their own: heavy rain comes in off the ocean, and 18 of the 24 bursts had no station upwind.
 Home's position is in ~/.config/rain-views/heavy.json ("home": [lat, lon]) and is only used here, never sent.
 Needs numpy and Pillow (the GRIB2 files hold a PNG).
 """
@@ -16,6 +20,7 @@ Image.MAX_IMAGE_PIXELS = None      # the national grid is 7000 x 3500
 URL = "https://noaa-mrms-pds.s3.amazonaws.com/CONUS/PrecipRate_00.00/{t:%Y%m%d}/MRMS_PrecipRate_00.00_{t:%Y%m%d-%H%M}00.grib2.gz"
 STEP = 360
 RATE = 0.15                        # in/h, mean along the path
+LIKELY = 0.35                      # in/h, after the gauge/radar correction
 REARM = 2 * 3600
 C = 80                             # half-width of the window around home, in 0.01 degree cells
 KY = 1.112                         # km per cell north-south
@@ -46,26 +51,40 @@ def shift(a, b):
 
 
 def outlook(shifts, frame, lat):
-    """(mean rate due in 6 to 21 min or None, direction it comes from, mph)"""
+    """(mean rate due in 6 to 21 min or None, direction it comes from, mph, minutes from the scan to the heaviest rain)"""
     kx = KY * math.cos(math.radians(lat))
     run = 27 * 1.609 / 10 * math.cos(math.radians(45)); dy, dx = -run / KY, run / kx      # default: from the SW at 27 mph
     w = [s for s in shifts if s is not None]
     if len(w) >= 2:
         m = sum(w) / len(w); j, i = np.unravel_index(m.argmax(), m.shape)
         if m.max() > .55 and (j, i) != (14, 14): dy, dx = j - 14, i - 14
-    v = []
-    for lead in range(6, 22, 3):
+    v, path = [], []
+    for lead in range(3, 46, 3):
         y, x = int(round(C - dy * lead / 6)), int(round(C - dx * lead / 6))
-        if 2 <= y <= 2 * C - 2 and 2 <= x <= 2 * C - 2: v.append(frame[y - 1:y + 2, x - 1:x + 2].mean())
+        if not (2 <= y <= 2 * C - 2 and 2 <= x <= 2 * C - 2): continue
+        m = frame[y - 1:y + 2, x - 1:x + 2].mean(); path.append((m, -lead))
+        if 6 <= lead <= 21: v.append(m)
+    peak = -max(path)[1] if path else None
     ex, ny = dx * kx, -dy * KY
     frm = FROM[round(math.degrees(math.atan2(-ex, -ny)) / 45) % 8]
-    return (float(np.mean(v)) if v else None), frm, round(math.hypot(ex, ny) * 10 / 1.609)
+    return (float(np.mean(v)) if v else None), frm, round(math.hypot(ex, ny) * 10 / 1.609), peak
+
+
+def gauge_ratio(rises, frames, home):
+    """How much more rain the stations measured than radar saw above them (0.5 to 4), or None when it's too dry to tell."""
+    gauge = radar = 0.0
+    for lat, lon, inches, hours in rises:
+        y, x = int(round(C - (lat - home[0]) / .01)), int(round(C + (lon - home[1]) / .01))
+        if not (1 <= y <= 2 * C - 1 and 1 <= x <= 2 * C - 1): continue
+        gauge += inches; radar += hours * float(np.mean([f[y - 1:y + 2, x - 1:x + 2].mean() for f in frames]))
+    return None if gauge + radar < .05 else min(4.0, max(.5, (gauge + .05) / (radar + .05)))
 
 
 class Radar:
-    def __init__(self, home, heavy, stormy, log):
-        self.home, self.heavy, self.stormy, self.log = home, heavy, stormy, log
-        self.frames, self.shifts, self.last_hit, self.latest = {}, {}, 0, None
+    def __init__(self, home, heavy, stormy, log, near=None):
+        self.home, self.heavy, self.stormy, self.log, self.near = home, heavy, stormy, log, near
+        self.frames, self.shifts, self.latest = {}, {}, None
+        self.last_hit = {"possible": 0, "likely": 0}
 
     def load(self, s):
         """Frame for slot s; False while it isn't published yet."""
@@ -82,15 +101,24 @@ class Radar:
         for q in range(s - 5 * STEP, s + 1, STEP):
             if q not in self.shifts and q in self.frames and q - STEP in self.frames:
                 self.shifts[q] = shift(self.frames[q - STEP], self.frames[q])
-        rate, frm, mph = outlook([self.shifts.get(q) for q in range(s - 5 * STEP, s + 1, STEP)], self.frames[s], self.home[0])
+        rate, frm, mph, peak = outlook([self.shifts.get(q) for q in range(s - 5 * STEP, s + 1, STEP)], self.frames[s], self.home[0])
         for d in (self.frames, self.shifts):
             for q in [q for q in d if q < s - 6 * STEP]: del d[q]
-        self.latest = {"scan": s, "rate": None if rate is None else round(rate, 3), "from": frm, "mph": mph}
-        if rate is None or rate < RATE: return None
-        fresh, self.last_hit = s - self.last_hit > REARM, s
+        frames = [self.frames[q] for q in range(s - 4 * STEP, s + 1, STEP) if q in self.frames]
+        ratio = gauge_ratio(self.near.rises(now), frames, self.home) if self.near and len(frames) >= 4 else None
+        eta = None if peak is None else max(5, int(5 * round((peak - (now - s) / 60) / 5)))      # to the nearest 5 min
+        self.latest = {"scan": s, "rate": None if rate is None else round(rate, 3), "ratio": ratio and round(ratio, 2),
+                       "from": frm, "mph": mph, "eta": eta}
+        if rate is None: return None
+        fresh = {}
+        for level, on in (("possible", rate >= RATE), ("likely", rate * (ratio or 1) >= LIKELY)):
+            fresh[level] = on and s - self.last_hit[level] > REARM
+            if on: self.last_hit[level] = s
         # already pouring, or it was in the last 2 h: the gauge alert has this one
-        if not fresh or now - self.heavy.last_heavy < REARM: return None
-        return dict(self.latest, kind="soon", time=now)
+        if now - self.heavy.last_heavy < REARM: return None
+        # "likely" may follow "possible", never the other way round
+        level = "likely" if fresh["likely"] else "possible" if fresh["possible"] and s - self.last_hit["likely"] > REARM else None
+        return dict(self.latest, kind="soon", level=level, time=now) if level else None
 
     def run(self):
         done = 0
@@ -100,9 +128,12 @@ class Radar:
                 if self.stormy() and s != done and now - s < 900:
                     for q in range(s - 6 * STEP, s, STEP): self.load(q)
                     if self.load(s):
+                        if self.near:
+                            try: self.near.poll(time.time())
+                            except Exception as e: self.log("radar: neighbours:", repr(e)[:120])
                         done = s; a = self.judge(s, time.time())
                         if a:
-                            self.log(f"radar: heavy rain possible, {a['rate']} in/h from the {a['from']} at {a['mph']} mph")
+                            self.log(f"radar: heavy rain {a['level']} in {a['eta']} min, {a['rate']} in/h x {a['ratio']} from the {a['from']} at {a['mph']} mph")
                             self.heavy.record(a); self.heavy.send(a); self.heavy.flush()
             except Exception as e: self.log("radar:", repr(e)[:200])
             time.sleep(20)
