@@ -4,7 +4,7 @@ Fires when AMOUNT inches fall within 15 minutes, once per spell: it re-arms afte
 that for REARM. The main station is the one in station.json; a backup is read only while the main one's own timestamp
 is over 10 minutes old. The settings live on the Pi only, because they name neighbours' stations and a webhook:
   ~/.config/rain-views/heavy.json  {"backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>",
-                                   "home": [lat, lon]}  (home: only for radar.py, the early warning)
+                                   "home": [lat, lon], "neighbours": [...], "box": [...]}  (these: radar.py, neighbours.py)
 On a new alert it posts to Home Assistant (packages/heavy_rain.yaml: phone and bell). The Echo Shows long-poll
 GET :8770/alert?wait=25&have=<id>:<rev> themselves. POST /alert/test (LAN) puts up a sample; it goes to the Echos, and
 to the phone too with ?phone=1. POST /alert/clear removes a sample.

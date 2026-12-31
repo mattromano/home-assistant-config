@@ -25,20 +25,22 @@ automation:
                   message: >-
                     {{ '%.2f' | format(r.amount | float(0)) }} in over the last 15 min, falling at
                     {{ '%.2f' | format(r.rate | float(0)) }} in/h ({{ r.source }}, {{ r.time_text }}).
-          # radar.py's early warning: phone only, no sound, not in the bell. Wrong about half the time.
+          # radar.py's early warnings: phone only, not in the bell. "likely" has a sound at any hour; "possible" is silent and
+          # wrong about half the time. One notification: "likely" replaces "possible".
           - conditions: "{{ r.kind == 'soon' }}"
             sequence:
               - action: notify.mobile_app_matts_iphone
                 data:
-                  title: "{{ 'Test: ' if r.test | default(false) else '' }}Heavy rain possible soon"
+                  title: "{{ 'Test: ' if r.test | default(false) else '' }}Heavy rain {{ r.level | default('possible') }} in about {{ r.eta | default(15) }} min"
                   message: >-
-                    Radar shows a band coming from the {{ r.from }} at {{ r.mph }} mph, maybe here in 10 to 20 minutes.
-                    About half of these miss.
+                    {% if r.level | default('possible') == 'likely' %}Radar and nearby stations show heavy rain coming from the
+                    {{ r.from }} at {{ r.mph }} mph. The time is rough, often off by up to 10 minutes.
+                    {% else %}Radar shows a band coming from the {{ r.from }} at {{ r.mph }} mph. About half of these miss.{% endif %}
                   data:
                     tag: heavy-rain-soon
-                    push:
-                      sound: none
-                      interruption-level: active
+                    push: >-
+                      {{ {'sound': 'default', 'interruption-level': 'time-sensitive'} if r.level | default('possible') == 'likely'
+                         else {'sound': 'none', 'interruption-level': 'active'} }}
           - conditions: "{{ r.kind == 'down' }}"
             sequence:
               - action: script.notify_matt
