@@ -45,3 +45,38 @@ rest:
           {%- if m -%}{%- set f = m[0] -%}
           {{ (f.callsign or f.reg or 'Unknown') ~ ' · ' ~ {'takeoff': 'took off', 'landing': 'landed', 'goaround': 'went around'}.get(f.kind, f.kind) ~ ' ' ~ f.runway }}
           {%- else -%}None yet{%- endif -%}
+      # "reverse" = east operations: three takeoffs in a row to the east, by different planes, helicopters ignored
+      - name: LAX operations
+        unique_id: lax_runways_operations
+        icon: mdi:swap-horizontal
+        availability: "{{ value_json.ops is defined }}"
+        value_template: "{{ 'reverse' if value_json.ops.reverse else 'normal' }}"
+        json_attributes_path: "$.ops"
+        json_attributes: [since]
+
+automation:
+  - id: lax_reverse_ops_alert
+    alias: LAX reverse ops alert
+    description: Phone push and bell when LAX switches to reverse (east) operations, and when it goes back to normal.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: sensor.lax_operations
+        to: [reverse, normal]
+    conditions:
+      # a real switch, not a restart of Home Assistant or the tracker: it began in the last 2 h and hasn't been sent yet
+      - condition: template
+        value_template: >-
+          {% set since = trigger.to_state.attributes.since | default(none) %}
+          {% set last = this.attributes.last_triggered %}
+          {{ since is not none and now() - (since | as_datetime | as_local) < timedelta(hours=2)
+             and (last is none or (since | as_datetime | as_local) > last) }}
+    variables:
+      began: "{{ (trigger.to_state.attributes.since | as_datetime | as_local).strftime('%-I:%M %p') }}"
+    actions:
+      - action: script.notify_matt
+        data:
+          title: "{{ 'LAX switched to reverse ops' if trigger.to_state.state == 'reverse' else 'LAX is back to normal ops' }}"
+          message: >-
+            {% if trigger.to_state.state == 'reverse' %}Planes started taking off to the east at {{ began }}, landing from over the ocean.
+            {% else %}Planes started taking off to the west again at {{ began }}.{% endif %}

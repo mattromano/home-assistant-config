@@ -331,6 +331,10 @@ LAX section and `sensor.lax_go_arounds_today` / `sensor.lax_go_arounds_typical_b
 - **Checked against the live log.** On UTC 2026-12-03 the replay caught both airline go-arounds the live tracker
   saw (AAL1996 and AAL1663), within seconds of the live times. It also matched 109 of the 110 takeoffs logged live.
 
+- **Reverse ops alert** (`Ops` in `lax_runways.py`, `packages/lax_runways.yaml`): phone and bell when LAX switches to east operations and back.
+  Three takeoffs in a row the other way, by different planes; helicopters and landings are ignored. Replayed on Dec 3-31, 2026: both real
+  switches, known 5 to 6 minutes after the first eastbound takeoff, and no false ones. `sensor.lax_operations` is `normal` or `reverse`.
+
 ## Network dashboard
 `tools/network_dashboard_build.py` generates `dashboards/home-network.json` (the **Network** sidebar dashboard,
 `/home-network`, sections view) and the websocket commands that set it up: register the card, create the dashboard,

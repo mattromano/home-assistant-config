@@ -294,13 +294,35 @@ def event(m):
     if m["kind"] == "goaround": e["from"] = (m.get("goAround") or {}).get("alt"); e["at"] = (m.get("goAround") or {}).get("at")
     return e
 
+# Police, news and medical helicopters lift off along the runways in any direction: they say nothing about the flow.
+HELICOPTERS = {"AS50", "AS55", "AS65", "A109", "A139", "A169", "B06", "B06T", "B407", "B412", "B429", "B505", "BK17", "EC20", "EC30", "EC35",
+               "EC45", "EC55", "H500", "H60", "H47", "MD52", "MD60", "R22", "R44", "R66", "S76", "S92", "V22"}
+
+class Ops:
+    """Normal (west) or reverse (east) operations, for the phone alert: switches when SWITCH takeoffs in a row, by
+    different planes within an hour, go the other way. Takeoffs only, because planes land from over the ocean every
+    night from about midnight to 6:30 whatever the flow. Checked on Dec 3-31, 2026: the two real switches (Dec 15
+    0:15 to 3:10, Dec 30 6:06 to 12:33) and nothing else."""
+    SWITCH = 3
+
+    def __init__(self): self.dir, self.since, self.run = "west", None, []
+
+    def feed(self, e):
+        if e["kind"] != "takeoff" or e.get("mil") or e.get("type") in HELICOPTERS: return
+        d = "west" if e["runway"].startswith("25") else "east"
+        if d == self.dir: self.run = []; return
+        t = dt.datetime.fromisoformat(e["t"])
+        self.run = [r for r in self.run if t - r[0] < dt.timedelta(hours=1) and r[1] != e["hex"]] + [(t, e["hex"])]
+        if len(self.run) >= self.SWITCH: self.dir, self.since, self.run = d, self.run[0][0].isoformat(timespec="seconds"), []
+
+
 def flow_of(events, now):
     """Which way LAX is running now, 'west' or 'east', from finished movements of every kind (oldest first), or None.
     The newest takeoffs decide (overnight over-ocean arrivals on the 7s don't make it east flow); with no takeoff in
     the last 45 minutes, the newest landings do."""
     since = dt.datetime.fromtimestamp(now - 45 * 60, TZ).replace(tzinfo=None).isoformat(timespec="seconds")
     for kind in ("takeoff", "landing"):
-        last = [e["runway"] for e in events if e["kind"] == kind and e["t"] >= since][-5:]
+        last = [e["runway"] for e in events if e["kind"] == kind and e["t"] >= since and e.get("type") not in HELICOPTERS][-5:]
         if last: return "west" if 2 * sum(r.startswith("25") for r in last) > len(last) else "east"
     return None
 
@@ -323,9 +345,14 @@ class Tracker:
         self.events_path = os.path.join(STATE_DIR, "events.jsonl")
         self.on_event = self.write_event
         self.flow = "west"          # kept through quiet spells
+        self.ops = Ops()
         self.events = collections.deque(maxlen=200)     # the latest finished movements of every kind, for flow_of()
         try:
-            with open(self.events_path, encoding="utf-8") as f: self.events.extend(json.loads(l) for l in collections.deque(f, 200))
+            with open(self.events_path, encoding="utf-8") as f: tail = collections.deque(f, 5000)      # about 5 days
+            self.events.extend(json.loads(l) for l in list(tail)[-200:])
+            for l in tail:
+                try: self.ops.feed(json.loads(l))
+                except ValueError: pass         # a line cut short by a power loss
         except FileNotFoundError:
             pass
         # successful polls per Pacific day, so the go-around stats can skip days with feed outages
@@ -411,7 +438,7 @@ class Tracker:
         d = dt.datetime.now(TZ).date().isoformat(); self.coverage[d] = self.coverage.get(d, 0) + 1
 
     def write_event(self, e):
-        self.events.append(e)
+        self.events.append(e); self.ops.feed(e)
         with open(self.events_path, "a", encoding="utf-8") as f: f.write(json.dumps(e) + "\n")
 
     def finish(self, hx):
@@ -525,7 +552,7 @@ class Tracker:
                           "goArounds": sum(1 for m in todays if m["kind"] == "goaround" and not m.get("military")),
                           "goAroundsMilitary": sum(1 for m in todays if m["kind"] == "goaround" and m.get("military"))},
                 "goAroundStats": self.ga_stats,
-                "flow": flow, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "no AirLabs key") +
+                "flow": flow, "ops": {"reverse": self.ops.dir == "east", "since": self.ops.since}, "status": dict(self.status, routes=("AirLabs" if AIRLABS_KEY else "no AirLabs key") +
                                               (f" ({BOARDS.error})" if BOARDS and BOARDS.error else ""),
                                               learning=ROUTES.summary() if ROUTES else None)}
 
