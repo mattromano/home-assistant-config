@@ -14,6 +14,13 @@ rest:
         icon: mdi:weather-pouring
         availability: "{{ value_json is defined and not value_json.stale }}"
         value_template: "{{ value_json.rate }}"
+      # the leading reading: radar followed back along the storm's path (radar.py), e.g. "Likely in 10 min, from the S"
+      - name: "Rain El Segundo coming"
+        unique_id: rain_el_segundo_coming
+        icon: mdi:weather-cloudy-arrow-right
+        availability: "{{ value_json is defined and value_json.soon is defined }}"
+        value_template: >-
+          {% set s = value_json.soon %}{% if s and s.level %}{{ s.level | capitalize }} in {{ s.eta }} min, from the {{ s.from }}{% else %}None{% endif %}
     binary_sensor:
       - name: "Raining in El Segundo"
         unique_id: rain_el_segundo_raining

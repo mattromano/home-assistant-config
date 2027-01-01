@@ -1,30 +1,48 @@
 """Heavy-rain alert from the live feed of a public Ambient Weather station (about 1 min behind the rain).
 
-Fires when AMOUNT inches fall within 15 minutes, once per spell: it re-arms after the 15-minute total has stayed below
-that for REARM. The main station is the one in station.json; a backup is read only while the main one's own timestamp
+Fires when AMOUNT inches fall within 15 minutes, once for every burst: a burst is over after the 15-minute total has stayed
+below CLEAR for QUIET. The main station is the one in station.json; a backup is read only while the main one's own timestamp
 is over 10 minutes old. The settings live on the Pi only, because they name neighbours' stations and a webhook:
-  ~/.config/rain-views/heavy.json  {"backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>",
+  ~/.config/rain-views/heavy.json  {"near": [{"mac", "name", "counter"}, ...] (gauges around home, for the live rate), "backup": {"mac", "name", "counter"}, "webhook": "<HA webhook id>",
                                    "home": [lat, lon], "neighbours": [...], "box": [...]}  (these: radar.py, neighbours.py)
 On a new alert it posts to Home Assistant (packages/heavy_rain.yaml: phone and bell). The Echo Shows long-poll
 GET :8770/alert?wait=25&have=<id>:<rev> themselves. POST /alert/test (LAN) puts up a sample; it goes to the Echos, and
 to the phone too with ?phone=1. POST /alert/clear removes a sample.
-now.json (beside the rain page, every minute) has the live rate for the dashboards and the Echo Shows: rate in in/h,
+now.json (beside the rain page, every minute) has the live rate for the dashboards and the Echo Shows: rate in in/h
+(middle of the gauges around home), station_rate (the main one), soon (radar.py's latest look ahead; level is null when quiet),
 in_15min, raining (any rain in the last 15 minutes), and stale when no station has reported for 10 minutes.
 GET /alert/status: how old each station's last reading is and its 15-minute total.
 """
-import datetime as dt, json, os, threading, time, urllib.request
+import datetime as dt, json, os, statistics, threading, time, urllib.request
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Los_Angeles")
 API = "https://lightning.ambientweather.net/devices/"
 WINDOW = 15 * 60
 AMOUNT = 0.10
-REARM = 2 * 3600
+CLEAR = 0.05                       # the burst is over once the 15-minute total has been under this for QUIET
+QUIET = 10 * 60
 POLL = 60
 SWITCH = 10 * 60                   # main station silent this long: read the backup
 DOWN = 30 * 60                     # no station at all this long: say so, once
 MAX_RATE = 0.12                    # in/min; a faster rise is a glitch or a counter edit
 HOOK = "http://127.0.0.1:8123/api/webhook/"
+
+
+class Trigger:
+    """True once for every new burst: when the value reaches `on`, then not again until it has been under `off` for `quiet` s."""
+    def __init__(self, on, off, quiet): self.on, self.off, self.quiet, self.active, self.low = on, off, quiet, False, None
+
+    def update(self, v, t):
+        if v is None: return False
+        if v >= self.on:
+            new, self.active, self.low = not self.active, True, None
+            return new
+        if self.active and v < self.off:
+            if self.low is None: self.low = t
+            if t - self.low >= self.quiet: self.active, self.low = False, None
+        elif self.active: self.low = None
+        return False
 
 
 class Gauge:
@@ -66,17 +84,20 @@ class HeavyRain:
         self.main, self.cfg, self.path = main, cfg, state_path
         self.fetch, self.write_atomic, self.log = fetch, write_atomic, log
         self.gauges = {"main": Gauge(main["name"].split(" (")[0]), "backup": Gauge(cfg.get("backup", {}).get("name", ""))}
+        # gauges around home for the live rate: the main one and "near" in heavy.json
+        self.near = {st["mac"]: Gauge(st["name"]) for st in cfg.get("near", [])}
+        self.burst = Trigger(AMOUNT - 0.0051, CLEAR, QUIET)      # as rounded to hundredths, like the page and the backtest
         self.cond = threading.Condition()
         self.alert, self.last_heavy, self.rev = {}, 0, 0
         self.heard, self.down_sent = time.time(), False
         self.outbox, self.lock, self.radar = [], threading.Lock(), None
         try:
             j = json.load(open(state_path)); self.alert, self.last_heavy = j["alert"], j["last_heavy"]
-            self.rev = self.alert.get("rev", 0)
+            self.rev = self.alert.get("rev", 0); self.burst.active = j.get("burst", False)
             for k, rows in j.get("rows", {}).items(): self.gauges[k].rows = [tuple(r) for r in rows]     # a restart keeps the window
         except (FileNotFoundError, ValueError, KeyError): pass
 
-    def save(self): self.write_atomic(self.path, json.dumps({"alert": self.alert, "last_heavy": self.last_heavy,
+    def save(self): self.write_atomic(self.path, json.dumps({"alert": self.alert, "last_heavy": self.last_heavy, "burst": self.burst.active,
                                                               "rows": {k: g.rows for k, g in self.gauges.items()}}))
 
     def publish(self, alert):
@@ -87,8 +108,11 @@ class HeavyRain:
 
     # ---- readings
     def read(self, key, st):
+        return self.gauges[key].add(*self.last(st))
+
+    def last(self, st):
         L = json.loads(self.fetch(API + st["mac"], timeout=20, accept="application/json"))["lastData"]
-        return self.gauges[key].add(L["dateutc"] / 1000, float(L[st["counter"]]))
+        return L["dateutc"] / 1000, float(L[st["counter"]])
 
     def step(self, now):
         """One poll. The main station decides unless it has gone quiet."""
@@ -98,6 +122,9 @@ class HeavyRain:
         if now - self.gauges["main"].t > SWITCH and self.cfg.get("backup"):
             try: new = self.read("backup", self.cfg["backup"]); key = "backup"
             except Exception as e: self.log("heavy: backup station:", repr(e)[:120])
+        for st in self.cfg.get("near", []):
+            try: self.near[st["mac"]].add(*self.last(st))
+            except Exception as e: self.log("heavy: near station:", repr(e)[:120])
         newest = max(g.t for g in self.gauges.values())
         if now - newest < SWITCH: self.heard, self.down_sent = now, False
         elif now - self.heard > DOWN and not self.down_sent:
@@ -107,9 +134,8 @@ class HeavyRain:
 
     def judge(self, g):
         amt, a = g.amount(), self.alert
-        heavy = amt >= AMOUNT - 0.0051                      # as rounded to hundredths, like the page and the backtest
-        if heavy:
-            fresh = g.t - self.last_heavy > REARM
+        fresh = self.burst.update(amt, g.t)
+        if self.burst.active and amt >= AMOUNT - 0.0051:
             self.last_heavy = g.t
             if fresh:
                 a = {"id": f"rain-{int(g.t)}", "kind": "now", "time": g.t}
@@ -130,8 +156,15 @@ class HeavyRain:
         g = self.gauges["main"]
         if now - g.t > SWITCH and now - self.gauges["backup"].t <= SWITCH: g = self.gauges["backup"]
         stale = now - g.t > SWITCH; amt = g.amount()
+        r = self.radar.latest if self.radar else None
+        if r and now - r["scan"] > 900: r = None
+        # The middle reading of the gauges around home. In a test on 15 months of rain it guessed a left-out gauge better than the
+        # closest gauge did (by 23% in heavy rain), and as well as weighting the gauges by the storm's direction.
+        rate = statistics.median([g.rate()] + [x.rate() for x in self.near.values() if now - x.t <= SWITCH])
         return {"time": int(g.t), "stale": stale, "raining": not stale and amt > 0.004,
-                "rate": None if stale else round(g.rate(), 2), "in_15min": None if stale else round(amt, 2)}
+                "rate": None if stale else round(rate, 2), "in_15min": None if stale else round(amt, 2),
+                "station_rate": None if stale else round(g.rate(), 2),
+                "soon": r and {k: r.get(k) for k in ("level", "eta", "from", "mph", "rate", "scan")}}
 
     def record(self, a):
         """One line per real alert and radar warning, to score the radar later."""
