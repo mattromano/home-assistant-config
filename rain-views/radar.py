@@ -1,13 +1,13 @@
 """Early heavy-rain warnings from NOAA's MRMS radar rain rate (1 km grid, public S3 bucket).
 
-Every 6 minutes while it is stormy: take the storm's motion from the last half hour of radar (cross-correlation), look
+Every 2 minutes while it is stormy: take the storm's motion from the last half hour of radar (cross-correlation), look
 back along that path from home, and take the average rain rate due to arrive in the next 6 to 21 minutes. Two levels:
   possible  that rate reaches RATE. Radar reads low here, so RATE is far below what counts as heavy at the station.
   likely    the rate times the gauge/radar ratio reaches LIKELY. The ratio compares the rain the stations around home
             measured over the last half hour (neighbours.py) with what radar saw at the same spots.
-Replay of this code, Nov 2025 to Dec 2026, rainy hours only, with the limits picked on the same data (24 heavy bursts):
-likely warned of 8, 15 min ahead (median), and its 6 other alerts all brought decent rain; the two levels together
-warned of 13, with 20 others, 12 of them wrong. The time was within 5 min for 5 of 13 and within 10 for 10. Stations can't
+Every new burst warns, also right after the gauge's own alert. Replay of this code over the rainy periods of Sep 2025 to
+Dec 2026 (29 heavy bursts, limits kept from the version before): 18 warned, 16 min ahead (median). 55 warnings, 37 followed
+by decent rain and 18 wrong, all of those "possible"; the 11 "likely" ones all brought decent rain. Stations can't
 warn on their own: heavy rain comes in off the ocean, and 18 of the 24 bursts had no station upwind.
 Home's position is in ~/.config/rain-views/heavy.json ("home": [lat, lon]) and is only used here, never sent.
 Needs numpy and Pillow (the GRIB2 files hold a PNG).
@@ -15,13 +15,16 @@ Needs numpy and Pillow (the GRIB2 files hold a PNG).
 import datetime as dt, gzip, io, math, struct, time, urllib.error, urllib.request
 import numpy as np
 from PIL import Image
+from heavy import Trigger
 
 Image.MAX_IMAGE_PIXELS = None      # the national grid is 7000 x 3500
 URL = "https://noaa-mrms-pds.s3.amazonaws.com/CONUS/PrecipRate_00.00/{t:%Y%m%d}/MRMS_PrecipRate_00.00_{t:%Y%m%d-%H%M}00.grib2.gz"
-STEP = 360
+STEP = 360                         # motion is measured between frames this far apart
+SCAN = 120                         # a new frame is published and judged this often
 RATE = 0.15                        # in/h, mean along the path
 LIKELY = 0.35                      # in/h, after the gauge/radar correction
-REARM = 2 * 3600
+OFF = 0.5                          # a warning is over once its value has been under this share of the limit for QUIET
+QUIET = 10 * 60
 C = 80                             # half-width of the window around home, in 0.01 degree cells
 KY = 1.112                         # km per cell north-south
 FROM = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
@@ -84,7 +87,7 @@ class Radar:
     def __init__(self, home, heavy, stormy, log, near=None):
         self.home, self.heavy, self.stormy, self.log, self.near = home, heavy, stormy, log, near
         self.frames, self.shifts, self.latest = {}, {}, None
-        self.last_hit = {"possible": 0, "likely": 0}
+        self.levels = {"possible": Trigger(RATE, RATE * OFF, QUIET), "likely": Trigger(LIKELY, LIKELY * OFF, QUIET)}
 
     def load(self, s):
         """Frame for slot s; False while it isn't published yet."""
@@ -110,22 +113,19 @@ class Radar:
         eta = None if peak is None else max(5, int(5 * round((peak - (now - s) / 60) / 5)))      # to the nearest 5 min
         self.latest = {"scan": s, "rate": None if rate is None else round(rate, 3), "ratio": ratio and round(ratio, 2), "stations": len(rises),
                        "from": frm, "mph": mph, "eta": eta}
-        if rate is None: return None
-        fresh = {}
-        for level, on in (("possible", rate >= RATE), ("likely", rate * (ratio or 1) >= LIKELY)):
-            fresh[level] = on and s - self.last_hit[level] > REARM
-            if on: self.last_hit[level] = s
-        # already pouring, or it was in the last 2 h: the gauge alert has this one
-        if now - self.heavy.last_heavy < REARM: return None
+        # every new burst warns, also while it is already raining hard: a second cell can be worse than the first
+        fresh = {"likely": self.levels["likely"].update(None if rate is None else rate * (ratio or 1), s),
+                 "possible": self.levels["possible"].update(rate, s)}
+        self.latest["level"] = next((k for k in ("likely", "possible") if self.levels[k].active and self.levels[k].low is None), None)
         # "likely" may follow "possible", never the other way round
-        level = "likely" if fresh["likely"] else "possible" if fresh["possible"] and s - self.last_hit["likely"] > REARM else None
+        level = "likely" if fresh["likely"] else "possible" if fresh["possible"] and not self.levels["likely"].active else None
         return dict(self.latest, kind="soon", level=level, time=now) if level else None
 
     def run(self):
         done = 0
         while True:
             try:
-                now = time.time(); s = int(now - 150) // STEP * STEP
+                now = time.time(); s = int(now - 150) // SCAN * SCAN
                 if self.stormy() and s != done and now - s < 900:
                     for q in range(s - 6 * STEP, s, STEP): self.load(q)
                     if self.load(s):

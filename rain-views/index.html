@@ -142,6 +142,8 @@ body.embed .read { font-size: 14px; margin-bottom: 8px; }
     <div class="vhead"><h2 id="stormTitle">This storm</h2><span class="eyebrow" id="stormWhen"></span></div>
     <div class="livenow" id="liveNow" role="status" hidden><div><div class="k">Raining now</div><div class="v" id="liveRate"></div></div>
       <div class="s" id="liveSub"></div></div>
+    <div class="livenow" id="liveSoon" role="status" hidden><div><div class="k">Coming</div><div class="v" id="soonText"></div></div>
+      <div class="s" id="soonSub"></div></div>
     <div class="tiles" id="stormTiles"></div>
     <div class="panel">
       <div class="controls"><span class="seg-label">Granularity</span><div class="seg" id="stormGran"></div></div>
@@ -852,6 +854,12 @@ async function load(switching) {
 async function live() {
   let n = null;
   try { const r = await fetch("now.json?t=" + Date.now(), { cache: "no-store" }); if (r.ok) n = await r.json(); } catch (e) { /* keep it hidden */ }
+  const c = n && n.soon && n.soon.level && Date.now() / 1000 - n.soon.scan < 900 && gauge === DEFAULT_GAUGE ? n.soon : null;
+  $("#liveSoon").hidden = !c;
+  if (c) {
+    $("#soonText").textContent = `Heavy rain ${c.level} in about ${c.eta} min`;
+    $("#soonSub").textContent = `Radar: from the ${c.from} at ${c.mph} mph · scan ${ft(new Date(c.scan * 1000))}`;
+  }
   const on = n && n.raining && !n.stale && Date.now() / 1000 - n.time < 900 && gauge === DEFAULT_GAUGE;
   $("#liveNow").hidden = !on;
   if (!on) return;

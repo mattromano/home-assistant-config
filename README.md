@@ -255,17 +255,17 @@ storm log, season race, calendar, storm intensity and rain clock.
   from that Ambient station. Load its history once with `python3 station.py <gauge id>`, then restart the service. Without
   the file or the loaded history, the gauge uses its county tip log.
 - **Heavy-rain alert** (`rain-views/heavy.py`, `packages/heavy_rain.yaml`): reads the station's live feed every minute and fires
-  at 0.10 in within 15 minutes, once per spell (re-arms after 2 h below that). A backup station takes over when the main one is
+  at 0.10 in within 15 minutes, once for every burst (over after 10 min below 0.05 in). A backup station takes over when the main one is
   silent for 10 min. Goes to the phone and bell through `script.notify_matt`; the Echo Shows long-poll `:8770/alert` for their card.
   Settings are on the Pi only (`~/.config/rain-views/heavy.json`: backup station and webhook id, same id as `heavy_rain_webhook`
   in secrets.yaml). Test: `curl -X POST 'http://192.168.4.98:8770/alert/test?phone=1'`; health: `:8770/alert/status`.
 - **Live rain rate** (`now.json`, written by `heavy.py` every minute; `packages/rain_now.yaml`): `sensor.rain_el_segundo_rate_now` (in/h over
-  the last 5 min, 10 in light rain) and `binary_sensor.raining_in_el_segundo` (rain in the last 15 min). Shown only while it rains on
+  the last 5 min, 10 in light rain; the middle reading of the main station and the `near` ones in heavy.json), `sensor.rain_el_segundo_coming` (radar) and `binary_sensor.raining_in_el_segundo` (rain in the last 15 min). Shown only while it rains on
   the Rain dashboard (gauge), the rain report, the home page and Tiles tab, the TV rain screen and the Echo Shows.
-- **Radar early warnings** (`rain-views/radar.py`, `neighbours.py`): while it is stormy, reads NOAA's MRMS rain rate every 6 minutes and
+- **Radar early warnings** (`rain-views/radar.py`, `neighbours.py`): while it is stormy, reads NOAA's MRMS rain rate every 2 minutes and
   follows the storm's motion back from home. Two levels, phone only: **likely in about X min** (radar corrected by what ~40 public
-  stations measured in the last half hour, with a sound) and **possible in about X min** (radar alone, silent). Replay on 24 bursts,
-  limits picked on the same data: likely warned of 8, 15 min ahead, its 6 others all brought decent rain; both levels together 13.
+  stations measured in the last half hour, with a sound) and **possible in about X min** (radar alone, silent). Every new burst
+  warns. Replay on 29 bursts: 18 warned, 16 min ahead (median), with 18 wrong "possible" warnings and no wrong "likely" ones.
   Station list, map box and `home` are in heavy.json on the Pi.
   `~/.local/state/rain-views/heavy-log.jsonl` keeps every warning and real alert, to score it at the end of the season.
 - `mockups/rain-views.html` is the static mockup the page grew from.
